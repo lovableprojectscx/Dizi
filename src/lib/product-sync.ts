@@ -61,6 +61,12 @@ export function diffProduct(original: Product, edited: Product): Partial<Product
     diff.image = edited.image;
   }
 
+  const origCardExt = original.cardImageExt ?? null;
+  const editCardExt = edited.cardImageExt ?? null;
+  if (origCardExt !== editCardExt) {
+    diff.cardImageExt = editCardExt;
+  }
+
   const origDesc = original.description ?? "";
   const editDesc = edited.description ?? "";
   if (origDesc !== editDesc) {
@@ -116,6 +122,7 @@ export function toDbPatch(diff: Partial<Product>): Record<string, any> {
   if (diff.price !== undefined) patch.price = diff.price;
   if (diff.categoryId !== undefined) patch.category_id = diff.categoryId;
   if (diff.image !== undefined) patch.image = diff.image;
+  if (diff.cardImageExt !== undefined) patch.card_image_ext = diff.cardImageExt;
   if (diff.description !== undefined) patch.description = diff.description || null;
   if (diff.isOnSale !== undefined) patch.is_on_sale = diff.isOnSale;
   if (diff.originalPrice !== undefined) patch.original_price = diff.originalPrice;
