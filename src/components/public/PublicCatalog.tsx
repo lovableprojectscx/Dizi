@@ -2003,13 +2003,23 @@ export function PublicCatalog({
     effectiveProductLimit,
   ]);
 
-  const [visibleLimit, setVisibleLimit] = useState(12);
+  const INITIAL_VISIBLE_LIMIT = 4;
+  const INITIAL_FEATURED_LIMIT = 3;
+  const [visibleLimit, setVisibleLimit] = useState(INITIAL_VISIBLE_LIMIT);
+  const [featuredRenderLimit, setFeaturedRenderLimit] = useState(INITIAL_FEATURED_LIMIT);
   const [isCategoryFetching, setIsCategoryFetching] = useState(false);
   const [isPriceFetching, setIsPriceFetching] = useState(false);
+  const hasActiveHeroBanner = activeBanners.length > 0;
+  const isInitialFilterMountRef = useRef(true);
 
-  // Reiniciar el límite visible a 12 al cambiar cualquier filtro, búsqueda o categoría
+  // Reiniciar el límite visible al cambiar cualquier filtro, búsqueda o categoría (sin sobrescribir el primer render)
   useEffect(() => {
-    setVisibleLimit(12);
+    if (isInitialFilterMountRef.current) {
+      isInitialFilterMountRef.current = false;
+      return;
+    }
+    setVisibleLimit(INITIAL_VISIBLE_LIMIT);
+    setFeaturedRenderLimit(INITIAL_FEATURED_LIMIT);
   }, [activeCat, query, activePriceFilter]);
 
   const filtered = useMemo(() => {
@@ -4048,8 +4058,8 @@ export function PublicCatalog({
                                       )}
                                       alt={p.name}
                                       className="absolute inset-0 h-full w-full object-cover group-hover:scale-105 transition-transform duration-500"
-                                      loading={index < 4 ? "eager" : "lazy"}
-                                      fetchPriority={index < 2 ? "high" : "auto"}
+                                      loading={index < 2 ? "eager" : "lazy"}
+                                      fetchPriority={!hasActiveHeroBanner && index === 0 ? "high" : "auto"}
                                       decoding="async"
                                       style={{
                                         borderRadius: `${cfg.imgRounded || "0.5rem"} ${cfg.imgRounded || "0.5rem"} 0 0`,
@@ -4184,8 +4194,8 @@ export function PublicCatalog({
                         "absolute inset-0 h-full w-full group-hover:scale-110 transition-transform duration-700",
                         photoAspect?.contain ? "object-contain p-2" : "object-cover"
                       )}
-                      loading={index < 4 ? "eager" : "lazy"}
-                      fetchPriority={index < 2 ? "high" : "auto"}
+                      loading={index < 2 ? "eager" : "lazy"}
+                      fetchPriority={!hasActiveHeroBanner && index === 0 ? "high" : "auto"}
                       decoding="async"
                       onError={(e) => handleImageError(e, [getThumbnailUrl(p.image), p.image, NO_IMAGE_PLACEHOLDER])}
                     />
@@ -4514,8 +4524,8 @@ export function PublicCatalog({
                               )}
                               alt={p.name}
                               className="w-full h-full object-cover transition-transform duration-700 hover:scale-[1.03]"
-                              loading={index < 4 ? "eager" : "lazy"}
-                              fetchPriority={index < 2 ? "high" : "auto"}
+                              loading={index < 2 ? "eager" : "lazy"}
+                              fetchPriority={!hasActiveHeroBanner && index === 0 ? "high" : "auto"}
                               decoding="async"
                               onError={(e) => handleImageError(e, [getThumbnailUrl(p.image), p.image, NO_IMAGE_PLACEHOLDER])}
                             />
@@ -4746,8 +4756,8 @@ export function PublicCatalog({
                         )}
                         alt={p.name}
                         className="h-full w-full object-cover group-hover:scale-105 transition-transform duration-500"
-                        loading={idx < 4 ? "eager" : "lazy"}
-                        fetchPriority={idx < 2 ? "high" : "auto"}
+                        loading={idx < 2 ? "eager" : "lazy"}
+                        fetchPriority={!hasActiveHeroBanner && idx === 0 ? "high" : "auto"}
                         decoding="async"
                         onError={(e) => handleImageError(e, [getThumbnailUrl(p.image), p.image, NO_IMAGE_PLACEHOLDER])}
                       />
@@ -4934,7 +4944,7 @@ export function PublicCatalog({
                           )}
                           alt={p.name}
                           className="absolute inset-0 h-full w-full object-cover group-hover:scale-105 transition-transform duration-500"
-                          loading={idx < 3 ? "eager" : "lazy"}
+                          loading={idx < 2 ? "eager" : "lazy"}
                           fetchPriority={idx < 1 ? "high" : "auto"}
                           decoding="async"
                           style={{ borderRadius: cfg.imgRounded }}
@@ -5003,6 +5013,8 @@ export function PublicCatalog({
                           )}
                           alt={p.name}
                           className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-700"
+                          loading="lazy"
+                          decoding="async"
                           onError={(e) => handleImageError(e, [p.image, NO_IMAGE_PLACEHOLDER])}
                         />
                         <div className="absolute inset-0 bg-gradient-to-t from-black/55 via-black/15 to-transparent" />
@@ -5167,8 +5179,8 @@ export function PublicCatalog({
                         src={getOptimizedImageUrl(getThumbnailUrl(p.image) || fallback, isWide ? 800 : 400)}
                         alt={p.name}
                         className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-700"
-                        loading={i < 4 ? "eager" : "lazy"}
-                        fetchPriority={i < 2 ? "high" : "auto"}
+                        loading={i < 2 ? "eager" : "lazy"}
+                        fetchPriority={!hasActiveHeroBanner && i === 0 ? "high" : "auto"}
                         decoding="async"
                         onError={(e) => handleImageError(e, [getThumbnailUrl(p.image), p.image, NO_IMAGE_PLACEHOLDER])}
                       />
@@ -5478,8 +5490,8 @@ export function PublicCatalog({
                             "w-full h-full group-hover:scale-105 transition-transform duration-700",
                             photoAspect?.contain ? "object-contain p-2" : "object-cover"
                           )}
-                          loading={i < 4 ? "eager" : "lazy"}
-                          fetchPriority={i < 2 ? "high" : "auto"}
+                          loading={i < 2 ? "eager" : "lazy"}
+                          fetchPriority={!hasActiveHeroBanner && i === 0 ? "high" : "auto"}
                           decoding="async"
                           onError={(e) => handleImageError(e, [getThumbnailUrl(p.image), p.image, NO_IMAGE_PLACEHOLDER])}
                         />
@@ -5604,8 +5616,8 @@ export function PublicCatalog({
                             photoAspect?.contain ? "object-contain p-2" : "object-cover"
                           )}
                           style={{ borderRadius: "999px 999px 0.75rem 0.75rem" }}
-                          loading={idx < 4 ? "eager" : "lazy"}
-                          fetchPriority={idx < 2 ? "high" : "auto"}
+                          loading={idx < 2 ? "eager" : "lazy"}
+                          fetchPriority={!hasActiveHeroBanner && idx === 0 ? "high" : "auto"}
                           decoding="async"
                           onError={(e) => handleImageError(e, [getThumbnailUrl(p.image), p.image, NO_IMAGE_PLACEHOLDER])}
                         />
@@ -5723,6 +5735,7 @@ export function PublicCatalog({
                                   src={getOptimizedImageUrl(slide, 1200)}
                                   alt={`${store.bannerTitle || store.name} ${idx + 1}`}
                                   loading={idx === 0 ? "eager" : "lazy"}
+                                  fetchPriority={idx === 0 ? "high" : "auto"}
                                   decoding="async"
                                   className="w-full h-full object-cover relative z-10"
                                 />
@@ -5870,6 +5883,9 @@ export function PublicCatalog({
                                 type="button"
                                 aria-label="Siguiente"
                                 onClick={(e) => {
+                                  if (featuredRenderLimit < featuredProducts.length) {
+                                    setFeaturedRenderLimit((prev) => Math.min(featuredProducts.length, prev + 4));
+                                  }
                                   const s = (
                                     e.currentTarget.closest("[data-carousel]") as HTMLElement | null
                                   )?.querySelector("[data-carousel-scroll]") as HTMLElement | null;
@@ -5893,9 +5909,18 @@ export function PublicCatalog({
                       <div
                         data-carousel-scroll
                         className="overflow-x-auto scrollbar-none -mx-4 py-4 sm:-mx-4 sm:py-4"
+                        onScroll={(e) => {
+                          const el = e.currentTarget;
+                          if (
+                            featuredRenderLimit < featuredProducts.length &&
+                            el.scrollLeft + el.clientWidth >= el.scrollWidth - 260
+                          ) {
+                            setFeaturedRenderLimit((prev) => Math.min(featuredProducts.length, prev + 4));
+                          }
+                        }}
                       >
                         <div className="flex gap-4 px-4 snap-x snap-mandatory w-max min-w-full">
-                          {featuredProducts.map((p, idx) => (
+                          {featuredProducts.slice(0, featuredRenderLimit).map((p, idx) => (
                             <div
                               key={p.id}
                               onClick={() => setViewingProduct(p)}
@@ -5930,8 +5955,8 @@ export function PublicCatalog({
                                       "w-full h-full group-hover:scale-105 transition-transform duration-500",
                                       photoAspect?.contain ? "object-contain p-2" : "object-cover"
                                     )}
-                                    loading={idx < 3 ? "eager" : "lazy"}
-                                    fetchPriority={idx === 0 ? "high" : "auto"}
+                                    loading={idx < 2 ? "eager" : "lazy"}
+                                    fetchPriority={!hasActiveHeroBanner && idx === 0 ? "high" : "auto"}
                                     decoding="async"
                                     onError={(e) => handleImageError(e, [getThumbnailUrl(p.image), p.image, NO_IMAGE_PLACEHOLDER])}
                                   />
@@ -6218,8 +6243,8 @@ export function PublicCatalog({
                                         "absolute inset-0 h-full w-full group-hover:scale-105 transition-transform duration-500",
                                         photoAspect?.contain ? "object-contain p-2" : "object-cover"
                                       )}
-                                      loading={index < 4 ? "eager" : "lazy"}
-                                      fetchPriority={index < 2 ? "high" : "auto"}
+                                      loading={index < 2 ? "eager" : "lazy"}
+                                      fetchPriority={!hasActiveHeroBanner && index === 0 ? "high" : "auto"}
                                       decoding="async"
                                       onError={(e) => handleImageError(e, [getThumbnailUrl(p.image), p.image, NO_IMAGE_PLACEHOLDER])}
                                     />
@@ -6371,6 +6396,7 @@ export function PublicCatalog({
                                         src={getOptimizedImageUrl(slide, 1200)}
                                         alt={`${store.bannerTitle || store.name} ${idx + 1}`}
                                   loading={idx === 0 ? "eager" : "lazy"}
+                                  fetchPriority={idx === 0 ? "high" : "auto"}
                                   decoding="async"
                                   className="w-full h-full object-cover relative z-10"
                                 />
@@ -6708,9 +6734,18 @@ export function PublicCatalog({
                           <div
                             data-carousel-scroll
                             className="overflow-x-auto scrollbar-none -mx-4 py-4 sm:-mx-4 sm:py-4"
+                            onScroll={(e) => {
+                              const el = e.currentTarget;
+                              if (
+                                featuredRenderLimit < featuredProducts.length &&
+                                el.scrollLeft + el.clientWidth >= el.scrollWidth - 260
+                              ) {
+                                setFeaturedRenderLimit((prev) => Math.min(featuredProducts.length, prev + 4));
+                              }
+                            }}
                           >
                             <div className="flex gap-5 px-4 snap-x snap-mandatory w-max min-w-full">
-                              {featuredProducts.map((p, idx) => (
+                              {featuredProducts.slice(0, featuredRenderLimit).map((p, idx) => (
                                 <div
                                   key={p.id}
                                   onClick={() => setViewingProduct(p)}
@@ -6745,8 +6780,8 @@ export function PublicCatalog({
                                           "w-full h-full group-hover:scale-105 transition-transform duration-700",
                                           photoAspect?.contain ? "object-contain p-2" : "object-cover"
                                         )}
-                                        loading={idx < 3 ? "eager" : "lazy"}
-                                        fetchPriority={idx === 0 ? "high" : "auto"}
+                                        loading={idx < 2 ? "eager" : "lazy"}
+                                        fetchPriority={!hasActiveHeroBanner && idx === 0 ? "high" : "auto"}
                                         decoding="async"
                                         onError={(e) => handleImageError(e, [getThumbnailUrl(p.image), p.image, NO_IMAGE_PLACEHOLDER])}
                                       />
@@ -7044,8 +7079,8 @@ export function PublicCatalog({
                                             "absolute inset-0 h-full w-full group-hover:scale-105 transition-transform duration-700",
                                             photoAspect?.contain ? "object-contain p-2" : "object-cover"
                                           )}
-                                          loading={idx < 4 ? "eager" : "lazy"}
-                                          fetchPriority={idx < 2 ? "high" : "auto"}
+                                          loading={idx < 2 ? "eager" : "lazy"}
+                                          fetchPriority={!hasActiveHeroBanner && idx === 0 ? "high" : "auto"}
                                           decoding="async"
                                           onError={(e) => handleImageError(e, [getThumbnailUrl(p.image), p.image, NO_IMAGE_PLACEHOLDER])}
                                         />
@@ -7255,6 +7290,7 @@ export function PublicCatalog({
                                     src={getOptimizedImageUrl(slide, 1200)}
                                     alt={`${store.bannerTitle || store.name} ${idx + 1}`}
                                   loading={idx === 0 ? "eager" : "lazy"}
+                                  fetchPriority={idx === 0 ? "high" : "auto"}
                                   decoding="async"
                                   className="w-full h-full object-cover relative z-10"
                                 />
@@ -7476,9 +7512,18 @@ export function PublicCatalog({
                       <div
                         data-carousel-scroll
                         className="overflow-x-auto scrollbar-none -mx-4 py-4 sm:-mx-4 sm:py-4"
+                        onScroll={(e) => {
+                          const el = e.currentTarget;
+                          if (
+                            featuredRenderLimit < featuredProducts.length &&
+                            el.scrollLeft + el.clientWidth >= el.scrollWidth - 260
+                          ) {
+                            setFeaturedRenderLimit((prev) => Math.min(featuredProducts.length, prev + 4));
+                          }
+                        }}
                       >
                         <div className="flex gap-5 px-4 snap-x snap-mandatory w-max min-w-full">
-                          {featuredProducts.map((p, idx) => (
+                          {featuredProducts.slice(0, featuredRenderLimit).map((p, idx) => (
                             <div
                               key={p.id}
                               onClick={() => setViewingProduct(p)}
@@ -7510,8 +7555,8 @@ export function PublicCatalog({
                                         ? "object-contain p-2"
                                         : "object-cover group-hover:scale-105 group-hover:rotate-1"
                                     )}
-                                    loading={idx < 3 ? "eager" : "lazy"}
-                                    fetchPriority={idx === 0 ? "high" : "auto"}
+                                    loading={idx < 2 ? "eager" : "lazy"}
+                                    fetchPriority={!hasActiveHeroBanner && idx === 0 ? "high" : "auto"}
                                     decoding="async"
                                     onError={(e) => handleImageError(e, [getThumbnailUrl(p.image), p.image, NO_IMAGE_PLACEHOLDER])}
                                   />
@@ -7936,8 +7981,8 @@ export function PublicCatalog({
                                           ? "object-contain p-2"
                                           : "object-cover group-hover:scale-105"
                                       )}
-                                      loading={index < 4 ? "eager" : "lazy"}
-                                      fetchPriority={index < 2 ? "high" : "auto"}
+                                      loading={index < 2 ? "eager" : "lazy"}
+                                      fetchPriority={!hasActiveHeroBanner && index === 0 ? "high" : "auto"}
                                       decoding="async"
                                       onError={(e) => handleImageError(e, [getThumbnailUrl(p.image), p.image, NO_IMAGE_PLACEHOLDER])}
                                     />
@@ -8097,6 +8142,9 @@ export function PublicCatalog({
                         src={getOptimizedImageUrl(bannerUrl, 1200)}
                         alt={store.name}
                         className="absolute inset-0 w-full h-full object-cover transition-opacity duration-500 animate-in fade-in"
+                        loading="eager"
+                        fetchPriority="high"
+                        decoding="async"
                       />
                       <div className="absolute inset-0 bg-gradient-to-t from-black/55 via-black/15 to-transparent z-10" />
                       <div className="absolute bottom-0 left-0 right-0 p-4 z-10 flex items-end justify-between gap-4">
@@ -8175,8 +8223,8 @@ export function PublicCatalog({
                           )}
                           alt={p.name}
                           className="absolute inset-0 h-full w-full object-cover group-hover:scale-105 transition-transform duration-500"
-                          loading={index < 4 ? "eager" : "lazy"}
-                          fetchPriority={index < 2 ? "high" : "auto"}
+                          loading={index < 2 ? "eager" : "lazy"}
+                          fetchPriority={!hasActiveHeroBanner && index === 0 ? "high" : "auto"}
                           decoding="async"
                           style={{ borderRadius: `${cfg.imgRounded} ${cfg.imgRounded} 0 0` }}
                           onError={(e) => handleImageError(e, [getThumbnailUrl(p.image), p.image, NO_IMAGE_PLACEHOLDER])}
@@ -8266,8 +8314,8 @@ export function PublicCatalog({
                               "absolute inset-0 h-full w-full group-hover:scale-105 transition-transform duration-500",
                               photoAspect?.contain ? "object-contain p-2" : "object-cover",
                             )}
-                            loading={index < 4 ? "eager" : "lazy"}
-                            fetchPriority={index < 2 ? "high" : "auto"}
+                            loading={index < 2 ? "eager" : "lazy"}
+                            fetchPriority={!hasActiveHeroBanner && index === 0 ? "high" : "auto"}
                             decoding="async"
                             onError={(e) =>
                               handleImageError(e, [getThumbnailUrl(p.image), p.image, NO_IMAGE_PLACEHOLDER])
@@ -8395,8 +8443,8 @@ export function PublicCatalog({
                                 ? "object-contain p-2"
                                 : "object-cover group-hover:scale-105"
                             )}
-                            loading={index < 4 ? "eager" : "lazy"}
-                            fetchPriority={index < 2 ? "high" : "auto"}
+                            loading={index < 2 ? "eager" : "lazy"}
+                            fetchPriority={!hasActiveHeroBanner && index === 0 ? "high" : "auto"}
                             decoding="async"
                             style={{ borderRadius: cfg.imgRounded }}
                             onError={(e) => handleImageError(e, [getThumbnailUrl(p.image), p.image, NO_IMAGE_PLACEHOLDER])}
