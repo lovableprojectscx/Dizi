@@ -5954,7 +5954,7 @@ export function PublicCatalog({
                                 >
                                   <img
                                     src={getOptimizedImageUrl(
-                                      getOriginalImageUrl(p.image) ||
+                                      getCardImageUrl(p.image, p.cardImageExt) ||
                                         NO_IMAGE_PLACEHOLDER,
                                       500,
                                     )}
@@ -6779,7 +6779,7 @@ export function PublicCatalog({
                                     >
                                       <img
                                         src={getOptimizedImageUrl(
-                                          getOriginalImageUrl(p.image) ||
+                                          getCardImageUrl(p.image, p.cardImageExt) ||
                                           NO_IMAGE_PLACEHOLDER,
                                           400
                                         )}
@@ -7552,7 +7552,7 @@ export function PublicCatalog({
                                 >
                                   <img
                                     src={getOptimizedImageUrl(
-                                      getOriginalImageUrl(p.image) ||
+                                      getCardImageUrl(p.image, p.cardImageExt) ||
                                       NO_IMAGE_PLACEHOLDER,
                                       400
                                     )}
