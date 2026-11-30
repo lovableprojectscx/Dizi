@@ -255,6 +255,7 @@ async function fetchStoreBySlug(slug: string): Promise<Store | null> {
           price: Number(p.price),
           categoryId: p.category_id,
           image: p.image || "",
+          cardImageExt: p.card_image_ext === "webp" || p.card_image_ext === "jpg" ? p.card_image_ext : null,
           description: p.description,
           isOnSale: p.is_on_sale,
           originalPrice: p.original_price ? Number(p.original_price) : undefined,

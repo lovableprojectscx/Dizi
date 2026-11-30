@@ -9,7 +9,7 @@
 import { useState, useRef, useCallback } from "react";
 import { ImageIcon, CheckCircle2, AlertTriangle, Info, UploadCloud, Loader2, Camera } from "lucide-react";
 import { toast } from "sonner";
-import { convertImageToWebP, convertImageUrlToWebP } from "@/lib/image-utils";
+import { convertImageToWebP, convertImageUrlToWebP, createCard900FromFile } from "@/lib/image-utils";
 import type { ImageSpec } from "@/lib/types";
 import { checkImageRatio } from "@/lib/types";
 import { Input } from "@/components/ui/input";
@@ -22,8 +22,8 @@ import { cn } from "@/lib/utils";
 interface ImageUploadGuidedProps {
   /** Valor actual de la imagen (URL o Data URL) */
   value: string;
-  /** Callback para actualizar la imagen procesada y opcionalmente su miniatura generada del original */
-  onChange: (v: string, thumb?: string) => void;
+  /** Callback para actualizar la imagen procesada y opcionalmente su miniatura (_thumb) y tarjeta (_c900) */
+  onChange: (v: string, thumb?: string, cardImage?: string | null) => void;
   /** Especificación de proporciones de la plantilla activa */
   spec: ImageSpec;
   /** Etiqueta descriptiva del campo */
@@ -148,9 +148,12 @@ export function ImageUploadGuided({
     setConverting(true);
     setRatioStatus(null);
     try {
-      const webpDataUrl = await convertImageToWebP(file, "product");
-      const thumbDataUrl = await convertImageToWebP(file, "thumb");
-      onChange(webpDataUrl, thumbDataUrl);
+      const [webpDataUrl, thumbDataUrl, card900] = await Promise.all([
+        convertImageToWebP(file, "product"),
+        convertImageToWebP(file, "thumb"),
+        createCard900FromFile(file).catch(() => null),
+      ]);
+      onChange(webpDataUrl, thumbDataUrl, card900?.dataUrl ?? null);
       // Check ratio after setting — use an Image object
       const img = new Image();
       img.onload = () => checkRatioAfterLoad(img);

@@ -93,6 +93,7 @@ const mapRpcProduct = (p: any): Product => ({
   price: Number(p.price),
   categoryId: p.category_id,
   image: p.image || "",
+  cardImageExt: p.card_image_ext === "webp" || p.card_image_ext === "jpg" ? p.card_image_ext : null,
   description: p.description,
   isOnSale: p.is_on_sale,
   originalPrice: p.original_price ? Number(p.original_price) : undefined,
@@ -151,7 +152,14 @@ import { cn } from "@/lib/utils";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { Link } from "@tanstack/react-router";
 import { WhatsAppIcon } from "@/components/icons/WhatsAppIcon";
-import { getOptimizedImageUrl, getThumbnailUrl, handleImageError, toCdnUrl } from "@/lib/image-utils";
+import {
+  getCardImageFallbackCandidates,
+  getCardImageUrl,
+  getOptimizedImageUrl,
+  getOriginalImageUrl,
+  handleImageError,
+  toCdnUrl,
+} from "@/lib/image-utils";
 import { PortadaEstandar } from "./PortadaEstandar";
 import { ProfileHeader } from "./ProfileHeader";
 import { BrandCover } from "./BrandCover";
@@ -4052,7 +4060,7 @@ export function PublicCatalog({
                                   >
                                     <img
                                       src={getOptimizedImageUrl(
-                                        getThumbnailUrl(p.image) ||
+                                        getCardImageUrl(p.image, p.cardImageExt) ||
                                         NO_IMAGE_PLACEHOLDER,
                                         400
                                       )}
@@ -4064,7 +4072,7 @@ export function PublicCatalog({
                                       style={{
                                         borderRadius: `${cfg.imgRounded || "0.5rem"} ${cfg.imgRounded || "0.5rem"} 0 0`,
                                       }}
-                                      onError={(e) => handleImageError(e, [getThumbnailUrl(p.image), p.image, NO_IMAGE_PLACEHOLDER])}
+                                      onError={(e) => handleImageError(e, getCardImageFallbackCandidates(p.image))}
                                     />
                                     {p.isOnSale && (
                                       <span className="absolute top-2 left-2 inline-flex items-center gap-1 bg-red-500 text-white text-[9px] font-bold px-1.5 py-0.5 rounded-full shadow">
@@ -4185,7 +4193,7 @@ export function PublicCatalog({
                   >
                     <img
                       src={getOptimizedImageUrl(
-                        getThumbnailUrl(p.image) ||
+                        getCardImageUrl(p.image, p.cardImageExt) ||
                         NO_IMAGE_PLACEHOLDER,
                         400
                       )}
@@ -4197,7 +4205,7 @@ export function PublicCatalog({
                       loading={index < 2 ? "eager" : "lazy"}
                       fetchPriority={!hasActiveHeroBanner && index === 0 ? "high" : "auto"}
                       decoding="async"
-                      onError={(e) => handleImageError(e, [getThumbnailUrl(p.image), p.image, NO_IMAGE_PLACEHOLDER])}
+                      onError={(e) => handleImageError(e, getCardImageFallbackCandidates(p.image))}
                     />
                     {/* Gradient overlay suave */}
                     <div className="absolute inset-0 bg-gradient-to-t from-black/50 via-black/10 to-transparent" />
@@ -4518,7 +4526,7 @@ export function PublicCatalog({
                           >
                             <img
                               src={getOptimizedImageUrl(
-                                getThumbnailUrl(p.image) ||
+                                getOriginalImageUrl(p.image) ||
                                 NO_IMAGE_PLACEHOLDER,
                                 400
                               )}
@@ -4527,7 +4535,7 @@ export function PublicCatalog({
                               loading={index < 2 ? "eager" : "lazy"}
                               fetchPriority={!hasActiveHeroBanner && index === 0 ? "high" : "auto"}
                               decoding="async"
-                              onError={(e) => handleImageError(e, [getThumbnailUrl(p.image), p.image, NO_IMAGE_PLACEHOLDER])}
+                              onError={(e) => handleImageError(e, getCardImageFallbackCandidates(p.image))}
                             />
                             {p.isOnSale && (
                               <span
@@ -4750,7 +4758,7 @@ export function PublicCatalog({
                     >
                       <img
                         src={getOptimizedImageUrl(
-                          getThumbnailUrl(p.image) ||
+                          getCardImageUrl(p.image, p.cardImageExt) ||
                           NO_IMAGE_PLACEHOLDER,
                           200
                         )}
@@ -4759,7 +4767,7 @@ export function PublicCatalog({
                         loading={idx < 2 ? "eager" : "lazy"}
                         fetchPriority={!hasActiveHeroBanner && idx === 0 ? "high" : "auto"}
                         decoding="async"
-                        onError={(e) => handleImageError(e, [getThumbnailUrl(p.image), p.image, NO_IMAGE_PLACEHOLDER])}
+                        onError={(e) => handleImageError(e, getCardImageFallbackCandidates(p.image))}
                       />
                       {p.isOnSale && (
                         <span className="absolute top-1.5 left-1.5 bg-red-500 text-white text-[8px] font-bold px-2 py-0.5 rounded-full shadow-xs">
@@ -4938,7 +4946,7 @@ export function PublicCatalog({
                       >
                         <img
                           src={getOptimizedImageUrl(
-                            getThumbnailUrl(p.image) ||
+                            getCardImageUrl(p.image, p.cardImageExt) ||
                             NO_IMAGE_PLACEHOLDER,
                             400
                           )}
@@ -4948,7 +4956,7 @@ export function PublicCatalog({
                           fetchPriority={idx < 1 ? "high" : "auto"}
                           decoding="async"
                           style={{ borderRadius: cfg.imgRounded }}
-                          onError={(e) => handleImageError(e, [getThumbnailUrl(p.image), p.image, NO_IMAGE_PLACEHOLDER])}
+                          onError={(e) => handleImageError(e, getCardImageFallbackCandidates(p.image))}
                         />
                         {p.isOnSale && (
                           <span className="absolute top-1.5 left-1.5 bg-red-500 text-white text-[9px] font-bold px-1.5 py-0.5 rounded-full">
@@ -5085,7 +5093,7 @@ export function PublicCatalog({
                         >
                           <img
                             src={getOptimizedImageUrl(
-                              getThumbnailUrl(p.image) ||
+                              getCardImageUrl(p.image, p.cardImageExt) ||
                                 NO_IMAGE_PLACEHOLDER,
                               400,
                             )}
@@ -5094,7 +5102,7 @@ export function PublicCatalog({
                             loading={pi === 0 ? "eager" : "lazy"}
                             fetchPriority={pi === 0 && pidx === 0 ? "high" : "auto"}
                             decoding="async"
-                            onError={(e) => handleImageError(e, [getThumbnailUrl(p.image), p.image, NO_IMAGE_PLACEHOLDER])}
+                            onError={(e) => handleImageError(e, getCardImageFallbackCandidates(p.image))}
                           />
                           <div className="absolute inset-0 bg-gradient-to-t from-black/45 via-transparent to-transparent" />
                           {p.isOnSale && (
@@ -5176,13 +5184,13 @@ export function PublicCatalog({
                         onClick={() => setViewingProduct(p)}
                       >
                       <img
-                        src={getOptimizedImageUrl(getThumbnailUrl(p.image) || fallback, isWide ? 800 : 400)}
+                        src={getOptimizedImageUrl((isWide ? getOriginalImageUrl(p.image) : getCardImageUrl(p.image, p.cardImageExt)) || fallback, isWide ? 800 : 400)}
                         alt={p.name}
                         className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-700"
                         loading={i < 2 ? "eager" : "lazy"}
                         fetchPriority={!hasActiveHeroBanner && i === 0 ? "high" : "auto"}
                         decoding="async"
-                        onError={(e) => handleImageError(e, [getThumbnailUrl(p.image), p.image, NO_IMAGE_PLACEHOLDER])}
+                        onError={(e) => handleImageError(e, getCardImageFallbackCandidates(p.image))}
                       />
                       {/* Gradient overlay suave */}
                       <div
@@ -5318,13 +5326,13 @@ export function PublicCatalog({
                           onClick={() => setViewingProduct(group[0])}
                         >
                           <img
-                            src={getOptimizedImageUrl(getThumbnailUrl(group[0].image) || fallback, 500)}
+                            src={getOptimizedImageUrl(getCardImageUrl(group[0].image, group[0].cardImageExt) || fallback, 500)}
                             alt={group[0].name}
                             className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-700"
                             loading={gi === 0 ? "eager" : "lazy"}
                             fetchPriority={gi === 0 ? "high" : "auto"}
                             decoding="async"
-                            onError={(e) => handleImageError(e, [getThumbnailUrl(group[0].image), group[0].image, NO_IMAGE_PLACEHOLDER])}
+                            onError={(e) => handleImageError(e, getCardImageFallbackCandidates(group[0].image))}
                           />
                           <div
                             className="absolute inset-0"
@@ -5402,13 +5410,13 @@ export function PublicCatalog({
                             onClick={() => setViewingProduct(p)}
                           >
                             <img
-                              src={getOptimizedImageUrl(getThumbnailUrl(p.image) || fallback, 300)}
+                              src={getOptimizedImageUrl(getCardImageUrl(p.image, p.cardImageExt) || fallback, 300)}
                               alt={p.name}
                               className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-600"
                               loading={gi === 0 ? "eager" : "lazy"}
                               fetchPriority={gi === 0 && pidx === 0 ? "high" : "auto"}
                               decoding="async"
-                              onError={(e) => handleImageError(e, [getThumbnailUrl(p.image), p.image, NO_IMAGE_PLACEHOLDER])}
+                              onError={(e) => handleImageError(e, getCardImageFallbackCandidates(p.image))}
                             />
                             <div
                               className="absolute inset-0"
@@ -5484,7 +5492,7 @@ export function PublicCatalog({
                         }}
                       >
                         <img
-                          src={getOptimizedImageUrl(getThumbnailUrl(p.image) || fallback, 400)}
+                          src={getOptimizedImageUrl(getOriginalImageUrl(p.image) || fallback, 400)}
                           alt={p.name}
                           className={cn(
                             "w-full h-full group-hover:scale-105 transition-transform duration-700",
@@ -5493,7 +5501,7 @@ export function PublicCatalog({
                           loading={i < 2 ? "eager" : "lazy"}
                           fetchPriority={!hasActiveHeroBanner && i === 0 ? "high" : "auto"}
                           decoding="async"
-                          onError={(e) => handleImageError(e, [getThumbnailUrl(p.image), p.image, NO_IMAGE_PLACEHOLDER])}
+                          onError={(e) => handleImageError(e, getCardImageFallbackCandidates(p.image))}
                         />
                         {p.isOnSale && (
                           <span
@@ -5609,7 +5617,7 @@ export function PublicCatalog({
                         }}
                       >
                         <img
-                          src={getOptimizedImageUrl(getThumbnailUrl(p.image) || fallback, 400)}
+                          src={getOptimizedImageUrl(getCardImageUrl(p.image, p.cardImageExt) || fallback, 400)}
                           alt={p.name}
                           className={cn(
                             "absolute inset-0 w-full h-full group-hover:scale-105 transition-transform duration-700",
@@ -5619,7 +5627,7 @@ export function PublicCatalog({
                           loading={idx < 2 ? "eager" : "lazy"}
                           fetchPriority={!hasActiveHeroBanner && idx === 0 ? "high" : "auto"}
                           decoding="async"
-                          onError={(e) => handleImageError(e, [getThumbnailUrl(p.image), p.image, NO_IMAGE_PLACEHOLDER])}
+                          onError={(e) => handleImageError(e, getCardImageFallbackCandidates(p.image))}
                         />
                         {/* Subtle vignette */}
                         <div
@@ -5946,7 +5954,7 @@ export function PublicCatalog({
                                 >
                                   <img
                                     src={getOptimizedImageUrl(
-                                      getThumbnailUrl(p.image) ||
+                                      getOriginalImageUrl(p.image) ||
                                         NO_IMAGE_PLACEHOLDER,
                                       500,
                                     )}
@@ -5958,7 +5966,7 @@ export function PublicCatalog({
                                     loading={idx < 2 ? "eager" : "lazy"}
                                     fetchPriority={!hasActiveHeroBanner && idx === 0 ? "high" : "auto"}
                                     decoding="async"
-                                    onError={(e) => handleImageError(e, [getThumbnailUrl(p.image), p.image, NO_IMAGE_PLACEHOLDER])}
+                                    onError={(e) => handleImageError(e, getCardImageFallbackCandidates(p.image))}
                                   />
                                   <div className="absolute top-2 left-2 bg-[var(--primary)] text-[var(--primary-foreground)] text-[9px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full shadow-lg">
                                     Destacado
@@ -6234,7 +6242,7 @@ export function PublicCatalog({
                                   >
                                     <img
                                       src={getOptimizedImageUrl(
-                                        getThumbnailUrl(p.image) ||
+                                        getCardImageUrl(p.image, p.cardImageExt) ||
                                           NO_IMAGE_PLACEHOLDER,
                                         400,
                                       )}
@@ -6246,7 +6254,7 @@ export function PublicCatalog({
                                       loading={index < 2 ? "eager" : "lazy"}
                                       fetchPriority={!hasActiveHeroBanner && index === 0 ? "high" : "auto"}
                                       decoding="async"
-                                      onError={(e) => handleImageError(e, [getThumbnailUrl(p.image), p.image, NO_IMAGE_PLACEHOLDER])}
+                                      onError={(e) => handleImageError(e, getCardImageFallbackCandidates(p.image))}
                                     />
                                     {p.isOnSale && (
                                       <span className="absolute top-2 left-2 bg-red-600 text-white text-[9px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full shadow-lg z-10">
@@ -6771,7 +6779,7 @@ export function PublicCatalog({
                                     >
                                       <img
                                         src={getOptimizedImageUrl(
-                                          getThumbnailUrl(p.image) ||
+                                          getOriginalImageUrl(p.image) ||
                                           NO_IMAGE_PLACEHOLDER,
                                           400
                                         )}
@@ -6783,7 +6791,7 @@ export function PublicCatalog({
                                         loading={idx < 2 ? "eager" : "lazy"}
                                         fetchPriority={!hasActiveHeroBanner && idx === 0 ? "high" : "auto"}
                                         decoding="async"
-                                        onError={(e) => handleImageError(e, [getThumbnailUrl(p.image), p.image, NO_IMAGE_PLACEHOLDER])}
+                                        onError={(e) => handleImageError(e, getCardImageFallbackCandidates(p.image))}
                                       />
                                       <div
                                         style={{
@@ -7070,7 +7078,7 @@ export function PublicCatalog({
                                       >
                                         <img
                                           src={getOptimizedImageUrl(
-                                            getThumbnailUrl(p.image) ||
+                                            getCardImageUrl(p.image, p.cardImageExt) ||
                                             NO_IMAGE_PLACEHOLDER,
                                             400
                                           )}
@@ -7082,7 +7090,7 @@ export function PublicCatalog({
                                           loading={idx < 2 ? "eager" : "lazy"}
                                           fetchPriority={!hasActiveHeroBanner && idx === 0 ? "high" : "auto"}
                                           decoding="async"
-                                          onError={(e) => handleImageError(e, [getThumbnailUrl(p.image), p.image, NO_IMAGE_PLACEHOLDER])}
+                                          onError={(e) => handleImageError(e, getCardImageFallbackCandidates(p.image))}
                                         />
                                         {p.isOnSale && (
                                           <span
@@ -7544,7 +7552,7 @@ export function PublicCatalog({
                                 >
                                   <img
                                     src={getOptimizedImageUrl(
-                                      getThumbnailUrl(p.image) ||
+                                      getOriginalImageUrl(p.image) ||
                                       NO_IMAGE_PLACEHOLDER,
                                       400
                                     )}
@@ -7558,7 +7566,7 @@ export function PublicCatalog({
                                     loading={idx < 2 ? "eager" : "lazy"}
                                     fetchPriority={!hasActiveHeroBanner && idx === 0 ? "high" : "auto"}
                                     decoding="async"
-                                    onError={(e) => handleImageError(e, [getThumbnailUrl(p.image), p.image, NO_IMAGE_PLACEHOLDER])}
+                                    onError={(e) => handleImageError(e, getCardImageFallbackCandidates(p.image))}
                                   />
                                   {/* Floating Badge inside image container */}
                                   <div
@@ -7970,7 +7978,7 @@ export function PublicCatalog({
                                   >
                                     <img
                                       src={getOptimizedImageUrl(
-                                        getThumbnailUrl(p.image) ||
+                                        getCardImageUrl(p.image, p.cardImageExt) ||
                                         NO_IMAGE_PLACEHOLDER,
                                         400
                                       )}
@@ -7984,7 +7992,7 @@ export function PublicCatalog({
                                       loading={index < 2 ? "eager" : "lazy"}
                                       fetchPriority={!hasActiveHeroBanner && index === 0 ? "high" : "auto"}
                                       decoding="async"
-                                      onError={(e) => handleImageError(e, [getThumbnailUrl(p.image), p.image, NO_IMAGE_PLACEHOLDER])}
+                                      onError={(e) => handleImageError(e, getCardImageFallbackCandidates(p.image))}
                                     />
                                     {p.isOnSale && (
                                       <span
@@ -8217,7 +8225,7 @@ export function PublicCatalog({
                       >
                         <img
                           src={getOptimizedImageUrl(
-                            getThumbnailUrl(p.image) ||
+                            getCardImageUrl(p.image, p.cardImageExt) ||
                             NO_IMAGE_PLACEHOLDER,
                             400
                           )}
@@ -8227,7 +8235,7 @@ export function PublicCatalog({
                           fetchPriority={!hasActiveHeroBanner && index === 0 ? "high" : "auto"}
                           decoding="async"
                           style={{ borderRadius: `${cfg.imgRounded} ${cfg.imgRounded} 0 0` }}
-                          onError={(e) => handleImageError(e, [getThumbnailUrl(p.image), p.image, NO_IMAGE_PLACEHOLDER])}
+                          onError={(e) => handleImageError(e, getCardImageFallbackCandidates(p.image))}
                         />
                         {p.isOnSale && (
                           <span className="absolute top-2 left-2 bg-red-500 text-white text-[9px] font-bold px-1.5 py-0.5 rounded-full">
@@ -8306,7 +8314,7 @@ export function PublicCatalog({
                         >
                           <img
                             src={getOptimizedImageUrl(
-                              getThumbnailUrl(p.image) || NO_IMAGE_PLACEHOLDER,
+                              getCardImageUrl(p.image, p.cardImageExt) || NO_IMAGE_PLACEHOLDER,
                               400,
                             )}
                             alt={p.name}
@@ -8318,7 +8326,7 @@ export function PublicCatalog({
                             fetchPriority={!hasActiveHeroBanner && index === 0 ? "high" : "auto"}
                             decoding="async"
                             onError={(e) =>
-                              handleImageError(e, [getThumbnailUrl(p.image), p.image, NO_IMAGE_PLACEHOLDER])
+                              handleImageError(e, getCardImageFallbackCandidates(p.image))
                             }
                           />
 
@@ -8432,7 +8440,7 @@ export function PublicCatalog({
                         >
                           <img
                             src={getOptimizedImageUrl(
-                              getThumbnailUrl(p.image) ||
+                              getCardImageUrl(p.image, p.cardImageExt) ||
                               NO_IMAGE_PLACEHOLDER,
                               400
                             )}
@@ -8447,7 +8455,7 @@ export function PublicCatalog({
                             fetchPriority={!hasActiveHeroBanner && index === 0 ? "high" : "auto"}
                             decoding="async"
                             style={{ borderRadius: cfg.imgRounded }}
-                            onError={(e) => handleImageError(e, [getThumbnailUrl(p.image), p.image, NO_IMAGE_PLACEHOLDER])}
+                            onError={(e) => handleImageError(e, getCardImageFallbackCandidates(p.image))}
                           />
                           {p.isOnSale && (
                             <span className="absolute top-2 left-2 inline-flex items-center gap-1 bg-red-500 text-white text-[10px] font-bold px-2 py-0.5 rounded-full shadow">
@@ -8840,7 +8848,7 @@ export function PublicCatalog({
               </div>
             )}
             {cartLines.map((l) => {
-              const itemImg = l.variationImage || getThumbnailUrl(l.product.image) || l.product.image;
+              const itemImg = l.variationImage || getCardImageUrl(l.product.image, l.product.cardImageExt) || l.product.image;
               const lineKey = l.variationId ? `${l.productId}_${l.variationId}` : l.productId;
               return (
                 <div
@@ -9281,14 +9289,14 @@ export function PublicCatalog({
                 {/* Blurred background backdrop to fill the container nicely without cropping the main product */}
                 <img
                   src={getOptimizedImageUrl(
-                    getThumbnailUrl(displayedImage) ||
+                    getCardImageUrl(displayedImage, viewingProduct?.cardImageExt) ||
                     NO_IMAGE_PLACEHOLDER,
                     400
                   )}
                   alt=""
                   className="absolute inset-0 h-full w-full object-cover blur-2xl opacity-90 select-none pointer-events-none scale-110"
                   aria-hidden="true"
-                  onError={(e) => handleImageError(e, [getThumbnailUrl(displayedImage), displayedImage, NO_IMAGE_PLACEHOLDER])}
+                  onError={(e) => handleImageError(e, getCardImageFallbackCandidates(displayedImage))}
                 />
 
                 <img
@@ -9438,7 +9446,7 @@ export function PublicCatalog({
                         >
                           {viewingProduct.image && (
                             <img
-                              src={getThumbnailUrl(viewingProduct.image) || viewingProduct.image}
+                              src={getCardImageUrl(viewingProduct.image, viewingProduct.cardImageExt) || viewingProduct.image}
                               alt={viewingProduct.name}
                               className="w-5 h-5 rounded-md object-cover border border-zinc-200 dark:border-zinc-700"
                             />

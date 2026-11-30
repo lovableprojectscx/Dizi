@@ -17,7 +17,7 @@ import type {
   SubscriptionStatus,
 } from "./types";
 import { supabase, uploadBase64ToStorage } from "./supabase";
-import { createThumbnailFromBase64, IMAGE_PRESETS } from "./image-utils";
+import { createCard900FromBase64, createThumbnailFromBase64, IMAGE_PRESETS, type CardImageExt } from "./image-utils";
 import { toast } from "sonner";
 import { hexLuminance } from "./utils";
 import { getUserRole } from "./auth";
@@ -214,6 +214,7 @@ export const mapStoreFromDB = (row: any): Store => {
         price: p.price !== null && p.price !== undefined ? Number(p.price) : null,
         categoryId: p.category_id,
         image: p.image,
+        cardImageExt: p.card_image_ext === "webp" || p.card_image_ext === "jpg" ? p.card_image_ext : null,
         description: p.description,
         isOnSale: p.is_on_sale,
         originalPrice:
@@ -494,6 +495,7 @@ export const useApp = create<AppState>()(
           price: data.price !== null && data.price !== undefined ? Number(data.price) : null,
           categoryId: data.category_id,
           image: data.image,
+          cardImageExt: data.card_image_ext === "webp" || data.card_image_ext === "jpg" ? data.card_image_ext : null,
           description: data.description,
           isOnSale: data.is_on_sale,
           originalPrice:
@@ -1266,12 +1268,17 @@ export const useApp = create<AppState>()(
         const existingProduct = st?.products.find((pr) => pr.id === prodId);
         const base = baseProduct || existingProduct;
         const oldImage = base?.image || existingProduct?.image;
+        let cardImageExt: CardImageExt | null =
+          product.cardImageExt !== undefined
+            ? product.cardImageExt
+            : (base?.cardImageExt ?? existingProduct?.cardImageExt ?? null);
 
-        // Si la imagen es un base64, subirla a Supabase Storage (imagen HD 1600px + miniatura 600px en paralelo)
+        // Si la imagen es un base64, subirla a Supabase Storage (imagen HD 1600px + _thumb 600px + _c900 900px en paralelo)
         if (imageUrl && imageUrl.startsWith("data:")) {
           const timestamp = Date.now();
           const newImagePath = `${storeId}/products/${prodId}_${timestamp}.webp`;
           const newThumbPath = `${storeId}/products/${prodId}_${timestamp}_thumb.webp`;
+          const newCard900Path = `${storeId}/products/${prodId}_${timestamp}_c900.webp`;
 
           try {
             const rawBase64 = imageUrl;
@@ -1286,8 +1293,32 @@ export const useApp = create<AppState>()(
                 return "";
               });
 
-            const [uploadedUrl] = await Promise.all([uploadMainPromise, uploadThumbPromise]);
+            const card900Promise: Promise<{ dataUrl: string; ext: CardImageExt } | null> =
+              product.cardImage && typeof product.cardImage === "string" && product.cardImage.startsWith("data:")
+                ? Promise.resolve({
+                    dataUrl: product.cardImage,
+                    ext: product.cardImage.startsWith("data:image/jpeg") ? "jpg" : "webp",
+                  })
+                : createCard900FromBase64(rawBase64);
+
+            const uploadCard900Promise: Promise<CardImageExt | null> = card900Promise
+              .then(async (card900) => {
+                if (!card900) return null;
+                await uploadBase64ToStorage(card900.dataUrl, newCard900Path);
+                return card900.ext;
+              })
+              .catch((cardErr) => {
+                console.warn("[upsertProduct] Fallback: No se pudo subir _c900, la tarjeta usará la imagen original", cardErr);
+                return null;
+              });
+
+            const [uploadedUrl, , uploadedCardExt] = await Promise.all([
+              uploadMainPromise,
+              uploadThumbPromise,
+              uploadCard900Promise,
+            ]);
             imageUrl = uploadedUrl;
+            cardImageExt = uploadedCardExt;
 
             // Limpiar la imagen anterior del storage en segundo plano para no demorar la respuesta
             if (oldImage && oldImage.includes("/public/images/") && oldImage !== imageUrl) {
@@ -1298,8 +1329,13 @@ export const useApp = create<AppState>()(
                   const oldThumb = oldPath.endsWith(".webp") && !oldPath.endsWith("_thumb.webp")
                     ? oldPath.replace(/\.webp$/, "_thumb.webp")
                     : null;
+                  const oldCardExt = base?.cardImageExt ?? existingProduct?.cardImageExt;
+                  const oldCard900 = oldCardExt && /\.(webp|jpe?g|png)$/i.test(oldPath)
+                    ? oldPath.replace(/\.(webp|jpe?g|png)$/i, `_c900.${oldCardExt}`)
+                    : null;
                   const filesToDelete = [oldPath];
                   if (oldThumb) filesToDelete.push(oldThumb);
+                  if (oldCard900) filesToDelete.push(oldCard900);
                   supabase.storage.from("images").remove(filesToDelete).catch(() => {});
                 }
               } catch (cleanErr) {
@@ -1312,6 +1348,9 @@ export const useApp = create<AppState>()(
               uploadErr?.message || "No se pudo subir la imagen del producto al servidor. Verifica tu conexión a internet.",
             );
           }
+        } else if (oldImage && imageUrl !== oldImage) {
+          // Si cambió a una URL externa (ej. enlace bloqueado por CORS), limpiar marca _c900
+          cardImageExt = null;
         }
 
         const cleanPrice =
@@ -1382,6 +1421,8 @@ export const useApp = create<AppState>()(
           id: prodId,
           image: imageUrl,
           thumbnail: undefined,
+          cardImage: undefined,
+          cardImageExt,
           price: cleanPrice,
           originalPrice: cleanOriginalPrice,
           description: product.description || undefined,
@@ -1419,6 +1460,7 @@ export const useApp = create<AppState>()(
               price: p.price,
               original_price: p.originalPrice,
               image: p.image,
+              card_image_ext: p.cardImageExt ?? null,
               description: p.description || null,
               is_on_sale: p.isOnSale,
               visible: p.visible,

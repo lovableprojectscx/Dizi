@@ -8,17 +8,26 @@
 
 export const IMAGE_PRESETS = {
   product: { maxDimension: 1600, quality: 0.80 },
+  card900: { maxDimension: 900, quality: 0.85 },
   thumb: { maxDimension: 600, quality: 0.78 },
   banner: { maxDimension: 1920, quality: 0.80 },
   logo: { maxDimension: 512, quality: 0.90 },
 } as const;
 
 export type ImagePresetType = keyof typeof IMAGE_PRESETS;
+export type CardImageExt = "webp" | "jpg";
 
 export const MAX_DIMENSION = IMAGE_PRESETS.product.maxDimension;
 export const WEBP_QUALITY = IMAGE_PRESETS.product.quality;
 
 let _isWebpSupported: boolean | null = null;
+
+/**
+ * Permite fijar o reiniciar la detección de soporte WebP en pruebas unitarias (Chrome vs Safari/iPhone).
+ */
+export function _setWebpSupportForTest(supported: boolean | null): void {
+  _isWebpSupported = supported;
+}
 
 /**
  * Detecta si el navegador actual soporta exportación a WebP desde el Canvas.
@@ -97,7 +106,8 @@ export function convertImageToWebP(
       URL.revokeObjectURL(objectUrl);
 
       const format = isWebpSupported() ? "image/webp" : "image/jpeg";
-      const quality = qualityOverride ?? (format === "image/webp" ? defaultQuality : 0.88);
+      const jpegFallbackQuality = preset === "card900" ? IMAGE_PRESETS.card900.quality : 0.88;
+      const quality = qualityOverride ?? (format === "image/webp" ? defaultQuality : jpegFallbackQuality);
       const webpDataUrl = canvas.toDataURL(format, quality);
       resolve(webpDataUrl);
     };
@@ -117,6 +127,135 @@ export function convertImageToWebP(
  */
 export function createThumbnailWebP(file: File): Promise<string> {
   return convertImageToWebP(file, "thumb");
+}
+
+/**
+ * Genera la versión de tarjeta _c900 (lado largo máx 900px, WebP q85 o fallback JPEG q85 en Safari/iPhone)
+ * a partir de un File original.
+ * Regla F59c: nunca agranda. Si ambos lados son <= 900px devuelve null (la tarjeta usará la original).
+ */
+export function createCard900FromFile(
+  file: File
+): Promise<{ dataUrl: string; ext: CardImageExt } | null> {
+  const maxDimension = IMAGE_PRESETS.card900.maxDimension;
+  const quality = IMAGE_PRESETS.card900.quality;
+
+  return new Promise((resolve, reject) => {
+    const objectUrl = URL.createObjectURL(file);
+    const img = new Image();
+
+    img.onload = () => {
+      let { width, height } = img;
+
+      if (width <= maxDimension && height <= maxDimension) {
+        URL.revokeObjectURL(objectUrl);
+        resolve(null);
+        return;
+      }
+
+      if (width > height) {
+        height = Math.round((height * maxDimension) / width);
+        width = maxDimension;
+      } else {
+        width = Math.round((width * maxDimension) / height);
+        height = maxDimension;
+      }
+
+      const canvas = document.createElement("canvas");
+      canvas.width = width;
+      canvas.height = height;
+
+      const ctx = canvas.getContext("2d");
+      if (!ctx) {
+        URL.revokeObjectURL(objectUrl);
+        reject(new Error("Canvas no disponible"));
+        return;
+      }
+
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = "high";
+      ctx.drawImage(img, 0, 0, width, height);
+      URL.revokeObjectURL(objectUrl);
+
+      const format = isWebpSupported() ? "image/webp" : "image/jpeg";
+      const ext: CardImageExt = format === "image/webp" ? "webp" : "jpg";
+      const dataUrl = canvas.toDataURL(format, quality);
+      resolve({ dataUrl, ext });
+    };
+
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      reject(new Error("No se pudo leer la imagen"));
+    };
+
+    img.src = objectUrl;
+  });
+}
+
+/**
+ * Genera la versión de tarjeta _c900 (lado largo máx 900px, WebP q85 o fallback JPEG q85)
+ * a partir de un Data URL base64.
+ * Regla F59c: nunca agranda. Si ambos lados son <= 900px devuelve null (la tarjeta usará la original).
+ */
+export function createCard900FromBase64(
+  base64Data: string
+): Promise<{ dataUrl: string; ext: CardImageExt } | null> {
+  const maxDimension = IMAGE_PRESETS.card900.maxDimension;
+  const quality = IMAGE_PRESETS.card900.quality;
+
+  return new Promise((resolve) => {
+    if (!base64Data || !base64Data.startsWith("data:")) {
+      resolve(null);
+      return;
+    }
+
+    const img = new Image();
+    img.onload = () => {
+      let { width, height } = img;
+
+      if (width <= maxDimension && height <= maxDimension) {
+        resolve(null);
+        return;
+      }
+
+      if (width > height) {
+        height = Math.round((height * maxDimension) / width);
+        width = maxDimension;
+      } else {
+        width = Math.round((width * maxDimension) / height);
+        height = maxDimension;
+      }
+
+      const canvas = document.createElement("canvas");
+      canvas.width = width;
+      canvas.height = height;
+
+      const ctx = canvas.getContext("2d");
+      if (!ctx) {
+        resolve(null);
+        return;
+      }
+
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = "high";
+      ctx.drawImage(img, 0, 0, width, height);
+
+      try {
+        const format = isWebpSupported() ? "image/webp" : "image/jpeg";
+        const ext: CardImageExt = format === "image/webp" ? "webp" : "jpg";
+        const dataUrl = canvas.toDataURL(format, quality);
+        resolve({ dataUrl, ext });
+      } catch {
+        resolve(null);
+      }
+    };
+
+    img.onerror = () => {
+      resolve(null);
+    };
+
+    img.src = base64Data;
+  });
 }
 
 /**
@@ -348,6 +487,58 @@ export function getThumbnailUrl(url: string | null | undefined): string {
     result = cleanUrl.replace(/\.webp$/, "_thumb.webp");
   }
   return toCdnUrl(result);
+}
+
+/**
+ * Devuelve la URL de la imagen para tarjetas de 2 columnas (F59c):
+ * - Si cardImageExt ('webp' | 'jpg') está definido y la imagen pertenece a Storage/CDN (y no es variación),
+ *   devuelve <base>_c900.<cardImageExt> vía CDN.
+ * - Si cardImageExt es null/undefined y la original es .webp, devuelve la original vía CDN
+ *   (evita servir _thumb.webp de 400px borroso en pantallas 3x; los .webp < 900px no crean _c900).
+ * - En otro caso (ej. .jpg sin _c900 o URL externa), conserva el comportamiento actual.
+ */
+export function getCardImageUrl(
+  url: string | null | undefined,
+  cardImageExt?: CardImageExt | string | null
+): string {
+  if (!url) return "";
+  const cleanUrl = url.split("?")[0].trim();
+  if (!cleanUrl) return "";
+
+  const ext: CardImageExt | null =
+    cardImageExt === "webp" || cardImageExt === "jpg" ? cardImageExt : null;
+
+  const isManagedImage =
+    cleanUrl.includes("/storage/v1/object/public/images/") ||
+    cleanUrl.includes(".b-cdn.net/");
+
+  if (
+    ext &&
+    isManagedImage &&
+    !cleanUrl.includes("_var_") &&
+    !/(_c900|_thumb)\.(webp|jpe?g|png)$/i.test(cleanUrl) &&
+    /\.(webp|jpe?g|png)$/i.test(cleanUrl)
+  ) {
+    const c900Url = cleanUrl.replace(/\.(webp|jpe?g|png)$/i, `_c900.${ext}`);
+    return toCdnUrl(c900Url);
+  }
+
+  // Si no tiene _c900 y la original es .webp, usar la original (nunca _thumb.webp de 400px en 3x)
+  if (!ext && /\.webp$/i.test(cleanUrl)) {
+    return toCdnUrl(cleanUrl);
+  }
+
+  return getThumbnailUrl(url);
+}
+
+/**
+ * Candidatos de fallback para tarjetas de 2 columnas cuando falla _c900 (F59c):
+ * Orden efectivo tras cleanImageCandidates: original (CDN) -> original (Supabase) -> placeholder.
+ */
+export function getCardImageFallbackCandidates(
+  url: string | null | undefined
+): string[] {
+  return [getOriginalImageUrl(url), NO_IMAGE_PLACEHOLDER];
 }
 
 /**

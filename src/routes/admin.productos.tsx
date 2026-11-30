@@ -126,7 +126,7 @@ import {
 import { toast } from "sonner";
 import { formatPrice } from "@/lib/whatsapp";
 import type { Category } from "@/lib/types";
-import { convertImageToWebP, convertImageUrlToWebP } from "@/lib/image-utils";
+import { convertImageToWebP, convertImageUrlToWebP, createCard900FromFile } from "@/lib/image-utils";
 import { getCategorySlug, buildStoreUrl } from "@/lib/category-link";
 
 // Carga perezosa (lazy) del generador de imágenes de estados (F46)
@@ -918,7 +918,14 @@ function SingleProductDialog({
               <ImageUploadGuided
                 simplified
                 value={editing.image}
-                onChange={(image, thumb) => setEditing((prev) => ({ ...prev, image, ...(thumb ? { thumbnail: thumb } : {}) }))}
+                onChange={(image, thumb, cardImage) =>
+                  setEditing((prev) => ({
+                    ...prev,
+                    image,
+                    ...(thumb ? { thumbnail: thumb } : {}),
+                    cardImage: cardImage || undefined,
+                  }))
+                }
                 spec={imageSpec}
                 label=""
               />
@@ -2327,8 +2334,11 @@ function ProductsPage() {
       setBulkDrafts([...updatedDrafts]);
 
       try {
-        const webpDataUrl = await convertImageToWebP(draft.file, "product");
-        const thumbDataUrl = await convertImageToWebP(draft.file, "thumb");
+        const [webpDataUrl, thumbDataUrl, card900] = await Promise.all([
+          convertImageToWebP(draft.file, "product"),
+          convertImageToWebP(draft.file, "thumb"),
+          createCard900FromFile(draft.file).catch(() => null),
+        ]);
         const cleanPrice = draft.price.replace(",", ".");
         const parsedPrice = cleanPrice === "" ? null : parseFloat(cleanPrice);
 
@@ -2343,6 +2353,7 @@ function ProductsPage() {
           categoryId: draft.categoryId,
           image: webpDataUrl,
           thumbnail: thumbDataUrl,
+          cardImage: card900?.dataUrl,
           description: draft.description || undefined,
           variations: cleanVariations,
           visible: true,

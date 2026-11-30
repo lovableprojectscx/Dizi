@@ -189,6 +189,10 @@ export interface Product {
   image: string;
   /** Data URL de la miniatura optimizada generada desde el archivo original */
   thumbnail?: string;
+  /** Data URL transitorio de la miniatura de tarjeta _c900 (F59c) antes de subir a Storage */
+  cardImage?: string;
+  /** Extensión del archivo _c900 en Storage ('webp' | 'jpg') si existe, o null si la tarjeta usa la original (F59c) */
+  cardImageExt?: "webp" | "jpg" | null;
   /** Descripción detallada del producto (ingredientes, materiales, instrucciones) */
   description?: string;
   /** Indica si el producto se encuentra en oferta o promoción destacada */
