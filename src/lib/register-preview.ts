@@ -11,38 +11,11 @@ import { getContrastRatio, getDefaultTagline, hexToRgb } from "./brand-cover";
 import { slugifyStoreName } from "./slug";
 import type { Product, Store } from "./types";
 
-/** Dominios reales donde el registro crea cuentas y tiendas en Supabase. */
-export const PRODUCTION_REGISTER_HOSTS = [
-  "dizi.idenza.site",
-  "www.dizi.idenza.site",
-  "dizicatalogo.com",
-  "www.dizicatalogo.com",
-] as const;
-
-const PRODUCTION_HOST_SET = new Set<string>(PRODUCTION_REGISTER_HOSTS);
-
-/**
- * Indica si el hostname corresponde a un dominio productivo autorizado para crear cuentas reales.
- */
-export function isProductionRegisterHost(hostname?: string | null): boolean {
-  if (!hostname) return false;
-  const normalized = hostname.trim().toLowerCase();
-  return PRODUCTION_HOST_SET.has(normalized);
-}
-
-/**
- * En cualquier dominio distinto de producción (Preview de Vercel, localhost, etc.)
- * el registro corre siempre en modo prueba sin llamar a signUp, addStore, markInviteUsed ni logFunnelStep.
- */
-export function isPreviewTestMode(hostname?: string | null): boolean {
-  const host =
-    hostname !== undefined
-      ? hostname
-      : typeof window !== "undefined"
-        ? window.location.hostname
-        : "";
-  return !isProductionRegisterHost(host);
-}
+export {
+  PRODUCTION_REGISTER_HOSTS,
+  isProductionRegisterHost,
+  isPreviewTestMode,
+} from "./preview-host";
 
 /** Tokens oficiales de marca para el flujo de registro (manual 01-MARCA). */
 export const REGISTER_BRAND_TOKENS = {

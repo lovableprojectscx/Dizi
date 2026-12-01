@@ -9,7 +9,7 @@
  */
 
 import { getRoleSync } from "./auth";
-import { isPreviewTestMode, isProductionRegisterHost } from "./register-preview";
+import { isPreviewTestMode, isProductionRegisterHost } from "./preview-host";
 
 /** ID público del Píxel de Meta de DIZI (no es secreto). */
 export const META_PIXEL_ID = "1453347423533488";

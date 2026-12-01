@@ -125,15 +125,6 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
-import {
-  Drawer,
-  DrawerContent,
-  DrawerHeader,
-  DrawerTitle,
-  DrawerTrigger,
-  DrawerClose,
-  DrawerDescription,
-} from "@/components/ui/drawer";
 import { Button } from "@/components/ui/button";
 import { useApp, useCart } from "@/lib/store";
 import { buildWaUrl, formatPrice, buildSellerMessage } from "@/lib/whatsapp";
@@ -167,8 +158,13 @@ import { getQuickLinkBranding, normalizeQuickLinkHref } from "./quick-link-brand
 import { ContactStripe } from "./ContactStripe";
 import { shouldShowBrandCover, shouldShowGridAd, shouldShowContactStripe, getShortStoreName } from "@/lib/brand-cover";
 import { cleanDescription } from "@/lib/products";
-import { ImageZoomModal } from "./ImageZoomModal";
-import { SellerPicker } from "./SellerPicker";
+const CatalogFilterDrawer = React.lazy(() => import("./CatalogFilterDrawer"));
+const ImageZoomModal = React.lazy(() =>
+  import("./ImageZoomModal").then((m) => ({ default: m.ImageZoomModal }))
+);
+const SellerPicker = React.lazy(() =>
+  import("./SellerPicker").then((m) => ({ default: m.SellerPicker }))
+);
 import { resolveActiveSellers, type SellerOption } from "@/lib/sellers";
 import {
   isOrderLinkActiveForStore,
@@ -9051,114 +9047,24 @@ export function PublicCatalog({
         </SheetContent>
       </Sheet>
 
-      {/* ── Filter Drawer ─────────────────────────────── */}
-      <Drawer open={isFilterOpen} onOpenChange={setIsFilterOpen}>
-        <DrawerContent
-          className="max-h-[90vh] focus:outline-none"
-          style={
-            {
-              backgroundColor: "var(--background)",
-              color: "var(--foreground)",
-              ...themeVars,
-            } as React.CSSProperties
-          }
-        >
-          <DrawerHeader
-            className="text-left border-b pb-4"
-            style={{ borderColor: "var(--border)" }}
-          >
-            <div className="flex items-center justify-between">
-              <DrawerTitle
-                className="text-base font-black uppercase tracking-wide"
-                style={{ color: "var(--foreground)" }}
-              >
-                Filtros
-              </DrawerTitle>
-              <DrawerClose asChild>
-                <button
-                  aria-label="Cerrar filtros"
-                  className="h-11 w-11 flex items-center justify-center rounded-full hover:bg-muted transition"
-                  style={{ color: "var(--muted-foreground)" }}
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              </DrawerClose>
-            </div>
-            <DrawerDescription
-              className="text-xs mt-1"
-              style={{ color: "var(--muted-foreground)" }}
-            >
-              Filtra los productos por categoría{hasPriceFilter ? " y precio" : ""}
-            </DrawerDescription>
-          </DrawerHeader>
-
-          <div className="overflow-y-auto flex-1 px-4 py-5 space-y-6">
-            {/* ── Categorías ── */}
-            <div className="space-y-3">
-              <p
-                className="text-xs font-black uppercase tracking-widest"
-                style={{ color: "var(--muted-foreground)" }}
-              >
-                Categorías
-              </p>
-              <div className="grid grid-cols-2 gap-2">
-                {/* Todos */}
-                <button
-                  onClick={() => setActiveCat("all")}
-                  className="flex items-center justify-center gap-2 min-h-[44px] px-3 py-3 text-sm font-semibold border transition"
-                  style={{
-                    borderRadius: cfg.cardRounded,
-                    backgroundColor: activeCat === "all" ? "var(--primary)" : "var(--secondary)",
-                    color: activeCat === "all" ? "var(--primary-foreground)" : "var(--foreground)",
-                    borderColor: activeCat === "all" ? "var(--primary)" : "var(--border)",
-                  }}
-                >
-                  Todos
-                </button>
-
-                {/* Ofertas */}
-                <button
-                  onClick={() => setActiveCat("sale")}
-                  className="flex items-center justify-center gap-2 min-h-[44px] px-3 py-3 text-sm font-semibold border transition"
-                  style={{
-                    borderRadius: cfg.cardRounded,
-                    backgroundColor: activeCat === "sale" ? "var(--primary)" : "var(--secondary)",
-                    color: activeCat === "sale" ? "var(--primary-foreground)" : "var(--foreground)",
-                    borderColor: activeCat === "sale" ? "var(--primary)" : "var(--border)",
-                  }}
-                >
-                  <Flame className="h-3.5 w-3.5 text-red-500" />
-                  Ofertas
-                </button>
-
-                {/* Cada categoría */}
-                {(store.categories || []).map((c) => (
-                  <button
-                    key={c.id}
-                    onClick={() => setActiveCat(c.id)}
-                    className="flex items-center justify-center gap-2 min-h-[44px] px-3 py-3 text-sm font-semibold border transition"
-                    style={{
-                      borderRadius: cfg.cardRounded,
-                      backgroundColor: activeCat === c.id ? "var(--primary)" : "var(--secondary)",
-                      color: activeCat === c.id ? "var(--primary-foreground)" : "var(--foreground)",
-                      borderColor: activeCat === c.id ? "var(--primary)" : "var(--border)",
-                    }}
-                  >
-                    {parseCategoryName(c.name, c.icon).label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* ── Precio ── */}
-            {hasPriceFilter && (
-              <div className="space-y-3">
-                <p
-                  className="text-xs font-black uppercase tracking-widest"
-                  style={{ color: "var(--muted-foreground)" }}
-                >
-                  Precio
-                </p>
+      {/* ── Filter Drawer (diferido con React.lazy para sacar vaul del bundle inicial) ── */}
+      {isFilterOpen && (
+        <React.Suspense fallback={null}>
+          <CatalogFilterDrawer
+            open={isFilterOpen}
+            onOpenChange={setIsFilterOpen}
+            themeVars={themeVars}
+            cardRounded={cfg.cardRounded}
+            headerStyle={cfg.headerStyle}
+            categories={store.categories || []}
+            activeCat={activeCat}
+            setActiveCat={setActiveCat}
+            parseCategoryName={parseCategoryName}
+            hasPriceFilter={hasPriceFilter}
+            hasActivePriceFilter={!!activePriceFilter}
+            onResetPriceFilter={() => setPriceRange(null)}
+            priceFilterSlot={
+              hasPriceFilter ? (
                 <PriceRangeSlider
                   min={priceMin}
                   max={priceMax}
@@ -9168,63 +9074,22 @@ export function PublicCatalog({
                   }
                   onReset={() => setPriceRange(null)}
                 />
-              </div>
-            )}
-          </div>
-
-          {/* ── Footer actions ── */}
-          <div
-            className="px-4 pt-3 pb-6 space-y-2 border-t shrink-0"
-            style={{ borderColor: "var(--border)" }}
-          >
-            {/* Restablecer */}
-            {(activeCat !== "all" || activePriceFilter) && (
-              <button
-                onClick={() => {
-                  setActiveCat("all");
-                  setPriceRange(null);
-                }}
-                className="w-full h-11 text-sm font-semibold border rounded-full transition hover:bg-muted"
-                style={{ borderColor: "var(--border)", color: "var(--muted-foreground)" }}
-              >
-                Restablecer filtros
-              </button>
-            )}
-            {/* Aplicar */}
-            <DrawerClose asChild>
-              <button
-                className="w-full h-12 font-bold text-sm transition hover:opacity-90 flex items-center justify-center gap-2"
-                style={{
-                  backgroundColor: "var(--primary)",
-                  color: "var(--primary-foreground)",
-                  borderRadius: cfg.cardRounded,
-                  ...(cfg.headerStyle === "minimal"
-                    ? {
-                        letterSpacing: "0.15em",
-                        textTransform: "uppercase" as const,
-                        fontSize: "11px",
-                      }
-                    : {}),
-                }}
-              >
-                {(() => {
-                  const drawerCount =
-                    !isNarrowing && totalProductsCount > rawFiltered.length
-                      ? totalProductsCount
-                      : activeCat !== "all" &&
-                          activeCat !== "sale" &&
-                          !query.trim() &&
-                          !activePriceFilter &&
-                          expectedCategoryCount !== undefined
-                        ? expectedCategoryCount
-                        : rawFiltered.length;
-                  return `Ver ${drawerCount} ${drawerCount === 1 ? "producto" : "productos"}`;
-                })()}
-              </button>
-            </DrawerClose>
-          </div>
-        </DrawerContent>
-      </Drawer>
+              ) : null
+            }
+            drawerCount={
+              !isNarrowing && totalProductsCount > rawFiltered.length
+                ? totalProductsCount
+                : activeCat !== "all" &&
+                    activeCat !== "sale" &&
+                    !query.trim() &&
+                    !activePriceFilter &&
+                    expectedCategoryCount !== undefined
+                  ? expectedCategoryCount
+                  : rawFiltered.length
+            }
+          />
+        </React.Suspense>
+      )}
 
       {/* ── Product Detail Sheet ─────────────────────── */}
       <Sheet
@@ -9937,30 +9802,38 @@ export function PublicCatalog({
         </div>
       )}
 
-      {/* ── High-Res Interactive Image Zoom Modal ────────────────────── */}
-      <ImageZoomModal
-        isOpen={!!zoomImage}
-        onClose={() => setZoomImage(null)}
-        src={zoomImage?.src || ""}
-        title={zoomImage?.title}
-      />
+      {/* ── High-Res Interactive Image Zoom Modal (diferido) ─────────── */}
+      {zoomImage && (
+        <React.Suspense fallback={null}>
+          <ImageZoomModal
+            isOpen={!!zoomImage}
+            onClose={() => setZoomImage(null)}
+            src={zoomImage.src}
+            title={zoomImage.title}
+          />
+        </React.Suspense>
+      )}
 
-      {/* ── Selector de Vendedores (F39) ───────────────────────────────── */}
-      <SellerPicker
-        open={sellerPickerOpen}
-        onClose={() => {
-          setSellerPickerOpen(false);
-          setSellerPickerAction(null);
-        }}
-        sellers={activeSellers}
-        onSelectSeller={(seller) => {
-          setSellerPickerOpen(false);
-          if (sellerPickerAction) {
-            executeSellerAction(seller, sellerPickerAction);
-            setSellerPickerAction(null);
-          }
-        }}
-      />
+      {/* ── Selector de Vendedores (F39, diferido) ────────────────────── */}
+      {sellerPickerOpen && (
+        <React.Suspense fallback={null}>
+          <SellerPicker
+            open={sellerPickerOpen}
+            onClose={() => {
+              setSellerPickerOpen(false);
+              setSellerPickerAction(null);
+            }}
+            sellers={activeSellers}
+            onSelectSeller={(seller) => {
+              setSellerPickerOpen(false);
+              if (sellerPickerAction) {
+                executeSellerAction(seller, sellerPickerAction);
+                setSellerPickerAction(null);
+              }
+            }}
+          />
+        </React.Suspense>
+      )}
     </div>
   );
 }
