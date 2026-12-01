@@ -101,6 +101,8 @@ describe("F43 · Encuesta de calidad (Reglas de negocio y validación)", () => {
     expect(questions[6].options).toEqual(["sí", "no"]);
   });
 
+  const OPEN_SURVEY_DATE = new Date("2026-11-15T12:00:00-05:00");
+
   it("E4 Ilimitado no la ve: Dada una tienda Ilimitado, no participa y canStoreTakeSurvey retorna false", () => {
     const storeIlimitado: Store = {
       ...baseStore,
@@ -109,7 +111,7 @@ describe("F43 · Encuesta de calidad (Reglas de negocio y validación)", () => {
 
     expect(isDemoStore(storeIlimitado)).toBe(true);
     expect(getSurveyGroup(storeIlimitado)).toBeNull();
-    expect(canStoreTakeSurvey(storeIlimitado, false)).toBe(false);
+    expect(canStoreTakeSurvey(storeIlimitado, false, OPEN_SURVEY_DATE)).toBe(false);
   });
 
   it("E5 Obligatorias: Cuando falta una respuesta obligatoria o excede 300 caracteres, no pasa validación", () => {
@@ -186,8 +188,14 @@ describe("F43 · Encuesta de calidad (Reglas de negocio y validación)", () => {
 
   it("E7 Una sola vez: Dada una tienda que ya respondió, canStoreTakeSurvey retorna false", () => {
     const storeSemilla: Store = { ...baseStore, plan: "semilla" };
-    expect(canStoreTakeSurvey(storeSemilla, false)).toBe(true);
-    expect(canStoreTakeSurvey(storeSemilla, true)).toBe(false);
+    expect(canStoreTakeSurvey(storeSemilla, false, OPEN_SURVEY_DATE)).toBe(true);
+    expect(canStoreTakeSurvey(storeSemilla, true, OPEN_SURVEY_DATE)).toBe(false);
+  });
+
+  it("Cierre 2026-12-01: con fecha 2026-12-01 canStoreTakeSurvey devuelve false (encuesta cerrada)", () => {
+    const storeSemilla: Store = { ...baseStore, plan: "semilla" };
+    const dec1Date = new Date("2026-12-01T00:00:00-05:00");
+    expect(canStoreTakeSurvey(storeSemilla, false, dec1Date)).toBe(false);
   });
 
   it("E13 CSV sin datos personales: Cuando el super exporta, el CSV no contiene correos ni teléfonos", () => {
@@ -269,7 +277,7 @@ describe("F43 · Encuesta de calidad (Reglas de negocio y validación)", () => {
 
     expect(isDemoStore(demoStore)).toBe(true);
     expect(getSurveyGroup(demoStore)).toBeNull();
-    expect(canStoreTakeSurvey(demoStore, false)).toBe(false);
+    expect(canStoreTakeSurvey(demoStore, false, OPEN_SURVEY_DATE)).toBe(false);
   });
 
   it("getRewardDescription: Devuelve el texto adecuado según el grupo o plan", () => {

@@ -292,7 +292,8 @@ describe("F55 · Prueba Pro de 7 días + Logros + Imagen de Catálogo (Escenario
   // Escenario 14: Encuesta: versión nueva exige >=14 días y >=3 productos; 2026-11 no se toca
   // ─────────────────────────────────────────────────────────────────────────
   it("Escenario 14: canStoreTakeSurvey para versión futura exige >=14 días y >=3 productos; 2026-11 queda idéntica", () => {
-    const now = Date.now();
+    // Fecha fija antes del cierre de SURVEY_CLOSES_AT (2026-11-30T23:59:59-05:00)
+    const now = new Date("2026-11-15T12:00:00-05:00").getTime();
 
     // Tienda con 10 días y 5 productos reales
     const store10d5p = createMockStore({
