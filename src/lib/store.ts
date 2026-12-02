@@ -61,6 +61,13 @@ export function invalidateStorePublicCache(slug?: string | null) {
 }
 
 /**
+ * Secuencia por tienda y por campo para descartar respuestas viejas de `updateStore`
+ * solo en las claves sobreescritas por un guardado más nuevo (F60).
+ */
+let globalStoreUpdateSeq = 0;
+const storeFieldUpdateSeq = new Map<string, Map<string, number>>();
+
+/**
  * Transforma un registro crudo de la tabla `stores` de PostgreSQL (snake_case)
  * al modelo tipado `Store` en TypeScript (camelCase).
  *
@@ -595,6 +602,18 @@ export const useApp = create<AppState>()(
       setCurrentStore: (id) => set({ currentStoreId: id }),
 
       updateStore: async (id, patch) => {
+        const seq = ++globalStoreUpdateSeq;
+        let fieldSeqMap = storeFieldUpdateSeq.get(id);
+        if (!fieldSeqMap) {
+          fieldSeqMap = new Map<string, number>();
+          storeFieldUpdateSeq.set(id, fieldSeqMap);
+        }
+        for (const key of Object.keys(patch)) {
+          if ((patch as Record<string, unknown>)[key] !== undefined) {
+            fieldSeqMap.set(key, seq);
+          }
+        }
+
         const updatedPatch = { ...patch };
         const currentStore = get().stores.find((st) => st.id === id);
         const filesToDelete: string[] = [];
@@ -902,9 +921,19 @@ export const useApp = create<AppState>()(
             }
           }
 
-          set((s) => ({
-            stores: s.stores.map((st) => (st.id === id ? { ...st, ...updatedPatch } : st)),
-          }));
+          // Descartar en memoria SOLO las claves que ya fueron tocadas por un guardado más nuevo (F60)
+          const currentFieldSeqMap = storeFieldUpdateSeq.get(id);
+          const safePatch: Partial<Store> = {};
+          for (const [key, value] of Object.entries(updatedPatch)) {
+            if (value !== undefined && (!currentFieldSeqMap || currentFieldSeqMap.get(key) === seq)) {
+              (safePatch as Record<string, unknown>)[key] = value;
+            }
+          }
+          if (Object.keys(safePatch).length > 0) {
+            set((s) => ({
+              stores: s.stores.map((st) => (st.id === id ? { ...st, ...safePatch } : st)),
+            }));
+          }
 
           const updatedStore = get().stores.find((st) => st.id === id);
           if (updatedStore?.slug) invalidateStorePublicCache(updatedStore.slug);

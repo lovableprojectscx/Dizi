@@ -1,6 +1,6 @@
-import { Link } from "@tanstack/react-router";
+import { Link, useRouter } from "@tanstack/react-router";
 import { useApp } from "@/lib/store";
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { toast } from "sonner";
 import { convertImageToWebP } from "@/lib/image-utils";
 import { loadFontOnDemand } from "@/lib/fonts";
@@ -34,8 +34,20 @@ import {
   Plus,
   ArrowUp,
   ArrowDown,
+  Loader2,
+  AlertTriangle,
+  Info,
 } from "lucide-react";
 import { type PlanId, getEffectivePlan, getMaxAllowedBanners, planAllowsPromoBar, planAllowsWholesale } from "@/lib/types";
+import {
+  extractDesignFormSnapshot,
+  serializeDesignSnapshot,
+  isDesignStateDirty,
+  shouldShowHiddenBannerNotice,
+  shouldShowStructureBannerNotice,
+  type DesignFormSnapshot,
+} from "@/lib/design-panel-state";
+import { useAppConfig } from "@/lib/access-state";
 import { Button } from "@/components/ui/button";
 import { cn, hexLuminance } from "@/lib/utils";
 import { markDesignConfirmed } from "@/components/admin/CompletaTuTienda";
@@ -179,6 +191,8 @@ export function DisenoUnificadoPage() {
   const id = useApp((s) => s.currentStoreId);
   const store = useApp((s) => s.stores.find((st) => st.id === id) ?? s.stores[0]);
   const update = useApp((s) => s.updateStore);
+  const router = useRouter({ warn: false });
+  const appConfig = useAppConfig();
 
   const effectivePlan = store ? getEffectivePlan(store) : "semilla";
   const currentPlanLevel = PLAN_LEVELS[effectivePlan] ?? 0;
@@ -186,7 +200,12 @@ export function DisenoUnificadoPage() {
   // Estado principal de navegación entre las 3 secciones
   const [activeSection, setActiveSection] = useState<"estructura" | "tema" | "modulos">("estructura");
   const [isPreviewOpen, setIsPreviewOpen] = useState(false);
-  const [loadedStoreId, setLoadedStoreId] = useState<string | null>(null);
+  const [loadedStoreId, setLoadedStoreId] = useState<string | null>(store?.id ?? null);
+  const [isSaving, setIsSaving] = useState(false);
+  const saveSeqRef = useRef(0);
+  const [syncedBaseline, setSyncedBaseline] = useState<DesignFormSnapshot | null>(() =>
+    store ? extractDesignFormSnapshot(store) : null
+  );
 
   // 1. Estructura seleccionada (mapeando modelos legados como boutique a spotlight)
   const currentStoreStructureId = resolveStructureId(store?.model, store?.niche);
@@ -252,43 +271,118 @@ export function DisenoUnificadoPage() {
   );
   const [profileTags, setProfileTags] = useState<ProfileTagItem[]>(initialProfileTags);
 
-  // Carga inicial y cambio de tienda sincronizada
+  const currentSnapshot: DesignFormSnapshot = useMemo(
+    () => ({
+      selectedStructure,
+      brandColor,
+      bgColor,
+      textColor,
+      cardBg,
+      accentColor,
+      borderRadius,
+      imgShape,
+      isDark,
+      typography,
+      cardStyle,
+      bannerImage,
+      bannerTitle,
+      bannerTagline,
+      bannerBottomTag,
+      bannerStyle,
+      promoBarEnabled,
+      promoBarText,
+      promoBarActionType,
+      promoBarActionValue,
+      promoBarBgColor,
+      promoBarTextColor,
+      promoBarIsMarquee,
+      showFeatured,
+      showDiscountPct,
+      wholesaleEnabled,
+      photoFormat,
+      profileTags,
+    }),
+    [
+      selectedStructure,
+      brandColor,
+      bgColor,
+      textColor,
+      cardBg,
+      accentColor,
+      borderRadius,
+      imgShape,
+      isDark,
+      typography,
+      cardStyle,
+      bannerImage,
+      bannerTitle,
+      bannerTagline,
+      bannerBottomTag,
+      bannerStyle,
+      promoBarEnabled,
+      promoBarText,
+      promoBarActionType,
+      promoBarActionValue,
+      promoBarBgColor,
+      promoBarTextColor,
+      promoBarIsMarquee,
+      showFeatured,
+      showDiscountPct,
+      wholesaleEnabled,
+      photoFormat,
+      profileTags,
+    ]
+  );
+
+  const isDirty = useMemo(
+    () => isDesignStateDirty(currentSnapshot, syncedBaseline),
+    [currentSnapshot, syncedBaseline]
+  );
+
+  // Carga inicial, cambio de tienda y resincronización SWR mientras no haya cambios locales (F60 P1)
   useEffect(() => {
-    if (store && loadedStoreId !== store.id) {
-      setSelectedStructure(resolveStructureId(store.model, store.niche));
-      setPhotoFormat(store.photoFormat ?? (store as any).photo_format ?? null);
-      setProfileTags(resolveProfileTags(store.profileTags ?? store.profile_tags));
-      setBrandColor(store.brandColor || "#4f46e5");
-      setBgColor((store as any).bgColor || "#ffffff");
-      setTextColor(store.textColor || "#1e293b");
-      setCardBg((store as any).cardBg || "#f8fafc");
-      setAccentColor((store as any).accentColor || "#e0e7ff");
-      setBorderRadius((store as any).borderRadius || "12px");
-      setImgShape((store as any).imgShape || "rounded");
-      setIsDark((store as any).isDark || false);
-      setTypography(store.catalogTypography || "sans");
-      setCardStyle(store.cardStyle || "standard");
+    if (!store) return;
+    const incoming = extractDesignFormSnapshot(store);
+    const storeChanged = loadedStoreId !== store.id;
+    const incomingChanged =
+      !syncedBaseline ||
+      serializeDesignSnapshot(incoming) !== serializeDesignSnapshot(syncedBaseline);
 
-      const currBannerImg = (store as any).bannerImage || "";
-      setBannerImage(currBannerImg);
-      setBannerTitle((store as any).bannerTitle || "");
-      setBannerTagline(store.bannerTagline || "");
-      setBannerBottomTag(store.bannerBottomTag || "");
-      setBannerStyle((store as any).bannerStyle || "framed");
+    if (storeChanged || (!isDirty && !isSaving && incomingChanged)) {
+      setSelectedStructure(incoming.selectedStructure);
+      setPhotoFormat(incoming.photoFormat);
+      setProfileTags(incoming.profileTags);
+      setBrandColor(incoming.brandColor);
+      setBgColor(incoming.bgColor);
+      setTextColor(incoming.textColor);
+      setCardBg(incoming.cardBg);
+      setAccentColor(incoming.accentColor);
+      setBorderRadius(incoming.borderRadius);
+      setImgShape(incoming.imgShape);
+      setIsDark(incoming.isDark);
+      setTypography(incoming.typography);
+      setCardStyle(incoming.cardStyle);
 
-      setPromoBarEnabled(store.promoBarEnabled || false);
-      setPromoBarText(store.promoBarText || "");
-      setPromoBarActionType(store.promoBarActionType || "none");
-      setPromoBarActionValue(store.promoBarActionValue || "");
-      setPromoBarBgColor(store.promoBarBgColor || "");
-      setPromoBarTextColor(store.promoBarTextColor || "");
-      setPromoBarIsMarquee(store.promoBarIsMarquee || false);
-      setShowFeatured(store.showFeatured !== false);
-      setShowDiscountPct(store.showDiscountPct ?? false);
-      setWholesaleEnabled(store.wholesaleEnabled ?? false);
+      setBannerImage(incoming.bannerImage);
+      setBannerTitle(incoming.bannerTitle);
+      setBannerTagline(incoming.bannerTagline);
+      setBannerBottomTag(incoming.bannerBottomTag);
+      setBannerStyle(incoming.bannerStyle);
+
+      setPromoBarEnabled(incoming.promoBarEnabled);
+      setPromoBarText(incoming.promoBarText);
+      setPromoBarActionType(incoming.promoBarActionType);
+      setPromoBarActionValue(incoming.promoBarActionValue);
+      setPromoBarBgColor(incoming.promoBarBgColor);
+      setPromoBarTextColor(incoming.promoBarTextColor);
+      setPromoBarIsMarquee(incoming.promoBarIsMarquee);
+      setShowFeatured(incoming.showFeatured);
+      setShowDiscountPct(incoming.showDiscountPct);
+      setWholesaleEnabled(incoming.wholesaleEnabled);
       setLoadedStoreId(store.id);
+      setSyncedBaseline(incoming);
     }
-  }, [store, loadedStoreId]);
+  }, [store, loadedStoreId, syncedBaseline, isDirty, isSaving]);
 
   useEffect(() => {
     loadFontOnDemand(typography);
@@ -337,6 +431,13 @@ export function DisenoUnificadoPage() {
   // Multi-banner support (up to 5 banners based on plan)
   const bannerList = bannerImage ? bannerImage.split("|||").filter(Boolean) : [];
   const maxAllowedBanners = getMaxAllowedBanners(store);
+  const showHiddenBannerNotice = shouldShowHiddenBannerNotice(store, bannerList.length, appConfig);
+  const showStructureBannerNotice = shouldShowStructureBannerNotice(
+    store,
+    selectedStructure,
+    bannerList.length,
+    appConfig
+  );
 
   const handleAddBanner = async (file: File, indexToReplace?: number) => {
     if (file.size > 50 * 1024 * 1024) {
@@ -425,8 +526,15 @@ export function DisenoUnificadoPage() {
     setProfileTags((prev) => prev.filter((_, idx) => idx !== index));
   };
 
-  // Guardar configuración unificada
+  // Guardar configuración unificada (F60 P1: isSaving + saveSeqRef + invalidación de caché de ruta /t/$slug)
   const save = async () => {
+    if (isSaving) return;
+    const seq = ++saveSeqRef.current;
+    const snapshotBeingSaved: DesignFormSnapshot = {
+      ...currentSnapshot,
+      profileTags: resolveProfileTags(profileTags),
+    };
+    setIsSaving(true);
     const toastId = toast.loading("Guardando diseño...");
     try {
       const normalizedProfileTags = resolveProfileTags(profileTags);
@@ -469,12 +577,34 @@ export function DisenoUnificadoPage() {
       }
 
       await update(store.id, patch);
+
+      // Descartar efectos secundarios si se disparó una secuencia más nueva
+      if (seq !== saveSeqRef.current) return;
+
+      setSyncedBaseline(snapshotBeingSaved);
       markDesignConfirmed(store.id);
+
+      // Invalidar caché en memoria de TanStack Router para /t/$slug (F60 P1)
+      try {
+        if (typeof (router as any)?.clearCache === "function") {
+          (router as any).clearCache();
+        }
+        if (typeof router?.invalidate === "function") {
+          await router.invalidate();
+        }
+      } catch {
+        // Ignorar si no hay RouterProvider activo (ej. tests unitarios)
+      }
 
       toast.success("🎨 Diseño guardado con éxito. Ya está activo en tu catálogo.", { id: toastId });
     } catch (err: any) {
+      if (seq !== saveSeqRef.current) return;
       console.error("[save diseño unificado]", err);
       toast.error(err?.message || "Error al guardar el diseño.", { id: toastId });
+    } finally {
+      if (seq === saveSeqRef.current) {
+        setIsSaving(false);
+      }
     }
   };
 
@@ -514,22 +644,30 @@ export function DisenoUnificadoPage() {
   };
 
   return (
-    <div className="w-full max-w-7xl mx-auto px-4 py-6">
+    <div className="w-full max-w-7xl mx-auto px-4 pt-6 pb-36 lg:pb-6">
       {/* Header Unificado */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border/60 pb-4">
         <div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
             <h1 className="font-heading font-extrabold text-2xl tracking-tight text-foreground">Diseño del Catálogo</h1>
             <Badge className="bg-primary/10 text-primary border-none text-[10px] font-extrabold uppercase px-2.5 py-0.5 rounded-full">
               Sistema Unificado
             </Badge>
+            {isDirty && !isSaving && (
+              <Badge
+                data-testid="unsaved-changes-badge"
+                className="hidden lg:inline-flex bg-amber-100 text-amber-900 border border-amber-200 text-[10px] font-bold px-2.5 py-0.5 rounded-full"
+              >
+                Tienes cambios sin guardar
+              </Badge>
+            )}
           </div>
           <p className="text-xs text-muted-foreground mt-1 font-medium">
             Personaliza la estructura visual, la paleta de colores y activa los módulos de tu catálogo digital.
           </p>
         </div>
 
-        <div className="flex items-center gap-2.5 w-full sm:w-auto">
+        <div className="hidden lg:flex items-center gap-2.5 shrink-0">
           <Button
             type="button"
             variant="outline"
@@ -543,10 +681,21 @@ export function DisenoUnificadoPage() {
           <Button
             type="button"
             onClick={save}
-            className="flex-1 sm:flex-none rounded-xl text-xs font-bold bg-primary hover:bg-primary/90 text-white gap-2 shadow-xs cursor-pointer"
+            disabled={isSaving}
+            data-testid="save-design-btn"
+            className="flex-1 sm:flex-none rounded-xl text-xs font-bold bg-primary hover:bg-primary/90 text-white gap-2 shadow-xs cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
           >
-            <Check className="h-4 w-4" />
-            Guardar cambios
+            {isSaving ? (
+              <>
+                <Loader2 className="h-4 w-4 animate-spin" />
+                Guardando...
+              </>
+            ) : (
+              <>
+                <Check className="h-4 w-4" />
+                Guardar cambios
+              </>
+            )}
           </Button>
         </div>
       </div>
@@ -609,6 +758,46 @@ export function DisenoUnificadoPage() {
                   Todas las estructuras están disponibles para todos los planes. Selecciona el diseño que mejor organice tus productos.
                 </p>
               </div>
+
+              {/* Aviso temporal de banner oculto con el plan actual (F60 P2 · no aparece en pausa F57) */}
+              {showStructureBannerNotice && (
+                <div
+                  data-testid="design-banner-hidden-notice"
+                  className="rounded-2xl border border-amber-200 bg-amber-50/90 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                >
+                  <div className="flex items-start gap-3">
+                    <div className="h-8 w-8 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0 mt-0.5">
+                      <AlertTriangle className="h-4 w-4" />
+                    </div>
+                    <div className="space-y-1">
+                      <p className="text-xs font-extrabold text-amber-950">
+                        Tu banner está oculto con tu plan actual
+                      </p>
+                      <p className="text-[11px] text-amber-900/90 leading-relaxed">
+                        Tus imágenes siguen guardadas. Mientras tanto tu catálogo muestra la portada con tu nombre y color de marca. Renueva tu plan para volver a mostrar tu banner.
+                      </p>
+                    </div>
+                  </div>
+                  <a
+                    href="/admin/plan"
+                    onClick={(e) => {
+                      if (typeof router?.navigate === "function") {
+                        e.preventDefault();
+                        router.navigate({ to: "/admin/plan" });
+                      }
+                    }}
+                    className="shrink-0 self-start sm:self-center"
+                  >
+                    <Button
+                      type="button"
+                      size="sm"
+                      className="h-8 rounded-xl text-xs font-bold bg-amber-600 hover:bg-amber-700 text-white cursor-pointer"
+                    >
+                      Renovar plan
+                    </Button>
+                  </a>
+                </div>
+              )}
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 {visibleStructures.map((struct) => {
@@ -875,41 +1064,6 @@ export function DisenoUnificadoPage() {
                       })}
                     </div>
                   )}
-                </div>
-              )}
-
-              {/* Interruptor de destacados al inicio para diseños compatibles */}
-              {currentSpec.destacados && (
-                <div className="pt-2 border-t border-zinc-200/80 animate-in fade-in duration-200">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between p-4 rounded-2xl border bg-zinc-50/50 gap-3">
-                    <div className="flex items-center gap-3">
-                      <div className="h-9 w-9 rounded-xl bg-amber-100 flex items-center justify-center shrink-0">
-                        <Sparkles className="h-4.5 w-4.5 text-amber-600" />
-                      </div>
-                      <div>
-                        <h4 className="font-bold text-xs text-zinc-900 flex items-center gap-2">
-                          Mostrar sección de destacados al inicio
-                          <Badge className="bg-amber-100 text-amber-800 border-amber-200 text-[9px] font-extrabold py-0.5">
-                            Carrusel
-                          </Badge>
-                        </h4>
-                        <p className="text-[11px] text-zinc-500">
-                          Carrusel con tus productos destacados u ofertas, arriba del catálogo.
-                        </p>
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-2 self-end sm:self-auto">
-                      <label className="relative inline-flex items-center cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={showFeatured}
-                          onChange={(e) => setShowFeatured(e.target.checked)}
-                          className="sr-only peer"
-                        />
-                        <div className="w-9 h-5 bg-zinc-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-zinc-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-primary" />
-                      </label>
-                    </div>
-                  </div>
                 </div>
               )}
 
@@ -1233,6 +1387,19 @@ export function DisenoUnificadoPage() {
                       <h3 className="font-extrabold text-sm text-zinc-900">Textos y Leyendas de Portada</h3>
                     </div>
 
+                    {showHiddenBannerNotice && (
+                      <div
+                        data-testid="design-cover-texts-plan-notice"
+                        className="rounded-xl border border-amber-200 bg-amber-50/90 px-3.5 py-2.5 text-[11px] text-amber-950 flex items-start gap-2"
+                      >
+                        <Info className="h-4 w-4 text-amber-700 shrink-0 mt-0.5" />
+                        <span>
+                          Con tu plan actual se muestra la portada de marca, que solo usa el{" "}
+                          <strong>Subtítulo / Eslogan</strong>.
+                        </span>
+                      </div>
+                    )}
+
                     <div className="space-y-3 bg-zinc-50/50 p-4 rounded-2xl border">
                       {currentSpec.textosPortada.includes("titulo") && (
                         <div className="space-y-1">
@@ -1275,37 +1442,6 @@ export function DisenoUnificadoPage() {
                     </div>
                   </div>
                 )}
-
-                {/* Porcentaje de Descuento en Ofertas (F40) */}
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between p-4 rounded-2xl border bg-zinc-50/50 gap-3 animate-in fade-in duration-200">
-                  <div className="flex items-center gap-3">
-                    <div className="h-9 w-9 rounded-xl bg-emerald-100 flex items-center justify-center shrink-0">
-                      <Percent className="h-4.5 w-4.5 text-emerald-600" />
-                    </div>
-                    <div>
-                      <h4 className="font-bold text-xs text-zinc-900 flex items-center gap-2">
-                        Mostrar % de descuento en mis ofertas
-                        <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-600 text-white shadow-sm">
-                          {showDiscountPct ? "-20%" : "Oferta"}
-                        </span>
-                      </h4>
-                      <p className="text-[11px] text-zinc-550">
-                        Cambia la etiqueta "Oferta" por el porcentaje exacto (ej. "-20%") en ofertas con al menos 5% de descuento.
-                      </p>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-2 self-end sm:self-auto">
-                    <label className="relative inline-flex items-center cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={showDiscountPct}
-                        onChange={(e) => setShowDiscountPct(e.target.checked)}
-                        className="sr-only peer"
-                      />
-                      <div className="w-9 h-5 bg-zinc-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-zinc-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-primary" />
-                    </label>
-                  </div>
-                </div>
               </div>
             </div>
           )}
@@ -1644,22 +1780,33 @@ export function DisenoUnificadoPage() {
                           <Image className="h-4.5 w-4.5 text-blue-600" />
                         </div>
                         <div>
-                          <h4 className="font-bold text-xs text-zinc-900 flex items-center gap-2">
+                          <h4 className="font-bold text-xs text-zinc-900 flex items-center gap-2 flex-wrap">
                             Banners en Portada
-                            <Badge className="bg-blue-100 text-blue-800 border-blue-200 text-[9px] font-extrabold py-0.5">
-                              {effectivePlan === "semilla"
-                                ? "0 Banners en tu plan actual"
-                                : effectivePlan === "emprendedor"
-                                  ? "1 Banner Max"
-                                  : effectivePlan === "pro"
-                                    ? "Carrusel 3 Banners"
-                                    : "Carrusel 5 Banners"}
-                            </Badge>
+                            {showHiddenBannerNotice ? (
+                              <Badge
+                                data-testid="banners-hidden-badge"
+                                className="bg-amber-100 text-amber-900 border-amber-200 text-[9px] font-extrabold py-0.5"
+                              >
+                                Oculto con tu plan actual
+                              </Badge>
+                            ) : (
+                              <Badge className="bg-blue-100 text-blue-800 border-blue-200 text-[9px] font-extrabold py-0.5">
+                                {effectivePlan === "semilla"
+                                  ? "0 Banners en tu plan actual"
+                                  : effectivePlan === "emprendedor"
+                                    ? "1 Banner Max"
+                                    : effectivePlan === "pro"
+                                      ? "Carrusel 3 Banners"
+                                      : "Carrusel 5 Banners"}
+                              </Badge>
+                            )}
                           </h4>
                           <p className="text-[11px] text-zinc-550">
-                            {maxAllowedBanners === 0
-                              ? "Tu plan actual no incluye imágenes personalizadas en portada. Actualiza a Emprendedor (1 banner) o Pro/Ilimitado (hasta 5 en carrusel)."
-                              : `Gestiona hasta ${maxAllowedBanners} banner(s) para la portada de tu catálogo. (${bannerList.length}/${maxAllowedBanners} subidos)`}
+                            {showHiddenBannerNotice
+                              ? "Tus banners siguen guardados y vuelven a mostrarse cuando renueves."
+                              : maxAllowedBanners === 0
+                                ? "Tu plan actual no incluye imágenes personalizadas en portada."
+                                : `Gestiona hasta ${maxAllowedBanners} banner(s) para la portada de tu catálogo. (${bannerList.length}/${maxAllowedBanners} subidos)`}
                           </p>
                           <div className="flex items-center gap-1.5 mt-1.5 text-[10px] sm:text-[11px] font-bold text-amber-900 bg-amber-50 border border-amber-200/80 px-2.5 py-1 rounded-lg w-fit shadow-2xs">
                             <span className="text-amber-600">📐 Tamaño recomendado:</span>
@@ -1716,8 +1863,10 @@ export function DisenoUnificadoPage() {
                     {/* Banner Gallery Grid */}
                     {bannerList.length > 0 && (
                       <div className="pt-3 border-t border-zinc-200/80 space-y-2">
-                        <p className="text-xs font-bold text-zinc-800">
-                          Imágenes Cargadas ({bannerList.length} de {maxAllowedBanners})
+                        <p className="text-xs font-bold text-zinc-800" data-testid="banners-list-heading">
+                          {maxAllowedBanners === 0
+                            ? `Banners guardados (${bannerList.length})`
+                            : `Imágenes Cargadas (${bannerList.length} de ${maxAllowedBanners})`}
                         </p>
                         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
                           {bannerList.map((url, idx) => (
@@ -1737,23 +1886,35 @@ export function DisenoUnificadoPage() {
                               </div>
 
                               <div className="flex items-center justify-between pt-1">
-                                <label className="cursor-pointer text-[10px] text-zinc-600 font-bold hover:text-primary transition flex items-center gap-1">
-                                  <input
-                                    type="file"
-                                    accept="image/*"
-                                    onChange={(e) => {
-                                      const file = e.target.files?.[0];
-                                      if (file) handleAddBanner(file, idx);
-                                    }}
-                                    className="hidden"
-                                  />
-                                  <Upload className="h-3 w-3" /> Reemplazar
-                                </label>
+                                {maxAllowedBanners === 0 ? (
+                                  <button
+                                    type="button"
+                                    disabled
+                                    data-testid={`banner-replace-disabled-${idx}`}
+                                    title="Renueva tu plan para editar o mostrar banners"
+                                    className="text-[10px] text-zinc-400 font-bold flex items-center gap-1 opacity-60 cursor-not-allowed"
+                                  >
+                                    <Upload className="h-3 w-3" /> Reemplazar
+                                  </button>
+                                ) : (
+                                  <label className="cursor-pointer text-[10px] text-zinc-600 font-bold hover:text-primary transition flex items-center gap-1">
+                                    <input
+                                      type="file"
+                                      accept="image/*"
+                                      onChange={(e) => {
+                                        const file = e.target.files?.[0];
+                                        if (file) handleAddBanner(file, idx);
+                                      }}
+                                      className="hidden"
+                                    />
+                                    <Upload className="h-3 w-3" /> Reemplazar
+                                  </label>
+                                )}
 
                                 <button
                                   type="button"
                                   onClick={() => handleRemoveBanner(idx)}
-                                  className="text-[10px] text-red-600 hover:text-red-700 font-bold flex items-center gap-1"
+                                  className="text-[10px] text-red-600 hover:text-red-700 font-bold flex items-center gap-1 cursor-pointer"
                                 >
                                   <Trash2 className="h-3 w-3" /> Eliminar
                                 </button>
@@ -1766,7 +1927,7 @@ export function DisenoUnificadoPage() {
                   </div>
                 )}
 
-                {/* 3. Buscador Inteligente */}
+                {/* 3. Buscador Inteligente (F60 P4: libre en todos los planes según Hoja de Precios) */}
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between p-4 rounded-2xl border bg-zinc-50/50 gap-3">
                   <div className="flex items-center gap-3">
                     <div className="h-9 w-9 rounded-xl bg-indigo-50 flex items-center justify-center shrink-0">
@@ -1778,17 +1939,12 @@ export function DisenoUnificadoPage() {
                     </div>
                   </div>
                   <div className="flex items-center gap-2 self-end sm:self-auto">
-                    {currentPlanLevel >= 1 ? (
-                      <Badge className="bg-emerald-100 text-emerald-800 border-emerald-200 text-[10px] font-bold">
-                        ✓ Activo
-                      </Badge>
-                    ) : (
-                      <Link to="/admin/plan">
-                        <Button size="sm" variant="outline" className="text-xs h-8 border-indigo-200 text-indigo-700 hover:bg-indigo-50 font-semibold gap-1">
-                          <Lock className="h-3 w-3" /> Desbloquear
-                        </Button>
-                      </Link>
-                    )}
+                    <Badge
+                      data-testid="search-module-active-badge"
+                      className="bg-emerald-100 text-emerald-800 border-emerald-200 text-[10px] font-bold"
+                    >
+                      ✓ Activo
+                    </Badge>
                   </div>
                 </div>
 
@@ -1872,22 +2028,58 @@ export function DisenoUnificadoPage() {
 
             {/* Frame de Teléfono Simulado */}
             <div className="relative aspect-[9/16] w-full overflow-hidden rounded-[24px] border border-zinc-800 bg-zinc-950 shadow-inner">
-              <PublicCatalog store={previewStore as any} mode="catalog" isMockup={true} />
+              <PublicCatalog key={selectedStructure} store={previewStore as any} mode="catalog" isMockup={true} />
             </div>
           </div>
         </div>
       </div>
 
-      {/* Botón Flotante de Vista Previa para Móviles (Sigue al usuario mientras hace scroll) */}
-      <div className="lg:hidden fixed bottom-20 right-4 z-40">
-        <Button
-          type="button"
-          onClick={() => setIsPreviewOpen(true)}
-          className="flex items-center gap-2 bg-primary hover:bg-primary/90 text-white font-heading font-extrabold text-xs px-4 py-3 rounded-full shadow-lg shadow-primary/30 border border-white/20 transition-transform active:scale-95 cursor-pointer"
-        >
-          <Eye className="h-4.5 w-4.5 text-white animate-pulse" />
-          <span>Vista previa</span>
-        </Button>
+      {/* Barra fija inferior para Móviles (F60 P3: Guardar cambios + estado + Vista previa) */}
+      <div
+        data-testid="mobile-design-action-bar"
+        className="lg:hidden fixed bottom-16 left-0 right-0 z-40 border-t border-border/80 bg-background/95 backdrop-blur-md px-3.5 py-2.5 shadow-[0_-4px_16px_rgba(0,0,0,0.08)]"
+      >
+        <div className="max-w-lg mx-auto space-y-1.5">
+          {isDirty && !isSaving && (
+            <p
+              data-testid="mobile-unsaved-indicator"
+              className="text-[11px] font-bold text-amber-800 text-center"
+            >
+              Tienes cambios sin guardar
+            </p>
+          )}
+          <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setIsPreviewOpen(true)}
+              className="flex-1 h-10 rounded-xl text-xs font-bold gap-1.5 bg-white border-border/80 cursor-pointer"
+            >
+              <Eye className="h-4 w-4" />
+              <span>Vista previa</span>
+            </Button>
+
+            <Button
+              type="button"
+              onClick={save}
+              disabled={isSaving}
+              data-testid="mobile-save-design-btn"
+              className="flex-1 h-10 rounded-xl text-xs font-bold bg-primary hover:bg-primary/90 text-white gap-1.5 shadow-sm cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+            >
+              {isSaving ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  <span>Guardando...</span>
+                </>
+              ) : (
+                <>
+                  <Check className="h-4 w-4" />
+                  <span>Guardar cambios</span>
+                </>
+              )}
+            </Button>
+          </div>
+        </div>
       </div>
 
       {/* MODAL DE VISTA PREVIA FULLSCREEN (Ultra Optimizado) */}
@@ -1913,7 +2105,7 @@ export function DisenoUnificadoPage() {
 
           <div className="flex-1 w-full h-full overflow-y-auto bg-background">
             {isPreviewOpen && (
-              <PublicCatalog store={previewStore as any} mode="catalog" isMockup={true} />
+              <PublicCatalog key={selectedStructure} store={previewStore as any} mode="catalog" isMockup={true} />
             )}
           </div>
         </DialogContent>
