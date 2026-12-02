@@ -7,6 +7,7 @@
 
 import React, { useEffect } from "react";
 import type { Store } from "@/lib/types";
+import { buildWaUrl, normalizeStorePhone } from "@/lib/whatsapp";
 import { MessageCircle, PauseCircle } from "lucide-react";
 
 interface PausedStorePageProps {
@@ -38,13 +39,12 @@ export function PausedStorePage({ store }: PausedStorePageProps) {
     };
   }, []);
 
-  const rawPhone = (store.phone || "").replace(/\D/g, "");
-  const country = (store.countryCode || "51").replace(/\D/g, "");
-  const fullPhone = rawPhone ? `${country}${rawPhone}` : "";
-  const whatsappUrl = fullPhone
-    ? `https://wa.me/${fullPhone}?text=${encodeURIComponent(
+  const normalizedPhone = normalizeStorePhone(store.phone, store.countryCode);
+  const whatsappUrl = normalizedPhone
+    ? buildWaUrl(
+        normalizedPhone,
         `¡Hola ${store.name}! Vi tu catálogo en pausa y quería hacerles una consulta.`,
-      )}`
+      )
     : null;
 
   const brandColor = store.brandColor || "#10B981";

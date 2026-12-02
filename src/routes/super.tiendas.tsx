@@ -81,7 +81,7 @@ function PlanBadge({ plan }: { plan: PlanId }) {
     case "semilla":
       return (
         <span className="text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-md border bg-zinc-100 text-zinc-700 border-zinc-200/60 dark:bg-zinc-800/40 dark:text-zinc-300 dark:border-zinc-700/40">
-          Semilla
+          Semilla (antiguo)
         </span>
       );
     case "emprendedor":

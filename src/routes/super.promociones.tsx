@@ -251,7 +251,7 @@ function SuperPromocionesPage() {
                 <option value="emprendedor">Emprendedor</option>
                 <option value="pro">Pro</option>
                 <option value="ilimitado">Ilimitado</option>
-                <option value="semilla">Semilla</option>
+                <option value="semilla">Semilla (antiguo)</option>
               </select>
 
               <select

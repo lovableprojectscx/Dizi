@@ -4,6 +4,8 @@ import { useApp } from "@/lib/store";
 import { logFunnelStep } from "@/lib/signup-funnel";
 import { getProductNameExample } from "@/lib/rubros";
 import { isStoreEligibleForCompletaTuTienda } from "@/components/admin/CompletaTuTienda";
+import { getStoreAccessState, useAppConfig } from "@/lib/access-state";
+import { formatProductsPlanLabel } from "@/lib/panel-home";
 import { cn } from "@/lib/utils";
 import { DIZI_SUPPORT_PHONE, buildWaUrl } from "@/lib/whatsapp";
 import {
@@ -1967,6 +1969,7 @@ const ProductMobileCard = React.memo(function ProductMobileCard({
 function ProductsPage() {
   const navigate = useNavigate();
   const id = useApp((s) => s.currentStoreId);
+  const appConfig = useAppConfig();
   const store = useApp((s) => s.stores.find((st) => st.id === id) ?? s.stores[0]);
 
   // F46: Estado para modal de creación de imágenes para estados (antes de cualquier early return)
@@ -2146,6 +2149,8 @@ function ProductsPage() {
   const effectivePlan = PLANS[getEffectivePlan(store)];
   const effectiveLimit = getEffectiveProductLimit(store);
   const subscriptionExpired = isSubscriptionExpired(store);
+  const accessState = getStoreAccessState(store, appConfig);
+  const productsPlanLabel = formatProductsPlanLabel(store, accessState, subscriptionExpired);
   const imageSpec = getImageSpec(store);
 
   const visibleProducts = store.products.filter((p) => p.visible);
@@ -2644,10 +2649,9 @@ function ProductsPage() {
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-2">
             <div>
               <h2 className="text-base sm:text-lg font-heading font-bold text-foreground">Mis Productos</h2>
-              <p className="text-xs text-muted-foreground">
+              <p className="text-xs text-muted-foreground" data-testid="products-plan-summary">
                 {visibleProducts.filter((p) => !p.isSample).length} activos de{" "}
-                {effectiveLimit === Infinity ? "Ilimitados" : effectiveLimit} (plan{" "}
-                {subscriptionExpired ? "semilla" : store.plan})
+                {effectiveLimit === Infinity ? "Ilimitados" : effectiveLimit} ({productsPlanLabel})
                 {store.products.some((p) => !p.visible) && (
                   <span>
                     {" "}· {store.products.filter((p) => !p.visible).length} en borrador

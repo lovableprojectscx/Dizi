@@ -10,6 +10,41 @@
 
 import { supabase } from "@/lib/supabase";
 import { toast } from "sonner";
+import type { Store } from "@/lib/types";
+
+/**
+ * Constante de corte exacta de `public.claim_trial_rewards` en BD
+ * (`supabase/migrations/20261120120000_f55_prueba_pro_logros.sql:160`).
+ */
+export const F55_TRIAL_REWARDS_CUTOFF = "2026-11-20T00:00:00Z";
+
+/**
+ * Regla exacta de elegibilidad para premios de días de prueba (RF-57.3.4),
+ * espejo literal de `public.claim_trial_rewards` (`20261120120000_f55_prueba_pro_logros.sql:160,199-210`):
+ * 1. `created_at >= '2026-11-20 00:00:00+00'`
+ * 2. `subscription_status = 'trial'` y `plan = 'pro'`
+ * 3. `plan_expires_at IS NOT NULL` y `plan_expires_at > now()`
+ */
+export function isEligibleForTrialRewards(
+  store:
+    | Pick<Store, "createdAt" | "subscriptionStatus" | "plan" | "planExpiresAt">
+    | null
+    | undefined,
+  now: Date = new Date(),
+): boolean {
+  if (!store?.createdAt) return false;
+  const createdMs = new Date(store.createdAt).getTime();
+  const cutoffMs = new Date(F55_TRIAL_REWARDS_CUTOFF).getTime();
+  if (Number.isNaN(createdMs) || createdMs < cutoffMs) return false;
+
+  if (store.subscriptionStatus !== "trial" || store.plan !== "pro") return false;
+
+  if (!store.planExpiresAt) return false;
+  const expiresMs = new Date(store.planExpiresAt).getTime();
+  if (Number.isNaN(expiresMs) || expiresMs <= now.getTime()) return false;
+
+  return true;
+}
 
 export type TrialMilestone = "productos_3" | "compartir" | "marca";
 

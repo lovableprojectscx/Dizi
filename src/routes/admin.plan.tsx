@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useApp } from "@/lib/store";
 import { PLANS, type PlanId, daysUntilExpiry, formatDate } from "@/lib/types";
-import { getStoreAccessState, useAppConfig } from "@/lib/access-state";
+import { getStoreAccessState, hasPaidActivePlan, useAppConfig } from "@/lib/access-state";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Check, Star, AlertTriangle, Calendar, CheckCircle2, Clock, Sparkles, Zap } from "lucide-react";
@@ -41,6 +41,12 @@ function PlanPage() {
   const isPaid = store.plan !== "semilla";
   const isExpiringSoon = days !== null && days >= 0 && days <= 7;
   const isExpired = days !== null && days < 0;
+  const limaDateKey = (d: Date) => d.toLocaleDateString("en-CA", { timeZone: "America/Lima" });
+  const expiresToday =
+    days === 0 ||
+    (days === 1 &&
+      Boolean(store.planExpiresAt) &&
+      limaDateKey(new Date(store.planExpiresAt!)) === limaDateKey(new Date()));
 
   return (
     <div className="space-y-6 max-w-5xl">
@@ -85,7 +91,7 @@ function PlanPage() {
           <div>
             <p className="font-semibold text-amber-800 text-sm">Tu plan venció, tienes 3 días de gracia</p>
             <p className="text-sm text-muted-foreground mt-0.5">
-              Tu plan venció el {store.planExpiresAt ? formatDate(store.planExpiresAt) : ""}. Estás dentro de los 3 días de tolerancia antes de pausar tu catálogo. Para mantenerlo activo sin pausas desde S/ ${PLANS.emprendedor.price.toFixed(2)}, renueva tu plan o contacta con soporte.
+              Tu plan venció el {store.planExpiresAt ? formatDate(store.planExpiresAt) : ""}. Estás dentro de los 3 días de tolerancia antes de pausar tu catálogo. Para mantenerlo activo sin pausas desde S/ {PLANS.emprendedor.price.toFixed(2)}, renueva tu plan o contacta con soporte.
             </p>
             <a
               href={buildWaUrl(
@@ -108,7 +114,7 @@ function PlanPage() {
           <div>
             <p className="font-semibold text-amber-800 text-sm">Tu suscripción ha vencido</p>
             <p className="text-sm text-muted-foreground mt-0.5">
-              Tu plan venció el {store.planExpiresAt ? formatDate(store.planExpiresAt) : ""}. Tu catálogo conserva tu diseño y muestra hasta 20 productos. Para mostrar todos tus productos desde S/ ${PLANS.emprendedor.price.toFixed(2)}, renueva tu plan o contacta con soporte.
+              Tu plan venció el {store.planExpiresAt ? formatDate(store.planExpiresAt) : ""}. Tu catálogo conserva tu diseño y muestra hasta 20 productos. Para mostrar todos tus productos desde S/ {PLANS.emprendedor.price.toFixed(2)}, renueva tu plan o contacta con soporte.
             </p>
             <a
               href={buildWaUrl(
@@ -130,7 +136,9 @@ function PlanPage() {
           <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
           <div>
             <p className="font-semibold text-amber-800 text-sm">
-              Tu suscripción vence en {days === 0 ? "hoy" : `${days} día${days !== 1 ? "s" : ""}`}
+              {expiresToday
+                ? "Tu suscripción vence hoy"
+                : `Tu suscripción vence en ${days} día${days !== 1 ? "s" : ""}`}
             </p>
             <p className="text-sm text-muted-foreground mt-0.5">
               Vence el {store.planExpiresAt ? formatDate(store.planExpiresAt) : ""}. Contacta con
@@ -238,9 +246,10 @@ function PlanPage() {
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         {PLAN_ORDER.map((p, planIndex) => {
-          const currentPlanIndex = PLAN_ORDER.indexOf(store.plan);
-          const isCurrent = store.plan === p;
-          const isLowerPlan = planIndex < currentPlanIndex;
+          const isPaidAndActive = hasPaidActivePlan(store, appConfig);
+          const currentPlanIndex = isPaidAndActive ? PLAN_ORDER.indexOf(store.plan) : -1;
+          const isCurrent = isPaidAndActive && store.plan === p;
+          const isLowerPlan = isPaidAndActive && planIndex < currentPlanIndex;
           const planInfo = PLANS[p];
           const displayPrice = isAnnual && planInfo.annualPrice > 0 ? planInfo.annualPrice : planInfo.price;
           const periodLabel = isAnnual && planInfo.annualPrice > 0 ? "/año" : "/mes";
@@ -309,6 +318,7 @@ function PlanPage() {
                       )}
                       target="_blank"
                       rel="noreferrer"
+                      data-testid={`plan-cta-${p}`}
                       className="inline-flex h-9 w-full items-center justify-center rounded-lg bg-primary px-3 text-xs font-bold text-primary-foreground shadow hover:bg-primary/90 transition-colors"
                     >
                       Solicitar {planInfo.name}

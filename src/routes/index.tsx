@@ -153,7 +153,7 @@ function LandingPage() {
               className="hidden md:flex font-extrabold text-xs rounded-xl h-10 px-5 bg-primary hover:bg-primary/90 text-primary-foreground shadow-lg shadow-primary/25 transition-all hover:scale-105 active:scale-95 font-sans"
             >
               <Link to="/register">
-                Crear Catálogo Gratis <ArrowRight className="ml-1.5 h-4 w-4" />
+                Prueba 7 días gratis <ArrowRight className="ml-1.5 h-4 w-4" />
               </Link>
             </Button>
 
@@ -214,7 +214,7 @@ function LandingPage() {
               </Button>
               <Button asChild className="w-full font-extrabold text-xs rounded-xl h-10 shadow-md active:scale-95">
                 <Link to="/register" onClick={() => setMenuOpen(false)}>
-                  Crear Gratis
+                  Prueba 7 días gratis
                 </Link>
               </Button>
             </div>
@@ -763,7 +763,7 @@ function LandingPage() {
             Tú ya sabes vender. Dizi solo hace que se note.
           </h2>
           <p className="text-xs sm:text-base opacity-90 max-w-xl mx-auto font-medium">
-            Regístrate gratis en 2 minutos y convierte tu perfil en una vitrina profesional sin comisiones.
+            Regístrate y prueba 7 días gratis en 2 minutos para convertir tu perfil en una vitrina profesional sin comisiones.
           </p>
           <div className="pt-2">
             <Button
@@ -772,7 +772,7 @@ function LandingPage() {
               className="h-12 sm:h-13 px-8 sm:px-9 rounded-2xl font-black text-xs sm:text-sm bg-white text-primary hover:bg-white/90 shadow-2xl transition-all hover:scale-105 active:scale-95 gap-2"
             >
               <Link to="/register">
-                Crear Mi Catálogo Gratis <ArrowRight className="h-4 w-4" />
+                Prueba 7 días gratis <ArrowRight className="h-4 w-4" />
               </Link>
             </Button>
           </div>

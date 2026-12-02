@@ -13,7 +13,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import type { Store } from "@/lib/types";
 import { getRubroDefaults } from "@/lib/rubros";
-import { getGrantedRewards } from "@/lib/trial-rewards";
+import { getGrantedRewards, isEligibleForTrialRewards } from "@/lib/trial-rewards";
 
 /**
  * Fecha de corte del despliegue de F49: tiendas creadas antes de este instante
@@ -99,7 +99,7 @@ export function getCompletaTuTiendaTasks(
     designConfirmed || (Boolean(store.model) && store.model !== defaults.model);
   const hasBio = Boolean(store.bioLinksEnabled);
   const hasThreeProducts = realProductsCount >= 3;
-  const isTrial = store.subscriptionStatus === "trial";
+  const canEarnTrialRewards = isEligibleForTrialRewards(store);
 
   const marcaEarned = Boolean(grantedRewards?.marca) || (hasLogo && hasPortada);
   const productosEarned = Boolean(grantedRewards?.productos_3) || hasThreeProducts;
@@ -116,7 +116,7 @@ export function getCompletaTuTiendaTasks(
       label: "Agrega portada o eslogan",
       done: hasPortada,
       to: "/admin/diseno",
-      reward: isTrial ? "logo + portada: +2 días" : undefined,
+      reward: canEarnTrialRewards ? "logo + portada: +2 días" : undefined,
       rewardEarned: marcaEarned,
     },
     {
@@ -137,7 +137,7 @@ export function getCompletaTuTiendaTasks(
       detail: `${Math.min(realProductsCount, 3)}/3`,
       done: hasThreeProducts,
       to: "/admin/productos",
-      reward: isTrial ? "+3 días" : undefined,
+      reward: canEarnTrialRewards ? "+3 días" : undefined,
       rewardEarned: productosEarned,
     },
   ];

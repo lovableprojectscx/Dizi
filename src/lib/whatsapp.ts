@@ -5,6 +5,22 @@
 
 export const DIZI_SUPPORT_PHONE = "51925176472";
 
+/**
+ * Normaliza el teléfono de una tienda asegurando el prefijo de país sin duplicarlo (RF-57.3.1).
+ * - Si `phone` ya incluye el código de país (ej. "51987654321" con país "51"), lo conserva tal cual.
+ * - Si `phone` viene sin prefijo (ej. "987654321" con país "51"), antepone `countryCode`.
+ */
+export function normalizeStorePhone(phone?: string | null, countryCode?: string | null): string {
+  const raw = (phone || "").replace(/\D/g, "");
+  if (!raw) return "";
+  const country = (countryCode || "51").replace(/\D/g, "");
+  if (!country) return raw;
+  if (raw.startsWith(country) && raw.length > country.length + 6) {
+    return raw;
+  }
+  return `${country}${raw}`;
+}
+
 export function buildWaUrl(phone: string, message?: string): string {
   const cleaned = phone.replace(/\D/g, "");
   if (!message) {

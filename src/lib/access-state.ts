@@ -121,6 +121,37 @@ export function isStoreInGrace(
   return getStoreAccessState(store, config, now) === "gracia";
 }
 
+/**
+ * Retorna true únicamente si la tienda tiene un plan PAGADO y VIGENTE (RF-57.3.3).
+ * En prueba (`trial`), gracia, pausa, cancelada, vencida o Semilla retorna `false`,
+ * de modo que ninguna tarjeta en Mi Plan se marque como "Plan actual / Plan activo".
+ */
+export function hasPaidActivePlan(
+  store: Pick<Store, "slug" | "plan"> & {
+    planExpiresAt?: string | null;
+    subscriptionStatus?: string | null;
+    active?: boolean;
+  },
+  config: AppConfigState = { pausaActiva: false, pausaDesde: null, semillaFin: null },
+  now: Date = new Date(),
+): boolean {
+  if (!store) return false;
+  if (store.active === false) return false;
+  if (store.plan === "semilla") return false;
+  if (store.subscriptionStatus === "trial" || store.subscriptionStatus === "cancelled") {
+    return false;
+  }
+  const accessState = getStoreAccessState(store, config, now);
+  if (accessState !== "activa") return false;
+  if (store.planExpiresAt) {
+    const expiresMs = new Date(store.planExpiresAt).getTime();
+    if (!Number.isNaN(expiresMs) && expiresMs <= now.getTime()) {
+      return false;
+    }
+  }
+  return true;
+}
+
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**

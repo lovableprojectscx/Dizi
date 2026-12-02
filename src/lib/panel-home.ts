@@ -9,8 +9,9 @@
 
 import { isProductIncomplete } from "@/lib/products";
 import { getContrastRatio, hexToRgb } from "@/lib/brand-cover";
+import type { StoreAccessState } from "@/lib/access-state";
 import type { ShareImageData, ShareImageStyle } from "@/lib/share-image/types";
-import type { Product, Store } from "@/lib/types";
+import { PLANS, formatDate, type Product, type Store } from "@/lib/types";
 
 export type NextStepId =
   | "no-products"
@@ -43,6 +44,7 @@ export interface NextStepContext {
   completaTuTiendaEligible?: boolean;
   completaTuTiendaDismissed?: boolean;
   completaTuTiendaCompletedAll?: boolean;
+  accessState?: StoreAccessState;
   now?: Date;
 }
 
@@ -72,6 +74,56 @@ export function getTrialStatus(
     : 0;
 
   return { isTrial, daysLeft };
+}
+
+/**
+ * Formatea la insignia de plan en el encabezado de Inicio (RF-57.3.5).
+ * Nunca devuelve "quedan 0 días".
+ */
+export function formatHeroPlanBadge(
+  store: Pick<Store, "subscriptionStatus" | "plan" | "planExpiresAt">,
+  accessState: StoreAccessState,
+  now: Date = new Date(),
+): string {
+  if (accessState === "pausa") {
+    return "En pausa";
+  }
+  if (accessState === "gracia") {
+    return "Tu plan venció · en gracia";
+  }
+  const { isTrial, daysLeft } = getTrialStatus(store, now);
+  const plan = PLANS[store.plan];
+  const trialPlanName = store.plan === "pro" ? "Pro" : (plan?.name || "Pro");
+  if (isTrial) {
+    if (daysLeft <= 0) {
+      return "Tu plan venció";
+    }
+    return daysLeft === 1
+      ? `Prueba ${trialPlanName} · queda 1 día`
+      : `Prueba ${trialPlanName} · quedan ${daysLeft} días`;
+  }
+  return `Plan ${plan.name}`;
+}
+
+/**
+ * Formatea la etiqueta de plan en el subencabezado de Mis Productos (RF-57.3.5).
+ * Nunca devuelve "plan semilla" para una tienda vencida.
+ */
+export function formatProductsPlanLabel(
+  store: Pick<Store, "plan">,
+  accessState: StoreAccessState,
+  subscriptionExpired: boolean,
+): string {
+  if (accessState === "pausa") {
+    return "catálogo en pausa";
+  }
+  if (accessState === "gracia") {
+    return "plan vencido · en gracia";
+  }
+  if (subscriptionExpired) {
+    return "plan vencido";
+  }
+  return `plan ${PLANS[store.plan]?.name || store.plan}`;
 }
 
 /**
@@ -167,13 +219,50 @@ export function getNextStep(store: Store, ctx: NextStepContext): NextStepResult 
     });
   }
 
-  if (isTrial && daysLeft <= 3) {
+  const accessState = ctx.accessState ?? "activa";
+
+  if (accessState === "pausa") {
+    secondaryCandidates.push({
+      item: {
+        id: "trial-ending",
+        title: "Tu catálogo está en pausa",
+        description: "Elige tu plan para reactivar tu catálogo y volver a mostrar tus productos.",
+        ctaLabel: "Elegir mi plan",
+        to: "/admin/plan",
+        tone: "brand",
+      },
+      link: {
+        id: "trial-ending",
+        label: "Tu catálogo está en pausa · elegir plan",
+        to: "/admin/plan",
+      },
+    });
+  } else if (accessState === "gracia") {
+    secondaryCandidates.push({
+      item: {
+        id: "trial-ending",
+        title: "Elige tu plan",
+        description: "Tu plan venció · renueva para que tu catálogo no se pause.",
+        ctaLabel: "Ver planes",
+        to: "/admin/plan",
+        tone: "brand",
+      },
+      link: {
+        id: "trial-ending",
+        label: "Tu plan venció · renueva ahora",
+        to: "/admin/plan",
+      },
+    });
+  } else if (isTrial && daysLeft > 0 && daysLeft <= 3) {
+    const expiryDate = store.planExpiresAt ? formatDate(store.planExpiresAt) : null;
     const daysText = daysLeft === 1 ? "queda 1 día" : `quedan ${daysLeft} días`;
     secondaryCandidates.push({
       item: {
         id: "trial-ending",
         title: "Elige tu plan",
-        description: `Tu prueba gratis está por terminar (${daysText}). Elige tu plan para no perder funciones.`,
+        description: expiryDate
+          ? `Elige tu plan antes del ${expiryDate} para que tu catálogo siga visible.`
+          : `Tu prueba está por terminar (${daysText}). Elige tu plan para que tu catálogo siga visible.`,
         ctaLabel: "Ver planes",
         to: "/admin/plan",
         tone: "brand",

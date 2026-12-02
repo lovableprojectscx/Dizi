@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { CompletaTuTienda } from "@/components/admin/CompletaTuTienda";
 import { cn } from "@/lib/utils";
 import type { NextStepResult } from "@/lib/panel-home";
+import { isEligibleForTrialRewards } from "@/lib/trial-rewards";
 import type { Store } from "@/lib/types";
 
 export interface NextStepCardProps {
@@ -48,10 +49,10 @@ export function NextStepCard({ store, nextStep }: NextStepCardProps) {
 
   const Icon = getStepIcon(principal.id);
   const isWarning = principal.tone === "warning";
-  const isTrial = store.subscriptionStatus === "trial";
+  const canEarnTrialRewards = isEligibleForTrialRewards(store);
 
   let stepRewardText: string | null = null;
-  if (isTrial) {
+  if (canEarnTrialRewards) {
     if (principal.id === "no-products" || principal.id === "incomplete-products") {
       stepRewardText = "+3 días de Pro";
     } else if (principal.id === "promote") {
