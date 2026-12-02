@@ -61,9 +61,11 @@ export function invalidateStorePublicCache(slug?: string | null) {
 }
 
 /**
- * Secuencia por tienda para descartar respuestas viejas de `updateStore` ante guardados solapados (F60).
+ * Secuencia por tienda y por campo para descartar respuestas viejas de `updateStore`
+ * solo en las claves sobreescritas por un guardado más nuevo (F60).
  */
-const storeUpdateSeq = new Map<string, number>();
+let globalStoreUpdateSeq = 0;
+const storeFieldUpdateSeq = new Map<string, Map<string, number>>();
 
 /**
  * Transforma un registro crudo de la tabla `stores` de PostgreSQL (snake_case)
@@ -600,8 +602,17 @@ export const useApp = create<AppState>()(
       setCurrentStore: (id) => set({ currentStoreId: id }),
 
       updateStore: async (id, patch) => {
-        const seq = (storeUpdateSeq.get(id) ?? 0) + 1;
-        storeUpdateSeq.set(id, seq);
+        const seq = ++globalStoreUpdateSeq;
+        let fieldSeqMap = storeFieldUpdateSeq.get(id);
+        if (!fieldSeqMap) {
+          fieldSeqMap = new Map<string, number>();
+          storeFieldUpdateSeq.set(id, fieldSeqMap);
+        }
+        for (const key of Object.keys(patch)) {
+          if ((patch as Record<string, unknown>)[key] !== undefined) {
+            fieldSeqMap.set(key, seq);
+          }
+        }
 
         const updatedPatch = { ...patch };
         const currentStore = get().stores.find((st) => st.id === id);
@@ -910,10 +921,17 @@ export const useApp = create<AppState>()(
             }
           }
 
-          // Descartar escritura en memoria si ya se disparó un guardado más reciente para esta tienda (F60)
-          if (storeUpdateSeq.get(id) === seq) {
+          // Descartar en memoria SOLO las claves que ya fueron tocadas por un guardado más nuevo (F60)
+          const currentFieldSeqMap = storeFieldUpdateSeq.get(id);
+          const safePatch: Partial<Store> = {};
+          for (const [key, value] of Object.entries(updatedPatch)) {
+            if (value !== undefined && (!currentFieldSeqMap || currentFieldSeqMap.get(key) === seq)) {
+              (safePatch as Record<string, unknown>)[key] = value;
+            }
+          }
+          if (Object.keys(safePatch).length > 0) {
             set((s) => ({
-              stores: s.stores.map((st) => (st.id === id ? { ...st, ...updatedPatch } : st)),
+              stores: s.stores.map((st) => (st.id === id ? { ...st, ...safePatch } : st)),
             }));
           }
 

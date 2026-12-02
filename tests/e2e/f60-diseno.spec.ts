@@ -434,6 +434,8 @@ test.describe("F60 Paso 1 — Panel de Diseño", () => {
     });
 
     await page.goto("/admin/diseno", { waitUntil: "networkidle" });
+    // En móvil solo debe verse la barra fija inferior (no los botones duplicados del header superior)
+    await expect(page.getByTestId("save-design-btn")).not.toBeVisible();
     await expect(page.getByTestId("mobile-design-action-bar")).toBeVisible();
     await expect(page.getByTestId("mobile-unsaved-indicator")).toHaveCount(0);
 

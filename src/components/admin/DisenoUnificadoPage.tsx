@@ -656,7 +656,7 @@ export function DisenoUnificadoPage() {
             {isDirty && !isSaving && (
               <Badge
                 data-testid="unsaved-changes-badge"
-                className="bg-amber-100 text-amber-900 border border-amber-200 text-[10px] font-bold px-2.5 py-0.5 rounded-full"
+                className="hidden lg:inline-flex bg-amber-100 text-amber-900 border border-amber-200 text-[10px] font-bold px-2.5 py-0.5 rounded-full"
               >
                 Tienes cambios sin guardar
               </Badge>
@@ -667,7 +667,7 @@ export function DisenoUnificadoPage() {
           </p>
         </div>
 
-        <div className="flex items-center gap-2.5 w-full sm:w-auto">
+        <div className="hidden lg:flex items-center gap-2.5 shrink-0">
           <Button
             type="button"
             variant="outline"

@@ -2,13 +2,15 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
+const mockEq = vi.hoisted(() => vi.fn().mockResolvedValue({ error: null }));
+
 vi.mock("@/lib/supabase", () => ({
   supabase: {
     rpc: vi.fn().mockResolvedValue({ data: null, error: null }),
     from: vi.fn(() => ({
       select: vi.fn().mockResolvedValue({ data: [], error: null }),
       update: vi.fn(() => ({
-        eq: vi.fn().mockResolvedValue({ error: null }),
+        eq: mockEq,
       })),
     })),
   },
@@ -157,6 +159,94 @@ describe("F60 Paso 1 — Estado de Diseño, avisos de banner oculto y F57", () =
       expect(html).not.toContain("Mostrar sección de destacados al inicio");
       // RF-57.2.12: el aviso no menciona Semilla ni gratis
       expect(html).not.toContain("pásate a Emprendedor");
+    });
+  });
+
+  describe("E6 (Revisión Paso 1): updateStore cruzado por campo en store.ts", () => {
+    let initialState: any;
+
+    beforeEach(() => {
+      initialState = useApp.getState();
+      mockEq.mockReset();
+    });
+
+    afterEach(() => {
+      useApp.setState(initialState, true);
+    });
+
+    it("dos updateStore cruzados con campos DISTINTOS conservan ambos cambios en memoria", async () => {
+      const store = makeStore({ model: "grid", bioDescription: "Inicial" });
+      useApp.setState({ stores: [store], currentStoreId: store.id });
+
+      let resolveFirst!: (val: { error: null }) => void;
+      let resolveSecond!: (val: { error: null }) => void;
+
+      mockEq
+        .mockImplementationOnce(
+          () =>
+            new Promise((res) => {
+              resolveFirst = res;
+            }),
+        )
+        .mockImplementationOnce(
+          () =>
+            new Promise((res) => {
+              resolveSecond = res;
+            }),
+        );
+
+      // 1) Guardado lento de bioDescription; 2) Guardado rápido de model
+      const p1 = useApp.getState().updateStore(store.id, { bioDescription: "Nueva bio" });
+      const p2 = useApp.getState().updateStore(store.id, { model: "overlay" });
+
+      // Resuelve primero el segundo y luego el primero
+      resolveSecond({ error: null });
+      await p2;
+      resolveFirst({ error: null });
+      await p1;
+
+      const finalStore = useApp.getState().stores.find((s) => s.id === store.id);
+      expect(finalStore?.model).toBe("overlay");
+      expect(finalStore?.bioDescription).toBe("Nueva bio");
+    });
+
+    it("dos updateStore cruzados con el MISMO campo mantienen el valor más nuevo (y preservan campos no conflictivos)", async () => {
+      const store = makeStore({ model: "grid", bioDescription: "Inicial" });
+      useApp.setState({ stores: [store], currentStoreId: store.id });
+
+      let resolveFirst!: (val: { error: null }) => void;
+      let resolveSecond!: (val: { error: null }) => void;
+
+      mockEq
+        .mockImplementationOnce(
+          () =>
+            new Promise((res) => {
+              resolveFirst = res;
+            }),
+        )
+        .mockImplementationOnce(
+          () =>
+            new Promise((res) => {
+              resolveSecond = res;
+            }),
+        );
+
+      // 1) Guardado lento con model='bloom_general' y bioDescription='Bio desde p1'
+      // 2) Guardado rápido con model='overlay'
+      const p1 = useApp
+        .getState()
+        .updateStore(store.id, { model: "bloom_general", bioDescription: "Bio desde p1" });
+      const p2 = useApp.getState().updateStore(store.id, { model: "overlay" });
+
+      // Resuelve primero p2 (más nuevo), luego p1 (más viejo)
+      resolveSecond({ error: null });
+      await p2;
+      resolveFirst({ error: null });
+      await p1;
+
+      const finalStore = useApp.getState().stores.find((s) => s.id === store.id);
+      expect(finalStore?.model).toBe("overlay");
+      expect(finalStore?.bioDescription).toBe("Bio desde p1");
     });
   });
 });
