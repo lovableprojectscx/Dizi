@@ -4,7 +4,7 @@
  * enviados desde el carrito de compras hacia WhatsApp (planes Pro e Ilimitado).
  */
 
-import { supabase, invokeRpcWithRetry } from "./supabase";
+import { publicRpc, invokePublicRpcWithRetry } from "./public-supabase";
 import { planAllowsOrderLink, type Store } from "./types";
 import { SUPABASE_STORAGE_IMAGES_PREFIX } from "./image-utils";
 import { formatPrice } from "./whatsapp";
@@ -179,7 +179,7 @@ export async function createPublicOrder(params: {
 }): Promise<CreatePublicOrderResult | null> {
   if (!params.storeId || params.items.length === 0) return null;
 
-  const { data, error } = await supabase.rpc("create_public_order", {
+  const { data, error } = await publicRpc("create_public_order", {
     p_store_id: params.storeId,
     p_items: params.items,
     p_seller_name: params.sellerName || null,
@@ -206,7 +206,7 @@ export async function fetchPublicOrder(code: string): Promise<PublicOrderDetail 
   const cleanCode = code.trim();
   if (!cleanCode) return null;
 
-  const { data, error } = await invokeRpcWithRetry<any>("get_public_order", {
+  const { data, error } = await invokePublicRpcWithRetry<any>("get_public_order", {
     order_code: cleanCode,
   });
 

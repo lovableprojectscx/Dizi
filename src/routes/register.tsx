@@ -38,7 +38,6 @@ import { PhoneInput } from "@/components/PhoneInput";
 import { CelebrationSlide } from "@/components/register/CelebrationSlide";
 import { ChoiceCard } from "@/components/register/ChoiceCard";
 import { PreviewHeaderStub, SlideShell } from "@/components/register/SlideShell";
-import { getActiveSession, getSessionSync, getUserRole } from "@/lib/auth";
 import { CIUDADES } from "@/lib/ciudades";
 import { trackCompleteRegistration, trackLead } from "@/lib/meta-pixel";
 import { isPreviewTestMode } from "@/lib/register-preview";
@@ -116,6 +115,7 @@ function handleRadioGroupArrowKey(
 
 export const Route = createFileRoute("/register")({
   beforeLoad: async () => {
+    const { getActiveSession, getSessionSync, getUserRole } = await import("@/lib/auth");
     try {
       const session = await getActiveSession();
       if (session) {

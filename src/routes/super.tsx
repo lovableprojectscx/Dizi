@@ -38,7 +38,7 @@ import {
   Users,
   ClipboardList,
 } from "lucide-react";
-import { getActiveSession, getSessionSync, getUserRole, signOut } from "@/lib/auth";
+import { signOut } from "@/lib/auth";
 
 /**
  * Ruta raíz `/super`.
@@ -50,6 +50,7 @@ export const Route = createFileRoute("/super")({
     // Permitir acceso a la página de login sin estar autenticado
     if (location.pathname === "/super/login") return;
 
+    const { getActiveSession, getSessionSync, getUserRole } = await import("@/lib/auth");
     try {
       const session = await getActiveSession();
       const role = getUserRole(session?.user ?? null);

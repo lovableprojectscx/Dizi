@@ -8,7 +8,7 @@
  * - Nunca envía datos personales (nombre, teléfono, correo ni slug).
  */
 
-import { getRoleSync } from "./auth";
+import { getRoleSync } from "./auth-sync";
 import { isPreviewTestMode, isProductionRegisterHost } from "./preview-host";
 
 /** ID público del Píxel de Meta de DIZI (no es secreto). */

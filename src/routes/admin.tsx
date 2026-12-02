@@ -58,7 +58,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
-import { getActiveSession, getSessionSync, signOut } from "@/lib/auth";
+import { signOut } from "@/lib/auth";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { validatePhone } from "@/lib/phone";
@@ -70,6 +70,7 @@ import { DIZI_SUPPORT_PHONE, buildWaUrl } from "@/lib/whatsapp";
  */
 export const Route = createFileRoute("/admin")({
   beforeLoad: async () => {
+    const { getActiveSession, getSessionSync } = await import("@/lib/auth");
     try {
       const session = await getActiveSession();
       if (!session) {
