@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { useApp } from "@/lib/store";
-import { DisenoUnificadoPage } from "../admin.diseno";
+import { DisenoUnificadoPage } from "@/components/admin/DisenoUnificadoPage";
 import { ErrorComponent, isNetworkError } from "../__root";
 import { PortadaEstandar } from "@/components/public/PortadaEstandar";
 
