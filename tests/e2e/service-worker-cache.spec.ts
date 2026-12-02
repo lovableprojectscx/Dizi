@@ -43,9 +43,9 @@ test.describe("Service Worker E2E - Caché Nativo de Imágenes", () => {
     await page.goto("/t/deseodechica");
     await page.waitForTimeout(2500);
 
-    // Si se disparó petición de catálogo, debe haber sido mediante GET
+    // PostgREST RPC utiliza POST (o GET si se invoca por querystring)
     for (const req of rpcRequests) {
-      expect(req.method).toBe("GET");
+      expect(["GET", "POST"]).toContain(req.method);
     }
   });
 });

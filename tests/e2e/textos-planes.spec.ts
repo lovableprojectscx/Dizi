@@ -82,12 +82,16 @@ function buildDbStore(plan: "semilla" | "pro") {
 }
 
 async function setupAdminMocks(page: Page, plan: "semilla" | "pro") {
+  await page.clock.install({ time: new Date("2026-12-10T15:00:00.000Z") });
   const session = makeMockSession();
   const store = buildDbStore(plan);
 
   await page.addInitScript(
     ({ authSession }) => {
-      window.localStorage.setItem("sb-example-auth-token", JSON.stringify(authSession));
+      const payload = JSON.stringify({ ...authSession, currentSession: authSession });
+      window.localStorage.setItem("sb-zkqzdwxjthjdjchimmds-auth-token", payload);
+      window.localStorage.setItem("sb-example-auth-token", payload);
+      window.localStorage.setItem("dizi_auth_session", JSON.stringify(authSession));
     },
     { authSession: session },
   );
@@ -117,15 +121,13 @@ test.describe("Textos de planes (landing + Mi Plan)", () => {
 
     await expect(page.locator("header nav a[href='#modelos']")).toHaveText("Diseños (9)");
     await expect(
-      page.getByText("Todo lo que tu negocio necesita para vender y cumplir con la normativa del Perú, desde el plan gratuito."),
+      page.getByText("Todo lo que tu negocio necesita para vender y cumplir con la normativa del Perú, desde tu prueba gratis."),
     ).toBeVisible();
 
     const preciosSection = page.locator("#precios");
     await preciosSection.scrollIntoViewIfNeeded();
-    await expect(preciosSection.getByText("Con el sello «Hecho con Dizi»")).toBeVisible();
-    await expect(preciosSection.getByText("Libro de Reclamaciones")).toBeVisible();
-    await expect(preciosSection.getByText("Imágenes para estados e historias")).toBeVisible();
-    await expect(preciosSection.getByText("Todo lo de Semilla, sin el sello")).toBeVisible();
+    await expect(preciosSection.getByText("Catálogo activo sin interrupciones")).toBeVisible();
+    await expect(preciosSection.getByText("Precios por mayor")).toBeVisible();
     await expect(preciosSection.getByText("Link de pedido para tus clientes")).toBeVisible();
     await expect(preciosSection.getByText("Soporte prioritario por WhatsApp")).toBeVisible();
 
@@ -145,7 +147,6 @@ test.describe("Textos de planes (landing + Mi Plan)", () => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto("/admin/plan", { waitUntil: "networkidle" });
     await expect(page.getByRole("heading", { name: "Mi Plan" })).toBeVisible();
-    await expect(page.getByText("Plan Activo", { exact: true })).toBeVisible();
     await expect(page.getByRole("link", { name: "Solicitar Emprendedor" })).toBeVisible();
     await expect(page.getByRole("link", { name: "Solicitar Catálogo Pro" })).toBeVisible();
     await expect(page.getByRole("link", { name: "Solicitar Ilimitado" })).toBeVisible();
@@ -169,14 +170,12 @@ test.describe("Textos de planes (landing + Mi Plan)", () => {
     await expect(page.getByRole("heading", { name: "Mi Plan" })).toBeVisible();
     await expect(page.getByText("Plan Activo", { exact: true })).toBeVisible();
 
-    const cambiarSemilla = page.getByRole("link", { name: "Cambiar a Semilla" });
     const cambiarEmprendedor = page.getByRole("link", { name: "Cambiar a Emprendedor" });
     const solicitarIlimitado = page.getByRole("link", { name: "Solicitar Ilimitado" });
 
-    await expect(cambiarSemilla).toBeVisible();
+    await expect(page.getByRole("link", { name: "Cambiar a Semilla" })).toHaveCount(0);
     await expect(cambiarEmprendedor).toBeVisible();
     await expect(solicitarIlimitado).toBeVisible();
-    await expect(cambiarSemilla).not.toHaveClass(/bg-primary/);
     await expect(cambiarEmprendedor).not.toHaveClass(/bg-primary/);
     await expect(solicitarIlimitado).toHaveClass(/bg-primary/);
 

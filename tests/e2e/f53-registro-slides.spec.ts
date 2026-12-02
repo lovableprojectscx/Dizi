@@ -60,7 +60,8 @@ async function mountProductionDomainProxy(page: Page) {
   await page.route("https://dizi.idenza.site/**", async (route: Route) => {
     const req = route.request();
     const parsed = new URL(req.url());
-    const localUrl = `http://localhost:5173${parsed.pathname}${parsed.search}`;
+    const localOrigin = process.env.PW_BASE_URL || "http://localhost:5173";
+    const localUrl = `${localOrigin}${parsed.pathname}${parsed.search}`;
     let res;
     try {
       res = await page.request.fetch(localUrl, { method: req.method() });
