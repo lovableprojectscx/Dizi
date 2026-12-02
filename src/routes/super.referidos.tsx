@@ -63,7 +63,7 @@ function PlanBadge({ plan }: { plan: PlanId }) {
           variant="outline"
           className="bg-zinc-100 text-zinc-700 border-zinc-200 uppercase text-[9px] font-black"
         >
-          Semilla
+          Semilla (antiguo)
         </Badge>
       );
     case "emprendedor":

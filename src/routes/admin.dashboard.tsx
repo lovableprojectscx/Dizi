@@ -26,7 +26,12 @@ import { PanelHero } from "@/components/admin/PanelHero";
 import { ProductMosaic } from "@/components/admin/ProductMosaic";
 import { NextStepCard } from "@/components/admin/NextStepCard";
 import { claimTrialRewards } from "@/lib/trial-rewards";
-import { getMosaicProducts, getNextStep, getTrialStatus } from "@/lib/panel-home";
+import {
+  formatHeroPlanBadge,
+  getMosaicProducts,
+  getNextStep,
+  getTrialStatus,
+} from "@/lib/panel-home";
 import { getStoreAccessState, useAppConfig } from "@/lib/access-state";
 
 export const Route = createFileRoute("/admin/dashboard")({
@@ -99,14 +104,7 @@ function Dashboard() {
   const isPaused = accessState === "pausa";
 
   const plan = PLANS[store.plan];
-  const trialPlanName = store.plan === "pro" ? "Pro" : (PLANS[store.plan]?.name || "Pro");
-  const planBadgeText = isPaused
-    ? "En pausa"
-    : isTrial
-      ? daysLeft === 1
-        ? `Prueba ${trialPlanName} · queda 1 día`
-        : `Prueba ${trialPlanName} · quedan ${daysLeft} días`
-      : `Plan ${plan.name}`;
+  const planBadgeText = formatHeroPlanBadge(store, accessState);
 
   const completaEligible = isStoreEligibleForCompletaTuTienda(store);
   const completaDismissed = isCompletaTuTiendaDismissed(store.id);
@@ -119,6 +117,7 @@ function Dashboard() {
     completaTuTiendaEligible: completaEligible,
     completaTuTiendaDismissed: completaDismissed,
     completaTuTiendaCompletedAll: completaCompletedAll,
+    accessState,
   });
 
   const activeProducts = store.products.filter((p) => p.visible).length;

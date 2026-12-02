@@ -135,11 +135,11 @@ export const Route = createFileRoute("/register")({
   },
   head: () => ({
     meta: [
-      { title: "Crear tu Catálogo Digital Gratis — Dizi" },
+      { title: "Prueba 7 días gratis — Crea tu Catálogo Digital | Dizi" },
       {
         name: "description",
         content:
-          "Registra tu negocio en Dizi y crea tu catálogo digital gratis en 2 minutos. Empieza a vender por WhatsApp hoy mismo.",
+          "Registra tu negocio en Dizi y prueba 7 días gratis del plan Pro en 2 minutos. Empieza a vender por WhatsApp hoy mismo.",
       },
       { name: "robots", content: "noindex, follow" },
     ],
@@ -253,7 +253,7 @@ function RegisterPage() {
       const inviteArray = data as any[];
       if (error || !inviteArray || inviteArray.length === 0) {
         console.warn("[register] Invite no encontrado, expirado o ya usado:", error?.message);
-        toast.warning("Esta invitación ya no es válida. Puedes crear tu tienda gratis igual.", {
+        toast.warning("Esta invitación ya no es válida. Puedes empezar tu prueba de 7 días gratis igual.", {
           duration: 6000,
         });
       } else {
@@ -630,7 +630,7 @@ function RegisterPage() {
     5: {
       titleLead: "Crea",
       titleMuted: "tu cuenta",
-      hint: "Tu catálogo queda listo al instante, gratis.",
+      hint: "Tu catálogo queda listo al instante con 7 días de prueba gratis.",
     },
     6: {
       titleLead: "",

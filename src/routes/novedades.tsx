@@ -538,7 +538,7 @@ function NovedadesPage() {
               to="/register"
               className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl border font-bold text-sm hover:bg-muted transition"
             >
-              Crear mi catálogo gratis
+              Prueba 7 días gratis
             </Link>
           </div>
         </section>

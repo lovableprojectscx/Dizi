@@ -243,7 +243,7 @@ function SuperEncuestasPage() {
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">Todos los planes</SelectItem>
-                <SelectItem value="semilla">Semilla</SelectItem>
+                <SelectItem value="semilla">Semilla (antiguo)</SelectItem>
                 <SelectItem value="emprendedor">Emprendedor</SelectItem>
                 <SelectItem value="pro">Pro</SelectItem>
               </SelectContent>
