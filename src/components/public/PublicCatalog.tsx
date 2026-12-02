@@ -158,11 +158,12 @@ import { getQuickLinkBranding, normalizeQuickLinkHref } from "./quick-link-brand
 import { ContactStripe } from "./ContactStripe";
 import { shouldShowBrandCover, shouldShowGridAd, shouldShowContactStripe, getShortStoreName } from "@/lib/brand-cover";
 import { cleanDescription } from "@/lib/products";
-const CatalogFilterDrawer = React.lazy(() => import("./CatalogFilterDrawer"));
-const ImageZoomModal = React.lazy(() =>
+import { lazyWithRetry } from "@/lib/lazy-retry";
+const CatalogFilterDrawer = lazyWithRetry(() => import("./CatalogFilterDrawer"));
+const ImageZoomModal = lazyWithRetry(() =>
   import("./ImageZoomModal").then((m) => ({ default: m.ImageZoomModal }))
 );
-const SellerPicker = React.lazy(() =>
+const SellerPicker = lazyWithRetry(() =>
   import("./SellerPicker").then((m) => ({ default: m.SellerPicker }))
 );
 import { resolveActiveSellers, type SellerOption } from "@/lib/sellers";
@@ -1195,6 +1196,43 @@ export function PublicCatalog({
   const [zoomImage, setZoomImage] = useState<{ src: string; title?: string } | null>(null);
   const [libroOpen, setLibroOpen] = useState(false);
   const [isFilterOpen, setIsFilterOpen] = useState(false);
+  const [hasOpenedFilter, setHasOpenedFilter] = useState(false);
+
+  // Mantener CatalogFilterDrawer montado tras la primera apertura para preservar la animación de cierre
+  useEffect(() => {
+    if (isFilterOpen && !hasOpenedFilter) {
+      setHasOpenedFilter(true);
+    }
+  }, [isFilterOpen, hasOpenedFilter]);
+
+  // Precargar chunks de filtros/modales en segundo plano (~2s después de montar) para apertura instantánea
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    let idleId: number | null = null;
+    const runPrefetch = () => {
+      void CatalogFilterDrawer.preload();
+      void ImageZoomModal.preload();
+      void SellerPicker.preload();
+    };
+    const timerId = window.setTimeout(() => {
+      const win = window as Window & {
+        requestIdleCallback?: (cb: () => void, opts?: { timeout?: number }) => number;
+        cancelIdleCallback?: (id: number) => void;
+      };
+      if (typeof win.requestIdleCallback === "function") {
+        idleId = win.requestIdleCallback(runPrefetch, { timeout: 1500 });
+      } else {
+        runPrefetch();
+      }
+    }, 2000);
+    return () => {
+      window.clearTimeout(timerId);
+      const win = window as Window & { cancelIdleCallback?: (id: number) => void };
+      if (idleId !== null && typeof win.cancelIdleCallback === "function") {
+        win.cancelIdleCallback(idleId);
+      }
+    };
+  }, []);
   const [showInAppHelpModal, setShowInAppHelpModal] = useState(false);
   const [pendingOrderMsg, setPendingOrderMsg] = useState("");
   const [copied, setCopied] = useState(false);
@@ -9047,8 +9085,8 @@ export function PublicCatalog({
         </SheetContent>
       </Sheet>
 
-      {/* ── Filter Drawer (diferido con React.lazy para sacar vaul del bundle inicial) ── */}
-      {isFilterOpen && (
+      {/* ── Filter Drawer (diferido con lazyWithRetry; queda montado tras abrir para animación de cierre) ── */}
+      {(hasOpenedFilter || isFilterOpen) && (
         <React.Suspense fallback={null}>
           <CatalogFilterDrawer
             open={isFilterOpen}
