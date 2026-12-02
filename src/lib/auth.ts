@@ -8,16 +8,16 @@
 import { supabase } from "./supabase";
 import { useEffect, useState } from "react";
 import type { User, Session } from "@supabase/supabase-js";
+import {
+  getUserRole,
+  getSessionSync,
+  getRoleSync,
+  type AuthRole,
+} from "./auth-sync";
+
+export { getUserRole, getSessionSync, getRoleSync, type AuthRole };
 
 // ─── Types ────────────────────────────────────────────────────────────────────
-
-/**
- * Roles de usuario reconocidos por la plataforma:
- * - `super_admin`: Administrador global con acceso a `/super/*` (gestión de tiendas, promociones, métricas).
- * - `store_owner`: Dueño o administrador de una tienda con acceso a `/admin/*`.
- * - `null`: Usuario no autenticado o invitado.
- */
-export type AuthRole = "super_admin" | "store_owner" | null;
 
 /**
  * Estado reactivo devuelto por el hook `useAuth`.
@@ -31,23 +31,6 @@ export interface AuthState {
   role: AuthRole;
   /** Indica si la sesión inicial aún se encuentra cargando */
   loading: boolean;
-}
-
-// ─── Role helper ─────────────────────────────────────────────────────────────
-
-/**
- * Determina el rol de un usuario analizando sus metadatos de aplicación (`app_metadata`).
- * Si en `app_metadata.role` se encuentra el valor "super_admin", retorna "super_admin";
- * de lo contrario, si el usuario existe, se le otorga el rol de "store_owner".
- *
- * @param user Usuario de Supabase Auth o null.
- * @returns Rol correspondiente o null si no hay usuario.
- */
-export function getUserRole(user: User | null): AuthRole {
-  if (!user) return null;
-  const appMeta = user.app_metadata as { role?: string } | undefined;
-  if (appMeta?.role === "super_admin") return "super_admin";
-  return "store_owner";
 }
 
 // ─── Hook: useAuth ────────────────────────────────────────────────────────────
@@ -174,24 +157,4 @@ export async function getActiveSession() {
  *
  * @returns La sesión parseada de `localStorage` o null si no existe.
  */
-export function getSessionSync(): Session | null {
-  try {
-    const raw = Object.keys(localStorage).find((k) => k.includes("auth-token"));
-    if (!raw) return null;
-    const parsed = JSON.parse(localStorage.getItem(raw) ?? "null");
-    return parsed?.currentSession ?? null;
-  } catch {
-    return null;
-  }
-}
 
-/**
- * Retorna el rol del usuario actual de manera síncrona utilizando `getSessionSync()`.
- * Utilizado en los guardias de enrutamiento para proteger `/super/*` y `/admin/*`.
- *
- * @returns Rol del usuario (`super_admin`, `store_owner` o null).
- */
-export function getRoleSync(): AuthRole {
-  const session = getSessionSync();
-  return getUserRole(session?.user ?? null);
-}

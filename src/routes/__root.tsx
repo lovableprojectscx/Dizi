@@ -10,7 +10,6 @@ import {
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { trackPageView } from "@/lib/meta-pixel";
-import { useApp } from "@/lib/store";
 
 import appCss from "../styles.css?url";
 
@@ -94,6 +93,7 @@ export function ErrorComponent({ error, reset }: { error: Error; reset: () => vo
           <button
             onClick={async () => {
               try {
+                const { useApp } = await import("@/lib/store");
                 await useApp.getState().fetchData(true);
               } catch {}
               router.invalidate();

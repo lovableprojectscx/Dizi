@@ -17,8 +17,6 @@ import { toast } from "sonner";
 import {
   signInWithEmail,
   getUserRole,
-  getActiveSession,
-  getSessionSync,
   resetPasswordForEmail,
   updateUserPassword,
 } from "@/lib/auth";
@@ -39,6 +37,7 @@ import {
  */
 export const Route = createFileRoute("/login")({
   beforeLoad: async () => {
+    const { getActiveSession, getSessionSync, getUserRole } = await import("@/lib/auth");
     try {
       const session = await getActiveSession();
       if (session) {

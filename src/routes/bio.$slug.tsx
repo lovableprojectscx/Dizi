@@ -10,7 +10,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { Clock } from "lucide-react";
 import { PublicCatalog } from "@/components/public/PublicCatalog";
 import { PausedStorePage } from "@/components/public/PausedStorePage";
-import { supabase, invokeRpcWithRetry } from "@/lib/supabase";
+import { invokePublicRpcWithRetry, publicSelectProducts } from "@/lib/public-supabase";
 import { toCdnUrl } from "@/lib/image-utils";
 import { resolveProfileTags } from "@/lib/profile-tags";
 import { parsePriceBounds } from "@/lib/price-filter";
@@ -122,7 +122,7 @@ export const Route = createFileRoute("/bio/$slug")({
  * @returns Promesa con el objeto `Store` o null.
  */
 async function fetchStoreBySlug(slug: string): Promise<Store | null> {
-  const { data, error } = await invokeRpcWithRetry("get_public_store", {
+  const { data, error } = await invokePublicRpcWithRetry("get_public_store", {
     store_slug: slug,
     page_limit: 6,
     page_offset: 0,
@@ -140,10 +140,10 @@ async function fetchStoreBySlug(slug: string): Promise<Store | null> {
       productsWithImages.every((p: any) => p.image === undefined || p.image === "")
     ) {
       const productIds = productsWithImages.map((p: any) => p.id);
-      const { data: realProducts, error: pError } = await supabase
-        .from("products")
-        .select("id, image")
-        .in("id", productIds);
+      const { data: realProducts, error: pError } = await publicSelectProducts<Array<{ id: string; image: string }>>({
+        select: "id,image",
+        id: `in.(${productIds.join(",")})`,
+      });
 
       if (!pError && realProducts) {
         const imageMap = new Map(realProducts.map((p: any) => [p.id, p.image]));

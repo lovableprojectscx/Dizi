@@ -106,7 +106,8 @@ export default defineConfig(({ mode }) => {
             (dep) =>
               !dep.includes("vendor-pdf") &&
               !dep.includes("vendor-charts") &&
-              !dep.includes("vendor-leaflet")
+              !dep.includes("vendor-leaflet") &&
+              !dep.includes("vendor-supabase")
           );
         },
       },
@@ -115,6 +116,8 @@ export default defineConfig(({ mode }) => {
           manualChunks(id) {
             if (
               id.includes("preload-helper") ||
+              id.includes("commonjsHelpers") ||
+              id.includes("node_modules/tslib") ||
               id.includes("node_modules/clsx") ||
               id.includes("node_modules/tailwind-merge")
             ) {

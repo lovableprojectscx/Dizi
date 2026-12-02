@@ -13,7 +13,12 @@
 import { resolveRenderModel, getDesignSpec, TIENDAS_CON_ESTILO_ANTERIOR } from "@/lib/design-catalog";
 import { PausedStorePage } from "./PausedStorePage";
 import { getPhotoAspect, PhotoAspect } from "@/lib/photo-format";
-import { supabase, invokeRpcWithRetry } from "@/lib/supabase";
+import {
+  invokePublicRpcWithRetry,
+  publicRpc,
+  publicSelectProducts,
+  isLoggedInStoreOwner,
+} from "@/lib/public-supabase";
 import { loadFontOnDemand } from "@/lib/fonts";
 import {
   computePriceBounds,
@@ -126,7 +131,7 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
-import { useApp, useCart } from "@/lib/store";
+import { useCart } from "@/lib/cart-store";
 import { buildWaUrl, formatPrice, buildSellerMessage } from "@/lib/whatsapp";
 import { toast } from "sonner";
 import type { Store, Product, ProductVariation } from "@/lib/types";
@@ -1443,17 +1448,23 @@ export function PublicCatalog({
   const cartSet = useCart((s) => s.setQty);
   const cartRemove = useCart((s) => s.remove);
   const cartClear = useCart((s) => s.clear);
-  const incClicks = useApp((s) => s.incWhatsappClicks);
-  const incViews = useApp((s) => s.incViews);
+  const incClicks = useCallback((storeId: string) => {
+    void publicRpc("increment_whatsapp_clicks", { store_id_param: storeId }).then(({ error }) => {
+      if (error) console.error("[incWhatsappClicks] Error:", error);
+    });
+  }, []);
+  const incViews = useCallback((storeId: string) => {
+    void publicRpc("increment_views", { store_id_param: storeId }).then(({ error }) => {
+      if (error) console.error("[incViews] Error:", error);
+    });
+  }, []);
 
   // Incrementar vistas al cargar el catálogo de forma profesional y auditada
   useEffect(() => {
     if (!store?.id || isMockup) return;
 
     // 1. Evitar contar visitas si el usuario es el dueño de la tienda
-    const loggedInStores = useApp.getState().stores;
-    const isOwner = loggedInStores.some((st) => st.id === store.id);
-    if (isOwner) {
+    if (isLoggedInStoreOwner(store.id)) {
       return;
     }
 
@@ -2182,7 +2193,7 @@ export function PublicCatalog({
         const isFilteringCat = activeCat !== "all" && activeCat !== "sale";
         const isSearching = Boolean(query.trim());
 
-        const { data, error } = await invokeRpcWithRetry("get_public_store_products", {
+        const { data, error } = await invokePublicRpcWithRetry("get_public_store_products", {
           p_store_slug: store.slug,
           p_page_offset: isFilteringCat || isSearching ? rawFiltered.length : allProducts.length,
           p_page_limit: 24,
@@ -2230,7 +2241,7 @@ export function PublicCatalog({
       let isMounted = true;
       setIsCategoryFetching(true);
 
-      invokeRpcWithRetry("get_public_store_products", {
+      invokePublicRpcWithRetry("get_public_store_products", {
         p_store_slug: store.slug,
         p_page_offset: 0,
         p_page_limit: 24,
@@ -2269,7 +2280,7 @@ export function PublicCatalog({
 
     const timer = setTimeout(async () => {
       try {
-        const { data, error } = await invokeRpcWithRetry("get_public_store_products", {
+        const { data, error } = await invokePublicRpcWithRetry("get_public_store_products", {
           p_store_slug: store.slug,
           p_page_offset: 0,
           p_page_limit: 48,
@@ -2328,7 +2339,7 @@ export function PublicCatalog({
         const maxPlanLimit = effectiveProductLimit === Infinity ? 1000 : effectiveProductLimit;
         const serverLimit = Math.min(Math.max(totalProductsCount, 48), maxPlanLimit);
 
-        const { data, error } = await invokeRpcWithRetry("get_public_store_products", {
+        const { data, error } = await invokePublicRpcWithRetry("get_public_store_products", {
           p_store_slug: store.slug,
           p_page_offset: 0,
           p_page_limit: serverLimit,
@@ -2361,7 +2372,7 @@ export function PublicCatalog({
           const maxOffset = Math.min(totalProductsCount, maxPlanLimit);
 
           while (offset < maxOffset && !cancelled) {
-            const { data: legacyData, error: legacyError } = await invokeRpcWithRetry(
+            const { data: legacyData, error: legacyError } = await invokePublicRpcWithRetry(
               "get_public_store_products",
               {
                 p_store_slug: store.slug,
@@ -3002,13 +3013,15 @@ export function PublicCatalog({
     let isCancelled = false;
     const fetchTargetProduct = async () => {
       try {
-        const { data, error } = await supabase
-          .from("products")
-          .select("id, name, price, category_id, image, description, is_on_sale, original_price, visible, is_sample, sort_order, variations, wholesale_tiers, created_at")
-          .eq("id", targetProductId)
-          .eq("store_id", store.id)
-          .eq("visible", true)
-          .maybeSingle();
+        const { data: rows, error } = await publicSelectProducts<any[]>({
+          select:
+            "id,name,price,category_id,image,card_image_ext,description,is_on_sale,original_price,visible,is_sample,sort_order,variations,wholesale_tiers,created_at",
+          id: `eq.${targetProductId}`,
+          store_id: `eq.${store.id}`,
+          visible: "eq.true",
+          limit: "1",
+        });
+        const data = Array.isArray(rows) ? rows[0] ?? null : rows;
 
         if (isCancelled) return;
 
@@ -10079,8 +10092,7 @@ function LibroReclamacionesModal({
     setErrorMsg("");
     setSending(true);
     try {
-      const { supabase } = await import("@/lib/supabase");
-      const { data, error: rpcError } = await supabase.rpc("insert_reclamacion", {
+      const { data, error: rpcError } = await publicRpc("insert_reclamacion", {
         p_tenant_id: store.id,
         p_consumidor_nombre: nombre.trim(),
         p_consumidor_tipo_doc: tipoDoc,
