@@ -61,6 +61,11 @@ export function invalidateStorePublicCache(slug?: string | null) {
 }
 
 /**
+ * Secuencia por tienda para descartar respuestas viejas de `updateStore` ante guardados solapados (F60).
+ */
+const storeUpdateSeq = new Map<string, number>();
+
+/**
  * Transforma un registro crudo de la tabla `stores` de PostgreSQL (snake_case)
  * al modelo tipado `Store` en TypeScript (camelCase).
  *
@@ -595,6 +600,9 @@ export const useApp = create<AppState>()(
       setCurrentStore: (id) => set({ currentStoreId: id }),
 
       updateStore: async (id, patch) => {
+        const seq = (storeUpdateSeq.get(id) ?? 0) + 1;
+        storeUpdateSeq.set(id, seq);
+
         const updatedPatch = { ...patch };
         const currentStore = get().stores.find((st) => st.id === id);
         const filesToDelete: string[] = [];
@@ -902,9 +910,12 @@ export const useApp = create<AppState>()(
             }
           }
 
-          set((s) => ({
-            stores: s.stores.map((st) => (st.id === id ? { ...st, ...updatedPatch } : st)),
-          }));
+          // Descartar escritura en memoria si ya se disparó un guardado más reciente para esta tienda (F60)
+          if (storeUpdateSeq.get(id) === seq) {
+            set((s) => ({
+              stores: s.stores.map((st) => (st.id === id ? { ...st, ...updatedPatch } : st)),
+            }));
+          }
 
           const updatedStore = get().stores.find((st) => st.id === id);
           if (updatedStore?.slug) invalidateStorePublicCache(updatedStore.slug);
