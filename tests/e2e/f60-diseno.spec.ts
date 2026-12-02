@@ -332,11 +332,11 @@ test.describe("F60 Paso 1 — Panel de Diseño", () => {
     await expect.poll(() => getMarkedStructureName(page), { timeout: 5000 }).toBe("Bloom Estándar Premium");
   });
 
-  test("P2 + P4 + P6: caso Milance (pausa_activa=false) muestra avisos exactos, sin '1 de 0' y buscador activo", async ({ page }, testInfo) => {
+  test("P4 + P6 + contador banners: con maxAllowedBanners=0 muestra 'Imágenes cargadas (1)' (sin '1 de 0'), buscador activo y sin controles duplicados", async ({ page }, testInfo) => {
     const isMobile = testInfo.project.name === "movil-android";
-    const milanceStore = makeDbStore({
-      slug: "zz-audit-milance",
-      name: "zz-audit-milance",
+    const expiredStore = makeDbStore({
+      slug: "zz-audit-f60-banners",
+      name: "zz-audit-f60-banners",
       plan: "pro",
       plan_expires_at: "2026-11-20T00:00:00.000Z",
       subscription_status: "expired",
@@ -346,84 +346,29 @@ test.describe("F60 Paso 1 — Panel de Diseño", () => {
     });
 
     await setupMockBackend(page, {
-      initialDbStore: milanceStore,
-      appConfigRows: [
-        { key: "pausa_activa", value: "false" },
-        { key: "semilla_fin", value: "2026-12-25" },
-      ],
+      initialDbStore: expiredStore,
     });
 
     await page.goto("/admin/diseno", { waitUntil: "networkidle" });
-    await expect(page.getByTestId("design-banner-hidden-notice")).toBeVisible();
-    await expect(page.getByTestId("design-banner-hidden-notice")).toContainText(
-      "Tu banner está oculto con tu plan actual",
-    );
-    await expect(page.getByTestId("design-banner-hidden-notice")).toContainText("Renovar plan");
+    await expect(page.getByText("Catálogo de Estructuras")).toBeVisible();
+    // P2 retirado por decisión de Jack: no hay aviso en 1. Estructura
+    await expect(page.getByTestId("design-banner-hidden-notice")).toHaveCount(0);
 
-    const cap1 = saveCapturePath(`paso1-milance-estructura-${testInfo.project.name}.png`);
-    if (cap1) await page.screenshot({ path: cap1 });
-
-    // Pestaña 2. Tema & Colores: aviso de textos de portada y sin % descuento duplicado
+    // Pestaña 2. Tema & Colores: sin % descuento duplicado (P6)
     await page.getByRole("button", { name: /2\. Tema/i }).click();
-    await expect(page.getByTestId("design-cover-texts-plan-notice")).toBeVisible();
-    await expect(page.getByTestId("design-cover-texts-plan-notice")).toContainText(
-      "Con tu plan actual se muestra la portada de marca, que solo usa el Subtítulo / Eslogan.",
-    );
     await expect(page.getByText("Mostrar % de descuento en mis ofertas")).toHaveCount(0);
 
-    // Pestaña 3. Módulos: badge, texto neutro, "Banners guardados (1)", Reemplazar deshabilitado, Buscador Activo
+    // Pestaña 3. Módulos: contador "Imágenes cargadas (1)" en vez de "1 de 0" y Buscador "✓ Activo" (P4)
     await page.getByRole("button", { name: /3\. Módulos/i }).click();
-    await expect(page.getByTestId("banners-hidden-badge")).toHaveText("Oculto con tu plan actual");
-    await expect(page.getByText("Tus banners siguen guardados y vuelven a mostrarse cuando renueves.")).toBeVisible();
-    await expect(page.getByTestId("banners-list-heading")).toHaveText("Banners guardados (1)");
+    await expect(page.getByTestId("banners-list-heading")).toHaveText("Imágenes cargadas (1)");
     await expect(page.getByText("1 de 0")).toHaveCount(0);
-    await expect(page.getByTestId("banner-replace-disabled-0")).toBeDisabled();
     await expect(page.getByTestId("search-module-active-badge")).toHaveText("✓ Activo");
 
     if (!isMobile) {
       await page.getByTestId("banners-list-heading").scrollIntoViewIfNeeded();
-      const cap2 = saveCapturePath(`paso1-milance-modulos-${testInfo.project.name}.png`);
-      if (cap2) await page.screenshot({ path: cap2 });
+      const cap = saveCapturePath(`paso1-final-modulos-${testInfo.project.name}.png`);
+      if (cap) await page.screenshot({ path: cap });
     }
-  });
-
-  test("P2 + F57: con pausa_activa=true y tienda en pausa, los avisos de banner oculto NO aparecen", async ({ page }, testInfo) => {
-    const pausedStore = makeDbStore({
-      slug: "milance-sim",
-      name: "Milance Pausa Sim",
-      plan: "pro",
-      plan_expires_at: "2026-11-20T00:00:00.000Z",
-      subscription_status: "expired",
-      model: "banner_grid",
-      banner_image: MOCK_BANNER_URL,
-      banners: [MOCK_BANNER_URL],
-    });
-
-    await setupMockBackend(page, {
-      initialDbStore: pausedStore,
-      appConfigRows: [
-        { key: "pausa_activa", value: "true" },
-        { key: "pausa_desde", value: "2026-11-01T00:00:00.000Z" },
-        { key: "semilla_fin", value: "2026-12-25" },
-      ],
-    });
-
-    await page.goto("/admin/diseno", { waitUntil: "networkidle" });
-    // Cerrar el modal informativo de F57.1 ("Cambia el plan gratis") que se abre para tiendas no zz-*
-    await page.getByRole("button", { name: "Entendido" }).click();
-    await expect(page.getByText("Tu catálogo está en pausa")).toBeVisible();
-    await expect(page.getByText("Catálogo de Estructuras")).toBeVisible();
-    // Con pausa_activa=true y tienda en pausa, el aviso de banner oculto NO aparece
-    await expect(page.getByTestId("design-banner-hidden-notice")).toHaveCount(0);
-
-    const capPaused = saveCapturePath(`paso1-pausa-activa-sin-avisos-${testInfo.project.name}.png`);
-    if (capPaused) await page.screenshot({ path: capPaused });
-
-    await page.getByRole("button", { name: /2\. Tema/i }).click();
-    await expect(page.getByTestId("design-cover-texts-plan-notice")).toHaveCount(0);
-
-    await page.getByRole("button", { name: /3\. Módulos/i }).click();
-    await expect(page.getByTestId("banners-hidden-badge")).toHaveCount(0);
   });
 
   test("P3: movil-android muestra barra fija Guardar cambios con 'Tienes cambios sin guardar'", async ({ page }, testInfo) => {

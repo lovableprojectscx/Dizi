@@ -35,19 +35,14 @@ import {
   ArrowUp,
   ArrowDown,
   Loader2,
-  AlertTriangle,
-  Info,
 } from "lucide-react";
 import { type PlanId, getEffectivePlan, getMaxAllowedBanners, planAllowsPromoBar, planAllowsWholesale } from "@/lib/types";
 import {
   extractDesignFormSnapshot,
   serializeDesignSnapshot,
   isDesignStateDirty,
-  shouldShowHiddenBannerNotice,
-  shouldShowStructureBannerNotice,
   type DesignFormSnapshot,
 } from "@/lib/design-panel-state";
-import { useAppConfig } from "@/lib/access-state";
 import { Button } from "@/components/ui/button";
 import { cn, hexLuminance } from "@/lib/utils";
 import { markDesignConfirmed } from "@/components/admin/CompletaTuTienda";
@@ -192,7 +187,6 @@ export function DisenoUnificadoPage() {
   const store = useApp((s) => s.stores.find((st) => st.id === id) ?? s.stores[0]);
   const update = useApp((s) => s.updateStore);
   const router = useRouter({ warn: false });
-  const appConfig = useAppConfig();
 
   const effectivePlan = store ? getEffectivePlan(store) : "semilla";
   const currentPlanLevel = PLAN_LEVELS[effectivePlan] ?? 0;
@@ -431,13 +425,6 @@ export function DisenoUnificadoPage() {
   // Multi-banner support (up to 5 banners based on plan)
   const bannerList = bannerImage ? bannerImage.split("|||").filter(Boolean) : [];
   const maxAllowedBanners = getMaxAllowedBanners(store);
-  const showHiddenBannerNotice = shouldShowHiddenBannerNotice(store, bannerList.length, appConfig);
-  const showStructureBannerNotice = shouldShowStructureBannerNotice(
-    store,
-    selectedStructure,
-    bannerList.length,
-    appConfig
-  );
 
   const handleAddBanner = async (file: File, indexToReplace?: number) => {
     if (file.size > 50 * 1024 * 1024) {
@@ -758,46 +745,6 @@ export function DisenoUnificadoPage() {
                   Todas las estructuras están disponibles para todos los planes. Selecciona el diseño que mejor organice tus productos.
                 </p>
               </div>
-
-              {/* Aviso temporal de banner oculto con el plan actual (F60 P2 · no aparece en pausa F57) */}
-              {showStructureBannerNotice && (
-                <div
-                  data-testid="design-banner-hidden-notice"
-                  className="rounded-2xl border border-amber-200 bg-amber-50/90 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                >
-                  <div className="flex items-start gap-3">
-                    <div className="h-8 w-8 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0 mt-0.5">
-                      <AlertTriangle className="h-4 w-4" />
-                    </div>
-                    <div className="space-y-1">
-                      <p className="text-xs font-extrabold text-amber-950">
-                        Tu banner está oculto con tu plan actual
-                      </p>
-                      <p className="text-[11px] text-amber-900/90 leading-relaxed">
-                        Tus imágenes siguen guardadas. Mientras tanto tu catálogo muestra la portada con tu nombre y color de marca. Renueva tu plan para volver a mostrar tu banner.
-                      </p>
-                    </div>
-                  </div>
-                  <a
-                    href="/admin/plan"
-                    onClick={(e) => {
-                      if (typeof router?.navigate === "function") {
-                        e.preventDefault();
-                        router.navigate({ to: "/admin/plan" });
-                      }
-                    }}
-                    className="shrink-0 self-start sm:self-center"
-                  >
-                    <Button
-                      type="button"
-                      size="sm"
-                      className="h-8 rounded-xl text-xs font-bold bg-amber-600 hover:bg-amber-700 text-white cursor-pointer"
-                    >
-                      Renovar plan
-                    </Button>
-                  </a>
-                </div>
-              )}
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 {visibleStructures.map((struct) => {
@@ -1387,19 +1334,6 @@ export function DisenoUnificadoPage() {
                       <h3 className="font-extrabold text-sm text-zinc-900">Textos y Leyendas de Portada</h3>
                     </div>
 
-                    {showHiddenBannerNotice && (
-                      <div
-                        data-testid="design-cover-texts-plan-notice"
-                        className="rounded-xl border border-amber-200 bg-amber-50/90 px-3.5 py-2.5 text-[11px] text-amber-950 flex items-start gap-2"
-                      >
-                        <Info className="h-4 w-4 text-amber-700 shrink-0 mt-0.5" />
-                        <span>
-                          Con tu plan actual se muestra la portada de marca, que solo usa el{" "}
-                          <strong>Subtítulo / Eslogan</strong>.
-                        </span>
-                      </div>
-                    )}
-
                     <div className="space-y-3 bg-zinc-50/50 p-4 rounded-2xl border">
                       {currentSpec.textosPortada.includes("titulo") && (
                         <div className="space-y-1">
@@ -1780,33 +1714,22 @@ export function DisenoUnificadoPage() {
                           <Image className="h-4.5 w-4.5 text-blue-600" />
                         </div>
                         <div>
-                          <h4 className="font-bold text-xs text-zinc-900 flex items-center gap-2 flex-wrap">
+                          <h4 className="font-bold text-xs text-zinc-900 flex items-center gap-2">
                             Banners en Portada
-                            {showHiddenBannerNotice ? (
-                              <Badge
-                                data-testid="banners-hidden-badge"
-                                className="bg-amber-100 text-amber-900 border-amber-200 text-[9px] font-extrabold py-0.5"
-                              >
-                                Oculto con tu plan actual
-                              </Badge>
-                            ) : (
-                              <Badge className="bg-blue-100 text-blue-800 border-blue-200 text-[9px] font-extrabold py-0.5">
-                                {effectivePlan === "semilla"
-                                  ? "0 Banners en tu plan actual"
-                                  : effectivePlan === "emprendedor"
-                                    ? "1 Banner Max"
-                                    : effectivePlan === "pro"
-                                      ? "Carrusel 3 Banners"
-                                      : "Carrusel 5 Banners"}
-                              </Badge>
-                            )}
+                            <Badge className="bg-blue-100 text-blue-800 border-blue-200 text-[9px] font-extrabold py-0.5">
+                              {effectivePlan === "semilla"
+                                ? "0 Banners en tu plan actual"
+                                : effectivePlan === "emprendedor"
+                                  ? "1 Banner Max"
+                                  : effectivePlan === "pro"
+                                    ? "Carrusel 3 Banners"
+                                    : "Carrusel 5 Banners"}
+                            </Badge>
                           </h4>
                           <p className="text-[11px] text-zinc-550">
-                            {showHiddenBannerNotice
-                              ? "Tus banners siguen guardados y vuelven a mostrarse cuando renueves."
-                              : maxAllowedBanners === 0
-                                ? "Tu plan actual no incluye imágenes personalizadas en portada."
-                                : `Gestiona hasta ${maxAllowedBanners} banner(s) para la portada de tu catálogo. (${bannerList.length}/${maxAllowedBanners} subidos)`}
+                            {maxAllowedBanners === 0
+                              ? "Tu plan actual no incluye imágenes personalizadas en portada. Actualiza a Emprendedor (1 banner) o Pro/Ilimitado (hasta 5 en carrusel)."
+                              : `Gestiona hasta ${maxAllowedBanners} banner(s) para la portada de tu catálogo. (${bannerList.length}/${maxAllowedBanners} subidos)`}
                           </p>
                           <div className="flex items-center gap-1.5 mt-1.5 text-[10px] sm:text-[11px] font-bold text-amber-900 bg-amber-50 border border-amber-200/80 px-2.5 py-1 rounded-lg w-fit shadow-2xs">
                             <span className="text-amber-600">📐 Tamaño recomendado:</span>
@@ -1865,7 +1788,7 @@ export function DisenoUnificadoPage() {
                       <div className="pt-3 border-t border-zinc-200/80 space-y-2">
                         <p className="text-xs font-bold text-zinc-800" data-testid="banners-list-heading">
                           {maxAllowedBanners === 0
-                            ? `Banners guardados (${bannerList.length})`
+                            ? `Imágenes cargadas (${bannerList.length})`
                             : `Imágenes Cargadas (${bannerList.length} de ${maxAllowedBanners})`}
                         </p>
                         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
@@ -1886,35 +1809,23 @@ export function DisenoUnificadoPage() {
                               </div>
 
                               <div className="flex items-center justify-between pt-1">
-                                {maxAllowedBanners === 0 ? (
-                                  <button
-                                    type="button"
-                                    disabled
-                                    data-testid={`banner-replace-disabled-${idx}`}
-                                    title="Renueva tu plan para editar o mostrar banners"
-                                    className="text-[10px] text-zinc-400 font-bold flex items-center gap-1 opacity-60 cursor-not-allowed"
-                                  >
-                                    <Upload className="h-3 w-3" /> Reemplazar
-                                  </button>
-                                ) : (
-                                  <label className="cursor-pointer text-[10px] text-zinc-600 font-bold hover:text-primary transition flex items-center gap-1">
-                                    <input
-                                      type="file"
-                                      accept="image/*"
-                                      onChange={(e) => {
-                                        const file = e.target.files?.[0];
-                                        if (file) handleAddBanner(file, idx);
-                                      }}
-                                      className="hidden"
-                                    />
-                                    <Upload className="h-3 w-3" /> Reemplazar
-                                  </label>
-                                )}
+                                <label className="cursor-pointer text-[10px] text-zinc-600 font-bold hover:text-primary transition flex items-center gap-1">
+                                  <input
+                                    type="file"
+                                    accept="image/*"
+                                    onChange={(e) => {
+                                      const file = e.target.files?.[0];
+                                      if (file) handleAddBanner(file, idx);
+                                    }}
+                                    className="hidden"
+                                  />
+                                  <Upload className="h-3 w-3" /> Reemplazar
+                                </label>
 
                                 <button
                                   type="button"
                                   onClick={() => handleRemoveBanner(idx)}
-                                  className="text-[10px] text-red-600 hover:text-red-700 font-bold flex items-center gap-1 cursor-pointer"
+                                  className="text-[10px] text-red-600 hover:text-red-700 font-bold flex items-center gap-1"
                                 >
                                   <Trash2 className="h-3 w-3" /> Eliminar
                                 </button>

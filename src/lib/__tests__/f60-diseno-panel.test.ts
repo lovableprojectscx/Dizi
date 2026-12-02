@@ -17,12 +17,7 @@ vi.mock("@/lib/supabase", () => ({
   invokeRpcWithRetry: vi.fn().mockResolvedValue({ data: null, error: null }),
 }));
 
-import {
-  extractDesignFormSnapshot,
-  isDesignStateDirty,
-  shouldShowHiddenBannerNotice,
-  shouldShowStructureBannerNotice,
-} from "../design-panel-state";
+import { extractDesignFormSnapshot, isDesignStateDirty } from "../design-panel-state";
 import { useApp } from "@/lib/store";
 import { DisenoUnificadoPage } from "@/components/admin/DisenoUnificadoPage";
 import type { Store } from "@/lib/types";
@@ -42,13 +37,13 @@ vi.mock("@tanstack/react-router", async () => {
 function makeStore(overrides: Partial<Store> = {}): Store {
   return {
     id: "store-f60-unit",
-    slug: "milance-sim",
-    name: "Milance Simulada",
+    slug: "zz-audit-f60",
+    name: "zz-audit-f60",
     phone: "999888777",
     countryCode: "51",
     countryIso: "PE",
     plan: "pro",
-    planExpiresAt: "2026-11-20T00:00:00.000Z", // vencido > 3 días
+    planExpiresAt: "2026-11-20T00:00:00.000Z",
     subscriptionStatus: "expired",
     model: "banner_grid",
     niche: "moda",
@@ -62,7 +57,7 @@ function makeStore(overrides: Partial<Store> = {}): Store {
     isDark: false,
     catalogTypography: "sans",
     cardStyle: "standard",
-    bannerImage: "https://example.com/banner-milance.webp",
+    bannerImage: "https://example.com/banner.webp",
     bannerTitle: "Colección 2026",
     bannerTagline: "Moda exclusiva",
     bannerBottomTag: "Envíos",
@@ -86,7 +81,7 @@ function makeStore(overrides: Partial<Store> = {}): Store {
   };
 }
 
-describe("F60 Paso 1 — Estado de Diseño, avisos de banner oculto y F57", () => {
+describe("F60 Paso 1 — Estado de Diseño, barra móvil, módulos y concurrencia en store.ts", () => {
   it("E1 (P1): detecta cambios sin guardar (isDirty) y limpia al volver al valor base", () => {
     const store = makeStore({ model: "grid" });
     const base = extractDesignFormSnapshot(store);
@@ -99,39 +94,7 @@ describe("F60 Paso 1 — Estado de Diseño, avisos de banner oculto y F57", () =
     expect(isDesignStateDirty(reverted, base)).toBe(false);
   });
 
-  it("E2 (P2 · Milance): muestra aviso cuando getMaxAllowedBanners=0, hay banner guardado y pausa_activa=false", () => {
-    const milance = makeStore();
-    const cfg = { pausaActiva: false, pausaDesde: null, semillaFin: "2026-12-25" };
-    const now = new Date("2026-12-02T12:00:00.000Z");
-
-    expect(shouldShowHiddenBannerNotice(milance, 1, cfg, now)).toBe(true);
-    expect(shouldShowStructureBannerNotice(milance, "banner_grid", 1, cfg, now)).toBe(true);
-    expect(shouldShowStructureBannerNotice(milance, "grid", 1, cfg, now)).toBe(true);
-    // Diseño sin portada (overlay) no muestra el aviso en Estructura
-    expect(shouldShowStructureBannerNotice(milance, "overlay", 1, cfg, now)).toBe(false);
-  });
-
-  it("E3 (P2 · F57 pausa_activa=true): NO muestra avisos de banner oculto cuando la tienda está en pausa", () => {
-    const pausedStore = makeStore({ slug: "milance-sim", planExpiresAt: "2026-11-20T00:00:00.000Z" });
-    const cfgPaused = { pausaActiva: true, pausaDesde: "2026-11-01T00:00:00.000Z", semillaFin: "2026-12-25" };
-    const now = new Date("2026-12-02T12:00:00.000Z");
-
-    expect(shouldShowHiddenBannerNotice(pausedStore, 1, cfgPaused, now)).toBe(false);
-    expect(shouldShowStructureBannerNotice(pausedStore, "banner_grid", 1, cfgPaused, now)).toBe(false);
-  });
-
-  it("E4 (P2 · bordes): NO muestra aviso si no hay banners guardados o si el plan activo permite banners", () => {
-    const cfg = { pausaActiva: false, pausaDesde: null, semillaFin: "2026-12-25" };
-    const now = new Date("2026-12-02T12:00:00.000Z");
-
-    const expiredNoBanner = makeStore({ bannerImage: "" });
-    expect(shouldShowHiddenBannerNotice(expiredNoBanner, 0, cfg, now)).toBe(false);
-
-    const activePro = makeStore({ planExpiresAt: "2027-01-20T00:00:00.000Z", subscriptionStatus: "active" });
-    expect(shouldShowHiddenBannerNotice(activePro, 1, cfg, now)).toBe(false);
-  });
-
-  describe("E5 (P2 + P3 + P6): render SSR de DisenoUnificadoPage", () => {
+  describe("E2 (P3 + P6): render SSR de DisenoUnificadoPage", () => {
     let initialState: any;
     let syncSpy: any;
 
@@ -147,22 +110,20 @@ describe("F60 Paso 1 — Estado de Diseño, avisos de banner oculto y F57", () =
       useApp.setState(initialState, true);
     });
 
-    it("muestra el aviso neutro de banner oculto en 1. Estructura, barra móvil fija y sin showFeatured duplicado", () => {
-      const milance = makeStore({ model: "banner_grid" });
-      useApp.setState({ stores: [milance], currentStoreId: milance.id });
+    it("renderiza barra móvil fija, sin avisos P2 y sin showFeatured duplicado en 1. Estructura", () => {
+      const store = makeStore({ model: "banner_grid" });
+      useApp.setState({ stores: [store], currentStoreId: store.id });
 
       const html = renderToStaticMarkup(React.createElement(DisenoUnificadoPage));
-      expect(html).toContain("Tu banner está oculto con tu plan actual");
-      expect(html).toContain("Renovar plan");
       expect(html).toContain('data-testid="mobile-design-action-bar"');
+      // P2 retirado por decisión de Jack
+      expect(html).not.toContain('data-testid="design-banner-hidden-notice"');
       // P6: showFeatured ya no se duplica en 1. Estructura
       expect(html).not.toContain("Mostrar sección de destacados al inicio");
-      // RF-57.2.12: el aviso no menciona Semilla ni gratis
-      expect(html).not.toContain("pásate a Emprendedor");
     });
   });
 
-  describe("E6 (Revisión Paso 1): updateStore cruzado por campo en store.ts", () => {
+  describe("E3 (Revisión Paso 1): updateStore cruzado por campo en store.ts", () => {
     let initialState: any;
 
     beforeEach(() => {
@@ -195,11 +156,9 @@ describe("F60 Paso 1 — Estado de Diseño, avisos de banner oculto y F57", () =
             }),
         );
 
-      // 1) Guardado lento de bioDescription; 2) Guardado rápido de model
       const p1 = useApp.getState().updateStore(store.id, { bioDescription: "Nueva bio" });
       const p2 = useApp.getState().updateStore(store.id, { model: "overlay" });
 
-      // Resuelve primero el segundo y luego el primero
       resolveSecond({ error: null });
       await p2;
       resolveFirst({ error: null });
@@ -231,14 +190,11 @@ describe("F60 Paso 1 — Estado de Diseño, avisos de banner oculto y F57", () =
             }),
         );
 
-      // 1) Guardado lento con model='bloom_general' y bioDescription='Bio desde p1'
-      // 2) Guardado rápido con model='overlay'
       const p1 = useApp
         .getState()
         .updateStore(store.id, { model: "bloom_general", bioDescription: "Bio desde p1" });
       const p2 = useApp.getState().updateStore(store.id, { model: "overlay" });
 
-      // Resuelve primero p2 (más nuevo), luego p1 (más viejo)
       resolveSecond({ error: null });
       await p2;
       resolveFirst({ error: null });
