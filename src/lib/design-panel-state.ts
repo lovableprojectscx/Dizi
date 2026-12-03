@@ -50,18 +50,60 @@ export interface DesignFormSnapshot {
   profileTags: ProfileTagItem[];
 }
 
+/**
+ * F61: Resuelve los colores iniciales del panel para una tienda.
+ * Si un color está vacío (`null`/`undefined`/`""`) en la base de datos y el diseño guardado
+ * es oscuro de fábrica (`oscuroDeFabrica: true`), usa los mismos fallbacks oscuros que muestra
+ * `PublicCatalog` / `defaultTheme` del diseño (p. ej. `#0d1117` en Diagonal) para que cualquier
+ * edición parcial (como cambiar solo el acento) parta de lo que la dueña ve en vivo.
+ */
+export function getInitialThemeColorsForStore(
+  store: Partial<Store> | null | undefined,
+  structureId: string,
+): PanelThemeColors {
+  const s = store as any;
+  const struct = DESIGN_STRUCTURES.find((d) => d.id === structureId);
+  const useDarkFallback = Boolean(struct?.spec.oscuroDeFabrica && struct.defaultTheme);
+
+  const fallbackBg = useDarkFallback ? (struct!.defaultTheme.bgColor ?? "#0d1117") : "#ffffff";
+  const fallbackText = useDarkFallback ? (struct!.defaultTheme.textColor ?? "#f4f4f5") : "#1e293b";
+  const fallbackCardBg = useDarkFallback ? (struct!.defaultTheme.cardBg ?? "#1c2128") : "#f8fafc";
+  const fallbackAccent = useDarkFallback ? (struct!.defaultTheme.accentColor ?? "#21262d") : "#e0e7ff";
+  const fallbackIsDark = useDarkFallback ? (struct!.defaultTheme.isDark ?? true) : false;
+
+  const hasStr = (v: unknown): v is string => typeof v === "string" && v.trim().length > 0;
+  const hasBg = hasStr(s?.bgColor);
+
+  return {
+    bgColor: hasBg ? s.bgColor : fallbackBg,
+    textColor: hasStr(store?.textColor) ? store!.textColor! : fallbackText,
+    cardBg: hasStr(s?.cardBg) ? s.cardBg : fallbackCardBg,
+    accentColor: hasStr(s?.accentColor) ? s.accentColor : fallbackAccent,
+    // Si no hay bgColor guardado en BD y el diseño es oscuro de fábrica, el catálogo real
+    // se renderiza en modo oscuro (aunque mapStoreFromDb normalice is_dark null a false).
+    isDark:
+      !hasBg && useDarkFallback
+        ? fallbackIsDark
+        : s?.isDark !== undefined && s?.isDark !== null
+          ? Boolean(s.isDark)
+          : fallbackIsDark,
+  };
+}
+
 export function extractDesignFormSnapshot(store: Store): DesignFormSnapshot {
   const s = store as any;
+  const selectedStructure = resolveStructureId(store.model, store.niche);
+  const initialTheme = getInitialThemeColorsForStore(store, selectedStructure);
   return {
-    selectedStructure: resolveStructureId(store.model, store.niche),
+    selectedStructure,
     brandColor: store.brandColor || "#4f46e5",
-    bgColor: s.bgColor || "#ffffff",
-    textColor: store.textColor || "#1e293b",
-    cardBg: s.cardBg || "#f8fafc",
-    accentColor: s.accentColor || "#e0e7ff",
+    bgColor: initialTheme.bgColor,
+    textColor: initialTheme.textColor,
+    cardBg: initialTheme.cardBg,
+    accentColor: initialTheme.accentColor,
     borderRadius: s.borderRadius || "12px",
     imgShape: s.imgShape || "rounded",
-    isDark: Boolean(s.isDark),
+    isDark: initialTheme.isDark,
     typography: store.catalogTypography || "sans",
     cardStyle: store.cardStyle || "standard",
     bannerImage: s.bannerImage || "",

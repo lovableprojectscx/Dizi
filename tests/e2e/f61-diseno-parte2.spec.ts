@@ -606,4 +606,47 @@ test.describe("F61 — Diseño parte 2 (9 escenarios)", () => {
     expect(lastPatch.accent_color).toBeUndefined();
     expect(lastPatch.is_dark).toBeUndefined();
   });
+
+  test("E12 Caso diazplayplus (Diagonal con colores vacíos): selectores inician oscuros; cambiar solo acento y guardar mantiene bg_color/text_color/card_bg oscuros", async ({ page }) => {
+    const { patchLog } = await setupMockBackend(page, {
+      initialDbStore: makeDbStore({
+        slug: "zz-audit-f61-diaz-e12",
+        name: "zz-audit-f61-diaz-e12",
+        model: "diagonal",
+        plan: "semilla",
+        bg_color: null,
+        text_color: null,
+        card_bg: null,
+        accent_color: null,
+        is_dark: null,
+      }),
+    });
+
+    await page.goto("/admin/diseno");
+    await expect(page.getByText("Diseño del Catálogo")).toBeVisible();
+
+    // Ir a 2. Tema & Colores y verificar que los 4 selectores muestran los colores oscuros reales de Diagonal
+    await page.getByRole("button", { name: /2\. Tema & Colores/i }).click();
+    await expect(page.getByText("#0d1117", { exact: false }).first()).toBeVisible();
+
+    const cardBgInput = page.locator("div").filter({ hasText: /^Fondo de Tarjeta$/ }).locator('input[type="color"]').first();
+    const textColorInput = page.locator("div").filter({ hasText: /^Color de Texto$/ }).locator('input[type="color"]').first();
+    const accentColorInput = page.locator("div").filter({ hasText: /^Color de Acento$/ }).locator('input[type="color"]').first();
+
+    await expect(cardBgInput).toHaveValue("#1c2128");
+    await expect(textColorInput).toHaveValue("#f4f4f5");
+    await expect(accentColorInput).toHaveValue("#21262d");
+
+    // Cambiar SOLO el color de acento y guardar
+    await accentColorInput.fill("#3b82f6");
+    await page.getByRole("button", { name: /Guardar cambios/i }).first().click();
+
+    await expect.poll(() => patchLog.length).toBeGreaterThanOrEqual(1);
+    const lastPatch = patchLog[patchLog.length - 1];
+    expect(lastPatch.accent_color).toBe("#3b82f6");
+    expect(lastPatch.bg_color).toBe("#0d1117");
+    expect(lastPatch.text_color).toBe("#f4f4f5");
+    expect(lastPatch.card_bg).toBe("#1c2128");
+    expect(lastPatch.is_dark).toBe(true);
+  });
 });

@@ -41,6 +41,7 @@ import {
   extractDesignFormSnapshot,
   serializeDesignSnapshot,
   isDesignStateDirty,
+  getInitialThemeColorsForStore,
   hasStoreCustomBgColor,
   resolveEffectivePanelTheme,
   applyThemePresetToDesignState,
@@ -229,16 +230,17 @@ export function DisenoUnificadoPage() {
     );
   }, [currentStoreStructureId]);
 
-  // 2. Estado del Tema (Los 10 atributos finos)
+  // 2. Estado del Tema (Los 10 atributos finos — si algún color está vacío en BD, parte del fallback real del diseño)
+  const initialThemeColors = getInitialThemeColorsForStore(store, currentStoreStructureId);
   const [selectedPresetId, setSelectedPresetId] = useState<string>("");
   const [brandColor, setBrandColor] = useState<string>(store?.brandColor || "#4f46e5");
-  const [bgColor, setBgColor] = useState<string>((store as any)?.bgColor || "#ffffff");
-  const [textColor, setTextColor] = useState<string>(store?.textColor || "#1e293b");
-  const [cardBg, setCardBg] = useState<string>((store as any)?.cardBg || "#f8fafc");
-  const [accentColor, setAccentColor] = useState<string>((store as any)?.accentColor || "#e0e7ff");
+  const [bgColor, setBgColor] = useState<string>(initialThemeColors.bgColor);
+  const [textColor, setTextColor] = useState<string>(initialThemeColors.textColor);
+  const [cardBg, setCardBg] = useState<string>(initialThemeColors.cardBg);
+  const [accentColor, setAccentColor] = useState<string>(initialThemeColors.accentColor);
   const [borderRadius, setBorderRadius] = useState<string>((store as any)?.borderRadius || "12px");
   const [imgShape, setImgShape] = useState<"square" | "rounded" | "circle">((store as any)?.imgShape || "rounded");
-  const [isDark, setIsDark] = useState<boolean>((store as any)?.isDark || false);
+  const [isDark, setIsDark] = useState<boolean>(initialThemeColors.isDark);
   const [hasCustomBgColor, setHasCustomBgColor] = useState<boolean>(() =>
     hasStoreCustomBgColor(store)
   );

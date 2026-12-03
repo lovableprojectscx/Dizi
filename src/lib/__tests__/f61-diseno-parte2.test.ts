@@ -4,6 +4,8 @@ import path from "node:path";
 import { DESIGN_SPECS } from "@/lib/design-catalog";
 import {
   applyThemePresetToDesignState,
+  extractDesignFormSnapshot,
+  getInitialThemeColorsForStore,
   hasStoreCustomBgColor,
   normalizePhotoFormatForDesign,
   resolveEffectivePanelTheme,
@@ -143,5 +145,33 @@ describe("F61 — Diseño parte 2 (lógica pura y migración)", () => {
     expect(sql).toContain("RAISE EXCEPTION 'columna protegida: estilo_anterior'");
     expect(sql).toContain("'estilo_anterior', COALESCE(store_row.estilo_anterior, false)");
     expect(sql).toContain("ROLLBACK");
+  });
+
+  it("E12 Tienda Diagonal con colores vacíos en BD inicia selectores con los colores oscuros reales del diseño", () => {
+    const diazStore = {
+      id: "st-diaz",
+      slug: "zz-audit-f61-diaz",
+      name: "Diaz Demo",
+      model: "diagonal",
+      bgColor: null,
+      textColor: null,
+      cardBg: null,
+      accentColor: null,
+      isDark: null,
+    } as unknown as Store;
+
+    const initial = getInitialThemeColorsForStore(diazStore, "diagonal");
+    expect(initial.bgColor).toBe("#0d1117");
+    expect(initial.cardBg).toBe("#1c2128");
+    expect(initial.textColor).toBe("#f4f4f5");
+    expect(initial.accentColor).toBe("#21262d");
+    expect(initial.isDark).toBe(true);
+
+    const snap = extractDesignFormSnapshot(diazStore);
+    expect(snap.bgColor).toBe("#0d1117");
+    expect(snap.cardBg).toBe("#1c2128");
+    expect(snap.textColor).toBe("#f4f4f5");
+    expect(snap.accentColor).toBe("#21262d");
+    expect(snap.isDark).toBe(true);
   });
 });
