@@ -322,6 +322,7 @@ test.describe("F54 · Inicio y Promociona con más vida (Escenarios 1 a 14)", ()
   test("E4 Dado 3 productos incompletos y encuesta disponible, entonces el paso es 'Completa 3 productos' y 'También pendiente' muestra la encuesta", async ({
     page,
   }) => {
+    await page.clock.install({ time: new Date("2026-11-20T15:00:00.000Z") });
     const id = "s_zz_audit_f54";
     await setupAdminSessionAndMocks(page, {
       products: [
@@ -353,7 +354,7 @@ test.describe("F54 · Inicio y Promociona con más vida (Escenarios 1 a 14)", ()
     await page.setViewportSize({ width: 375, height: 812 });
     await page.goto("/admin/dashboard", { waitUntil: "networkidle" });
 
-    await expect(page.getByTestId("panel-hero-badge")).toHaveText("Prueba · quedan 2 días");
+    await expect(page.getByTestId("panel-hero-badge")).toHaveText("Prueba Emprendedor · quedan 2 días");
     await expect(page.getByTestId("next-step-section")).toHaveAttribute(
       "data-next-step-id",
       "trial-ending",
@@ -441,6 +442,7 @@ test.describe("F54 · Inicio y Promociona con más vida (Escenarios 1 a 14)", ()
 
     const editorialCard = page.getByTestId("style-preview-card-editorial");
     await expect(editorialCard).toBeVisible({ timeout: 15000 });
+    await editorialCard.scrollIntoViewIfNeeded();
 
     // Esperar a que las miniaturas en canvas terminen de dibujarse antes de las capturas
     await expect
@@ -503,18 +505,18 @@ test.describe("F54 · Inicio y Promociona con más vida (Escenarios 1 a 14)", ()
     await expect(page.getByRole("dialog")).toBeVisible({ timeout: 10000 });
   });
 
-  test("E11 Dado Promociona, no aparece 'Comparte tu catálogo'; en Inicio sigue apareciendo", async ({
+  test("E11 Dado Promociona, no aparece 'Comparte tu tienda'; en Inicio sigue apareciendo", async ({
     page,
   }) => {
     await setupAdminSessionAndMocks(page);
     await page.setViewportSize({ width: 375, height: 812 });
     await page.goto("/admin/marketing", { waitUntil: "networkidle" });
 
-    await expect(page.getByText(/Comparte tu catálogo/i)).toHaveCount(0);
+    await expect(page.getByTestId("share-store-card")).toHaveCount(0);
     await expect(page.getByText(/Comparte tu negocio/i)).toHaveCount(0);
 
     await page.goto("/admin/dashboard", { waitUntil: "networkidle" });
-    await expect(page.getByText(/Comparte tu negocio/i)).toBeVisible();
+    await expect(page.getByText(/Comparte tu tienda/i)).toBeVisible();
   });
 
   test("E12 Dado el creador abierto desde Productos, abre en Etiqueta y registra source='productos'", async ({

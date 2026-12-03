@@ -457,9 +457,10 @@ test.describe("F46 · Editor de Imágenes para Estados (móvil Android)", () => 
       });
 
       // Cambiar a Historia (9:16) y estilo Oferta
-      const historiaBtn = page.locator("button:has-text('Historia')");
+      const dialog = page.getByRole("dialog");
+      const historiaBtn = dialog.locator("button:has-text('Historia')");
       await historiaBtn.click();
-      const ofertaStyleBtn = page.locator("button:has-text('Oferta')");
+      const ofertaStyleBtn = dialog.locator("button:has-text('Oferta')");
       await ofertaStyleBtn.click();
 
       const statsOferta = await waitForCanvasReady(page);
@@ -632,7 +633,7 @@ test.describe("F46 · Editor de Imágenes para Estados (móvil Android)", () => 
       ];
 
       for (const st of stylesToTest) {
-        const styleBtn = page.locator(`button:has-text('${st.name}')`);
+        const styleBtn = page.getByRole("dialog").locator(`button:has-text('${st.name}')`);
         await styleBtn.click();
 
         const stats = await waitForCanvasReady(page);
@@ -667,7 +668,7 @@ test.describe("F46 · Editor de Imágenes para Estados (móvil Android)", () => 
       ];
 
       for (const st of stylesToTest) {
-        const styleBtn = page.locator(`button:has-text('${st.name}')`);
+        const styleBtn = page.getByRole("dialog").locator(`button:has-text('${st.name}')`);
         await styleBtn.click();
 
         const stats = await waitForCanvasReady(page);

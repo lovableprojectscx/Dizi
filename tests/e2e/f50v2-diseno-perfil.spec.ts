@@ -384,9 +384,14 @@ test.describe("F50 v2 · Diseño n.º 9 Perfil (Playwright E2E)", () => {
 
   // ── Caso 4: Scroll dinámico con verificación expect de opacidad 0 -> 1
   test("Caso 4: Scroll dinámico revela logo y nombre con opacidad 0 a 1 tras bajar > 160 px", async ({ page }) => {
-    const store = buildStore({
-      model: "perfil",
-    });
+    const base = buildStore({ model: "perfil" });
+    // Asegurar suficientes productos para que el documento permita desplazar toda la tarjeta Perfil fuera del viewport
+    const extraProducts = Array.from({ length: 16 }, (_, idx) => ({
+      ...base.products[idx % base.products.length],
+      id: `prod-scroll-${idx + 1}`,
+      name: `Prenda Scroll ${idx + 1}`,
+    }));
+    const store = { ...base, products: [...base.products, ...extraProducts], total_products_count: base.products.length + extraProducts.length };
     await setupMockRoute(page, store);
 
     // Móvil 375 px
@@ -400,8 +405,8 @@ test.describe("F50 v2 · Diseño n.º 9 Perfil (Playwright E2E)", () => {
     await expect(brandLocator).toHaveCSS("opacity", "0");
     await expect(actionsLocator).toHaveCSS("opacity", "0");
 
-    // 2. Scrollear hacia abajo pasando los 160 px (hasta 350 px)
-    await page.evaluate(() => window.scrollTo(0, 350));
+    // 2. Scrollear hacia abajo pasando completamente la tarjeta Perfil (IntersectionObserver)
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
     await page.waitForTimeout(600);
 
     // 3. Verificación tras scroll: opacidad 1
@@ -423,7 +428,9 @@ test.describe("F50 v2 · Diseño n.º 9 Perfil (Playwright E2E)", () => {
     const brandDesk = page.locator('[data-testid="catalog-header-brand"]');
     await expect(brandDesk).toHaveCSS("opacity", "0");
 
-    await page.evaluate(() => window.scrollTo(0, 400));
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    await page.waitForTimeout(400);
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
     await page.waitForTimeout(600);
     await expect(brandDesk).toHaveCSS("opacity", "1");
 

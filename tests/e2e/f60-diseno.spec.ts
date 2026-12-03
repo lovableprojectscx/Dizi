@@ -117,6 +117,7 @@ async function setupMockBackend(
 ) {
   let currentDbStore = structuredClone(options.initialDbStore);
   const patchLog: Array<{ idx: number; model?: string }> = [];
+  await page.clock.install({ time: new Date("2026-12-10T15:00:00.000Z") });
   const session = makeAuthSession();
 
   await page.addInitScript(

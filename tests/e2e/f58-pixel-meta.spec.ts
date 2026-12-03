@@ -1,7 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
 
 const PROD_ORIGIN = "https://dizi.idenza.site";
-const LOCAL_ORIGIN = "http://localhost:5173";
+const LOCAL_ORIGIN = process.env.PW_BASE_URL || "http://localhost:5173";
 
 interface CapturedMetaNetwork {
   scriptRequests: string[];

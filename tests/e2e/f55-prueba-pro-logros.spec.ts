@@ -319,8 +319,8 @@ test.describe("F55 · E2E & Capturas oficiales (Ajustes)", () => {
     await expect(page.getByText(/Prueba Pro · quedan 7 días/i)).toBeVisible({ timeout: 15000 });
     // Verificar que NO exista el aviso de suspensión (Ajuste 2)
     await expect(page.getByText(/Tu catálogo digital está actualmente suspendido/i)).not.toBeVisible();
-    // Verificar tarjeta de imagen de catálogo
-    await expect(page.getByTestId("catalog-image-card")).toBeVisible();
+    // F55.1: En Inicio aparece ShareStoreCard; CatalogImageCard vive en /admin/marketing
+    await expect(page.getByText(/Comparte tu tienda/i)).toBeVisible();
 
     await saveCaptura(page, "panel-trial-375.png", true);
   });
@@ -332,7 +332,7 @@ test.describe("F55 · E2E & Capturas oficiales (Ajustes)", () => {
 
     await expect(page.getByText(/Prueba Pro · quedan 7 días/i)).toBeVisible({ timeout: 15000 });
     await expect(page.getByText(/Tu catálogo digital está actualmente suspendido/i)).not.toBeVisible();
-    await expect(page.getByTestId("catalog-image-card")).toBeVisible();
+    await expect(page.getByText(/Comparte tu tienda/i)).toBeVisible();
 
     await saveCaptura(page, "panel-trial-1280.png", false);
   });
@@ -564,13 +564,13 @@ test.describe("F55 · E2E & Capturas oficiales (Ajustes)", () => {
       await expect(page.getByTestId("register-step-counter")).toHaveText("Paso 5 de 5", { timeout: 10000 });
     }
 
-    test("Caso 1: Registro normal (sin invitación, sin ?plan) muestra texto Semilla sin tarjeta (375 px)", async ({ page }) => {
+    test("Caso 1: Registro normal (sin invitación, sin ?plan) muestra texto prueba 7 días Pro sin tarjeta (375 px)", async ({ page }) => {
       await page.setViewportSize({ width: 375, height: 812 });
       await page.goto("/register", { waitUntil: "networkidle" });
       await advanceToStep5(page, "Florería Normal");
 
       const expectedText =
-        "Empiezas con 7 días de Pro gratis y puedes ganar hasta 7 más. Después sigues gratis en el Plan Semilla, sin tarjeta.";
+        "Empiezas con 7 días de Pro gratis, sin tarjeta. Después eliges tu plan desde S/ 19.90 para mantener tu catálogo activo (no se borra nada).";
       await expect(page.getByText(expectedText)).toBeVisible({ timeout: 10000 });
 
       await saveCaptura(page, "pantalla5-normal-375.png", true);
