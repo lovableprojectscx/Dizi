@@ -11,6 +11,7 @@ import { useApp } from "@/lib/store";
 import { supabase } from "@/lib/supabase";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { Switch } from "@/components/ui/switch";
 import { buildWaUrl } from "@/lib/whatsapp";
 import { Badge } from "@/components/ui/badge";
 import { useNavigate } from "@tanstack/react-router";
@@ -372,6 +373,24 @@ export function SubscriptionManager({ store }: SubscriptionManagerProps) {
     navigate({ to: "/admin/dashboard" });
   };
 
+  const [estiloAnteriorSaving, setEstiloAnteriorSaving] = useState(false);
+
+  const handleToggleEstiloAnterior = async (nextVal: boolean) => {
+    setEstiloAnteriorSaving(true);
+    try {
+      await updateStore(store.id, { estiloAnterior: nextVal });
+      toast.success(
+        nextVal
+          ? `Estilo anterior activado para ${store.name}.`
+          : `Estilo anterior desactivado para ${store.name}.`
+      );
+    } catch (err: any) {
+      toast.error(err?.message || "Error al actualizar estilo anterior.");
+    } finally {
+      setEstiloAnteriorSaving(false);
+    }
+  };
+
   return (
     <>
       <Tabs defaultValue="info" className="w-full">
@@ -437,6 +456,26 @@ export function SubscriptionManager({ store }: SubscriptionManagerProps) {
                 </div>
               )}
             </div>
+          </div>
+
+          {/* Card: Estilo anterior (RF-61.5 — solo Super Admin) */}
+          <div className="bg-white dark:bg-zinc-900/50 rounded-xl p-4 border border-zinc-200/80 dark:border-zinc-800/80 shadow-sm flex items-center justify-between gap-3">
+            <div className="space-y-0.5">
+              <span className="text-[10px] uppercase font-bold tracking-wider text-muted-foreground block">
+                Apariencia del catálogo
+              </span>
+              <p className="text-xs font-bold text-foreground">Estilo anterior</p>
+              <p className="text-[11px] text-muted-foreground leading-snug">
+                Conserva la portada y estilos anteriores a N3a (solo editable por Super Admin).
+              </p>
+            </div>
+            <Switch
+              data-testid="toggle-estilo-anterior"
+              checked={Boolean(store.estiloAnterior)}
+              disabled={estiloAnteriorSaving}
+              onCheckedChange={handleToggleEstiloAnterior}
+              aria-label="Estilo anterior"
+            />
           </div>
 
           {/* Card: Referidos e Info comercial */}

@@ -602,6 +602,15 @@ function TenantsPage() {
                                 <ClipboardList className="h-2.5 w-2.5" /> Libro
                               </span>
                             )}
+                            {s.estiloAnterior && (
+                              <span
+                                data-testid="estilo-anterior-badge"
+                                title="Conserva el estilo anterior (legado N3a)"
+                                className="inline-flex items-center gap-0.5 text-[9px] bg-purple-50 text-purple-700 border border-purple-200 rounded-full px-1.5 py-0.5 font-bold uppercase tracking-wider dark:bg-purple-950/30 dark:text-purple-400 dark:border-purple-900/30"
+                              >
+                                Estilo anterior
+                              </span>
+                            )}
                             {isStoreInactiveCandidate(s, appConfig) && (
                               <span
                                 title="Tienda en pausa por 90+ días sin visitas"
@@ -755,6 +764,15 @@ function TenantsPage() {
                 <div>
                   <div className="flex items-center gap-1.5 flex-wrap">
                     <p className="font-bold text-sm text-foreground leading-tight">{s.name}</p>
+                    {s.estiloAnterior && (
+                      <span
+                        data-testid="estilo-anterior-badge-mobile"
+                        title="Conserva el estilo anterior (legado N3a)"
+                        className="inline-flex items-center gap-0.5 text-[8px] bg-purple-50 text-purple-700 border border-purple-200 rounded-full px-1.5 py-0.5 font-bold uppercase tracking-wider dark:bg-purple-950/30 dark:text-purple-400 dark:border-purple-900/30"
+                      >
+                        Estilo anterior
+                      </span>
+                    )}
                     {isStoreInactiveCandidate(s, appConfig) && (
                       <span
                         title="Tienda en pausa por 90+ días"

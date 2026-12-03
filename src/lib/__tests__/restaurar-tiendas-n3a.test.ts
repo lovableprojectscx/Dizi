@@ -2,7 +2,6 @@ import { describe, it, expect } from "vitest";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
-  TIENDAS_CON_ESTILO_ANTERIOR,
   DESIGN_SPECS,
   DESIGN_STRUCTURES,
   ALL_MODELS,
@@ -61,20 +60,36 @@ function makeTestStore(overrides: Partial<Store>): Store {
 }
 
 describe("Encargo — Restaurar Tiendas N3a, Diagonal al Selector y Regla AGENTS.md", () => {
-  describe("1. Lista de tiendas con estilo anterior (TIENDAS_CON_ESTILO_ANTERIOR)", () => {
-    it("contiene exactamente las 4 tiendas preexistentes identificadas", () => {
-      expect(TIENDAS_CON_ESTILO_ANTERIOR.size).toBe(4);
-      expect(TIENDAS_CON_ESTILO_ANTERIOR.has("jhoselynperu")).toBe(true);
-      expect(TIENDAS_CON_ESTILO_ANTERIOR.has("onfeet")).toBe(true);
-      expect(TIENDAS_CON_ESTILO_ANTERIOR.has("aura-botanicals")).toBe(true);
-      expect(TIENDAS_CON_ESTILO_ANTERIOR.has("emessentials")).toBe(true);
+  describe("1. Tiendas con estilo anterior controladas por columna estiloAnterior (F61)", () => {
+    it("usa estiloAnterior: true en el objeto Store en lugar de lista hardcodeada", () => {
+      const legacyStore = makeTestStore({
+        slug: "jhoselynperu",
+        estiloAnterior: true,
+        model: "nature",
+        catalogTypography: "modern",
+      });
+      const modernStore = makeTestStore({
+        slug: "jhoselynperu",
+        estiloAnterior: false,
+        model: "nature",
+        catalogTypography: "modern",
+      });
+      const htmlLegacy = renderToStaticMarkup(
+        React.createElement(PublicCatalog, { store: legacyStore, isMockup: true, mode: "catalog" })
+      );
+      const htmlModern = renderToStaticMarkup(
+        React.createElement(PublicCatalog, { store: modernStore, isMockup: true, mode: "catalog" })
+      );
+      expect(htmlLegacy.includes("typography-modern")).toBe(true);
+      expect(htmlModern.includes("typography-serif")).toBe(true);
     });
   });
 
-  describe("2. Comportamiento de las 4 tiendas de la lista (idéntico a a72f797)", () => {
+  describe("2. Comportamiento de las tiendas con estiloAnterior: true (idéntico a a72f797)", () => {
     it("jhoselynperu: conserva tipografía 'modern' y tarjeta 'flat' (no sobreescritas por estiloFijo)", () => {
       const store = makeTestStore({
         slug: "jhoselynperu",
+        estiloAnterior: true,
         name: "Jhoselyn Joyería",
         model: "nature",
         catalogTypography: "modern",
@@ -93,6 +108,7 @@ describe("Encargo — Restaurar Tiendas N3a, Diagonal al Selector y Regla AGENTS
     it("aura-botanicals: conserva tipografía 'sans' y tarjeta 'standard' (no sobreescritas por estiloFijo)", () => {
       const store = makeTestStore({
         slug: "aura-botanicals",
+        estiloAnterior: true,
         name: "Aura Botanicals",
         model: "nature",
         niche: "cosmetica",
@@ -112,6 +128,7 @@ describe("Encargo — Restaurar Tiendas N3a, Diagonal al Selector y Regla AGENTS
     it("emessentials: conserva tipografía 'sans' y restaura los textos de ejemplo anteriores (nicheTags)", () => {
       const store = makeTestStore({
         slug: "emessentials",
+        estiloAnterior: true,
         name: "EM essentials",
         model: "nature",
         niche: "general",
@@ -138,6 +155,7 @@ describe("Encargo — Restaurar Tiendas N3a, Diagonal al Selector y Regla AGENTS
     it("onfeet: Bloom sin textos sobre el banner (conserva portada limpia sin overlay)", () => {
       const store = makeTestStore({
         slug: "onfeet",
+        estiloAnterior: true,
         name: "On Feet Sneakers",
         model: "bloom",
         niche: "moda",

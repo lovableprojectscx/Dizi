@@ -262,6 +262,7 @@ async function fetchStoreBySlug(slug: string, pageLimit: number = 36): Promise<S
       bannerTagline: data.banner_tagline,
       bannerBottomTag: data.banner_bottom_tag,
       showDiziBranding: data.show_dizi_branding ?? (data.plan === "semilla" ? true : false),
+      estiloAnterior: Boolean(data.estilo_anterior),
       promoBarEnabled: data.promo_bar_enabled ?? false,
       promoBarText: data.promo_bar_text ?? "",
       promoBarActionType: data.promo_bar_action_type ?? "none",

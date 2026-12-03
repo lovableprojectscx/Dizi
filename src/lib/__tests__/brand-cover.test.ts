@@ -119,11 +119,12 @@ describe("F45 · Portada de Marca y Escenarios (brand-cover.ts)", () => {
     expect(shouldShowGridAd(5, "pro")).toBe(false);
   });
 
-  it("TIENDAS_CON_ESTILO_ANTERIOR (emessentials, jhoselynperu, onfeet, aura-botanicals) no muestran BrandCover", () => {
-    expect(shouldShowBrandCover({ slug: "emessentials", plan: "semilla" } as Store)).toBe(false);
-    expect(shouldShowBrandCover({ slug: "jhoselynperu", plan: "semilla" } as Store)).toBe(false);
-    expect(shouldShowBrandCover({ slug: "onfeet", plan: "semilla" } as Store)).toBe(false);
-    expect(shouldShowBrandCover({ slug: "aura-botanicals", plan: "semilla" } as Store)).toBe(false);
+  it("Tiendas con estiloAnterior: true (emessentials, jhoselynperu, onfeet, aura-botanicals) no muestran BrandCover", () => {
+    expect(shouldShowBrandCover({ slug: "emessentials", plan: "semilla", estiloAnterior: true } as Store)).toBe(false);
+    expect(shouldShowBrandCover({ slug: "jhoselynperu", plan: "semilla", estiloAnterior: true } as Store)).toBe(false);
+    expect(shouldShowBrandCover({ slug: "onfeet", plan: "semilla", estiloAnterior: true } as Store)).toBe(false);
+    expect(shouldShowBrandCover({ slug: "aura-botanicals", plan: "semilla", estiloAnterior: true } as Store)).toBe(false);
+    expect(shouldShowBrandCover({ slug: "emessentials", plan: "semilla", estiloAnterior: false } as Store)).toBe(true);
   });
 
   describe("F45.1: Pulido de catálogo (R3 y R4)", () => {

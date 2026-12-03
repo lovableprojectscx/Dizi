@@ -41,6 +41,11 @@ import {
   extractDesignFormSnapshot,
   serializeDesignSnapshot,
   isDesignStateDirty,
+  hasStoreCustomBgColor,
+  resolveEffectivePanelTheme,
+  applyThemePresetToDesignState,
+  normalizePhotoFormatForDesign,
+  shouldShowFeaturedNoOffersNotice,
   type DesignFormSnapshot,
 } from "@/lib/design-panel-state";
 import { Button } from "@/components/ui/button";
@@ -188,6 +193,14 @@ export function DisenoUnificadoPage() {
   const update = useApp((s) => s.updateStore);
   const router = useRouter({ warn: false });
 
+  const onSaleProductsCount = useMemo(
+    () =>
+      (store?.products ?? []).filter(
+        (p) => p.visible !== false && Boolean(p.isOnSale)
+      ).length,
+    [store?.products]
+  );
+
   const effectivePlan = store ? getEffectivePlan(store) : "semilla";
   const currentPlanLevel = PLAN_LEVELS[effectivePlan] ?? 0;
 
@@ -226,6 +239,9 @@ export function DisenoUnificadoPage() {
   const [borderRadius, setBorderRadius] = useState<string>((store as any)?.borderRadius || "12px");
   const [imgShape, setImgShape] = useState<"square" | "rounded" | "circle">((store as any)?.imgShape || "rounded");
   const [isDark, setIsDark] = useState<boolean>((store as any)?.isDark || false);
+  const [hasCustomBgColor, setHasCustomBgColor] = useState<boolean>(() =>
+    hasStoreCustomBgColor(store)
+  );
   const [typography, setTypography] = useState<"sans" | "serif" | "rounded" | "modern">(
     store?.catalogTypography || "sans"
   );
@@ -333,6 +349,17 @@ export function DisenoUnificadoPage() {
     [currentSnapshot, syncedBaseline]
   );
 
+  // RF-61.2: Al elegir Bite o Diagonal en el panel sin fondo propio, aplicar su paleta oscura de fábrica
+  const effectiveTheme = useMemo(
+    () =>
+      resolveEffectivePanelTheme(
+        { bgColor, textColor, cardBg, accentColor, isDark },
+        selectedStructure,
+        hasCustomBgColor
+      ),
+    [bgColor, textColor, cardBg, accentColor, isDark, selectedStructure, hasCustomBgColor]
+  );
+
   // Carga inicial, cambio de tienda y resincronización SWR mientras no haya cambios locales (F60 P1)
   useEffect(() => {
     if (!store) return;
@@ -354,6 +381,7 @@ export function DisenoUnificadoPage() {
       setBorderRadius(incoming.borderRadius);
       setImgShape(incoming.imgShape);
       setIsDark(incoming.isDark);
+      setHasCustomBgColor(hasStoreCustomBgColor(store));
       setTypography(incoming.typography);
       setCardStyle(incoming.cardStyle);
 
@@ -379,8 +407,8 @@ export function DisenoUnificadoPage() {
   }, [store, loadedStoreId, syncedBaseline, isDirty, isSaving]);
 
   useEffect(() => {
-    loadFontOnDemand(typography);
-  }, [typography]);
+    loadFontOnDemand(currentSpec.estiloFijo?.tipografia ?? typography);
+  }, [currentSpec.estiloFijo?.tipografia, typography]);
 
   // Si no hay tienda aún, mostrar estado de carga seguro DESPUÉS de registrar todos los hooks
   if (!store) {
@@ -391,23 +419,43 @@ export function DisenoUnificadoPage() {
     );
   }
 
-  // Aplicar un Preset de Tema
+  // Aplicar un Preset de Tema (RF-61.1: solo cambia los atributos que el diseño actual deja editar)
   const handleApplyPreset = (preset: ThemePreset) => {
     setSelectedPresetId(preset.id);
-    setBrandColor(preset.values.brandColor);
-    setBgColor(preset.values.bgColor);
-    setTextColor(preset.values.textColor);
-    setCardBg(preset.values.cardBg);
-    setAccentColor(preset.values.accentColor);
-    setBorderRadius(preset.values.borderRadius);
-    setImgShape(preset.values.imgShape);
-    setIsDark(preset.values.isDark);
-    setTypography(preset.values.typography);
-    setCardStyle(preset.values.cardStyle);
+    const next = applyThemePresetToDesignState(
+      {
+        brandColor,
+        bgColor: effectiveTheme.bgColor,
+        textColor: effectiveTheme.textColor,
+        cardBg: effectiveTheme.cardBg,
+        accentColor: effectiveTheme.accentColor,
+        borderRadius,
+        imgShape,
+        isDark: effectiveTheme.isDark,
+        typography,
+        cardStyle,
+      },
+      preset.values,
+      currentSpec
+    );
+    setBrandColor(next.brandColor);
+    setBgColor(next.bgColor);
+    setTextColor(next.textColor);
+    setCardBg(next.cardBg);
+    setAccentColor(next.accentColor);
+    setBorderRadius(next.borderRadius);
+    setImgShape(next.imgShape);
+    setIsDark(next.isDark);
+    setTypography(next.typography);
+    setCardStyle(next.cardStyle);
+    if (currentSpec.temaEditable.includes("colores")) {
+      setHasCustomBgColor(true);
+    }
     toast.success(`✨ Tema "${preset.name}" aplicado como punto de partida`);
   };
 
   const handleBgColorSelect = (newBg: string) => {
+    setHasCustomBgColor(true);
     setBgColor(newBg);
     const dark = hexLuminance(newBg) < 0.35;
     setIsDark(dark);
@@ -513,12 +561,23 @@ export function DisenoUnificadoPage() {
     setProfileTags((prev) => prev.filter((_, idx) => idx !== index));
   };
 
-  // Guardar configuración unificada (F60 P1: isSaving + saveSeqRef + invalidación de caché de ruta /t/$slug)
+  // Guardar configuración unificada (F60 P1: isSaving + saveSeqRef + invalidación de caché de ruta /t/$slug; F61: normalización photoFormat y paleta oscura)
   const save = async () => {
     if (isSaving) return;
     const seq = ++saveSeqRef.current;
+    const normalizedPhotoFormat = normalizePhotoFormatForDesign(
+      photoFormat,
+      selectedStructure,
+      store?.niche
+    );
     const snapshotBeingSaved: DesignFormSnapshot = {
       ...currentSnapshot,
+      bgColor: effectiveTheme.bgColor,
+      textColor: effectiveTheme.textColor,
+      cardBg: effectiveTheme.cardBg,
+      accentColor: effectiveTheme.accentColor,
+      isDark: effectiveTheme.isDark,
+      photoFormat: normalizedPhotoFormat,
       profileTags: resolveProfileTags(profileTags),
     };
     setIsSaving(true);
@@ -531,15 +590,15 @@ export function DisenoUnificadoPage() {
 
       const patch: Record<string, any> = {
         model: selectedStructure as any,
-        photoFormat: photoFormat,
+        photoFormat: normalizedPhotoFormat,
         brandColor: brandColor || null,
-        bgColor: bgColor || null,
-        textColor: textColor || null,
-        cardBg: cardBg || null,
-        accentColor: accentColor || null,
+        bgColor: effectiveTheme.bgColor || null,
+        textColor: effectiveTheme.textColor || null,
+        cardBg: effectiveTheme.cardBg || null,
+        accentColor: effectiveTheme.accentColor || null,
         borderRadius: borderRadius || null,
         imgShape: imgShape || "rounded",
-        isDark: isDark,
+        isDark: effectiveTheme.isDark,
         catalogTypography: typography || null,
         cardStyle: cardStyle || null,
         bannerImage: bannerImage || null,
@@ -568,6 +627,12 @@ export function DisenoUnificadoPage() {
       // Descartar efectos secundarios si se disparó una secuencia más nueva
       if (seq !== saveSeqRef.current) return;
 
+      setPhotoFormat(normalizedPhotoFormat);
+      setBgColor(effectiveTheme.bgColor);
+      setTextColor(effectiveTheme.textColor);
+      setCardBg(effectiveTheme.cardBg);
+      setAccentColor(effectiveTheme.accentColor);
+      setIsDark(effectiveTheme.isDark);
       setSyncedBaseline(snapshotBeingSaved);
       markDesignConfirmed(store.id);
 
@@ -595,22 +660,28 @@ export function DisenoUnificadoPage() {
     }
   };
 
+  const effectivePhotoFormat = normalizePhotoFormatForDesign(
+    photoFormat,
+    selectedStructure,
+    store?.niche
+  );
+
   // Tienda virtualizada para el Live Preview
   const previewStore = {
     ...store,
     model: selectedStructure,
-    photoFormat: photoFormat,
-    photo_format: photoFormat,
+    photoFormat: effectivePhotoFormat,
+    photo_format: effectivePhotoFormat,
     profileTags: resolveProfileTags(profileTags),
     profile_tags: resolveProfileTags(profileTags),
     brandColor: brandColor,
-    bgColor: bgColor,
-    textColor: textColor,
-    cardBg: cardBg,
-    accentColor: accentColor,
+    bgColor: effectiveTheme.bgColor,
+    textColor: effectiveTheme.textColor,
+    cardBg: effectiveTheme.cardBg,
+    accentColor: effectiveTheme.accentColor,
     borderRadius: borderRadius,
     imgShape: imgShape,
-    isDark: isDark,
+    isDark: effectiveTheme.isDark,
     catalogTypography: typography,
     cardStyle: cardStyle,
     bannerImage: bannerImage,
@@ -754,11 +825,6 @@ export function DisenoUnificadoPage() {
                       key={struct.id}
                       onClick={() => {
                         setSelectedStructure(struct.id);
-                        if (struct.spec.estiloFijo) {
-                          setTypography(struct.spec.estiloFijo.tipografia);
-                          setCardStyle(struct.spec.estiloFijo.tarjeta);
-                          setBannerStyle(struct.spec.estiloFijo.corteBanner);
-                        }
                       }}
                       className={cn(
                         "relative rounded-2xl border-2 p-4 cursor-pointer transition-all duration-200 flex flex-col justify-between group",
@@ -1219,9 +1285,9 @@ export function DisenoUnificadoPage() {
                 <div className="space-y-3 bg-zinc-50/50 p-4 rounded-2xl border">
                   <div className="flex items-center justify-between">
                     <label className="font-bold text-xs text-zinc-800">Color de Fondo del Catálogo</label>
-                    <span className="font-mono text-[10px] text-zinc-400 uppercase">{bgColor}</span>
+                    <span className="font-mono text-[10px] text-zinc-400 uppercase">{effectiveTheme.bgColor}</span>
                   </div>
-                  <ColorSwatch colors={BG_COLORS} selected={bgColor} onSelect={handleBgColorSelect} />
+                  <ColorSwatch colors={BG_COLORS} selected={effectiveTheme.bgColor} onSelect={handleBgColorSelect} />
                 </div>
 
                 {/* Color de Tarjeta, Texto y Acento */}
@@ -1230,8 +1296,11 @@ export function DisenoUnificadoPage() {
                     <label className="font-bold text-xs text-zinc-800">Fondo de Tarjeta</label>
                     <input
                       type="color"
-                      value={cardBg}
-                      onChange={(e) => setCardBg(e.target.value)}
+                      value={effectiveTheme.cardBg}
+                      onChange={(e) => {
+                        setHasCustomBgColor(true);
+                        setCardBg(e.target.value);
+                      }}
                       className="h-9 w-full rounded-xl cursor-pointer border border-zinc-200"
                     />
                   </div>
@@ -1240,8 +1309,11 @@ export function DisenoUnificadoPage() {
                     <label className="font-bold text-xs text-zinc-800">Color de Texto</label>
                     <input
                       type="color"
-                      value={textColor}
-                      onChange={(e) => setTextColor(e.target.value)}
+                      value={effectiveTheme.textColor}
+                      onChange={(e) => {
+                        setHasCustomBgColor(true);
+                        setTextColor(e.target.value);
+                      }}
                       className="h-9 w-full rounded-xl cursor-pointer border border-zinc-200"
                     />
                   </div>
@@ -1250,8 +1322,11 @@ export function DisenoUnificadoPage() {
                     <label className="font-bold text-xs text-zinc-800">Color de Acento</label>
                     <input
                       type="color"
-                      value={accentColor}
-                      onChange={(e) => setAccentColor(e.target.value)}
+                      value={effectiveTheme.accentColor}
+                      onChange={(e) => {
+                        setHasCustomBgColor(true);
+                        setAccentColor(e.target.value);
+                      }}
                       className="h-9 w-full rounded-xl cursor-pointer border border-zinc-200"
                     />
                   </div>
@@ -1301,14 +1376,15 @@ export function DisenoUnificadoPage() {
                 {/* Modo Oscuro */}
                 <div className="flex items-center justify-between p-3.5 rounded-2xl border bg-zinc-50/50">
                   <div className="flex items-center gap-2">
-                    {isDark ? <Moon className="h-4 w-4 text-purple-600" /> : <Sun className="h-4 w-4 text-amber-500" />}
+                    {effectiveTheme.isDark ? <Moon className="h-4 w-4 text-purple-600" /> : <Sun className="h-4 w-4 text-amber-500" />}
                     <span className="font-bold text-xs text-zinc-800">Modo Oscuro</span>
                   </div>
                   <input
                     type="checkbox"
-                    checked={isDark}
+                    checked={effectiveTheme.isDark}
                     onChange={(e) => {
                       const nextDark = e.target.checked;
+                      setHasCustomBgColor(true);
                       setIsDark(nextDark);
                       if (nextDark) {
                         setBgColor("#09090b");
@@ -1393,34 +1469,54 @@ export function DisenoUnificadoPage() {
               <div className="space-y-3">
                 {/* Carrusel de Destacados */}
                 {currentSpec.destacados && (
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between p-4 rounded-2xl border bg-zinc-50/50 gap-3 animate-in fade-in duration-200">
-                    <div className="flex items-center gap-3">
-                      <div className="h-9 w-9 rounded-xl bg-amber-100 flex items-center justify-center shrink-0">
-                        <Sparkles className="h-4.5 w-4.5 text-amber-600" />
+                  <div className="p-4 rounded-2xl border bg-zinc-50/50 space-y-3 animate-in fade-in duration-200">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="flex items-center gap-3">
+                        <div className="h-9 w-9 rounded-xl bg-amber-100 flex items-center justify-center shrink-0">
+                          <Sparkles className="h-4.5 w-4.5 text-amber-600" />
+                        </div>
+                        <div>
+                          <h4 className="font-bold text-xs text-zinc-900 flex items-center gap-2">
+                            Mostrar sección de destacados al inicio
+                            <Badge className="bg-amber-100 text-amber-800 border-amber-200 text-[9px] font-extrabold py-0.5">
+                              Carrusel
+                            </Badge>
+                          </h4>
+                          <p className="text-[11px] text-zinc-550">
+                            Carrusel con tus productos destacados u ofertas, arriba del catálogo.
+                          </p>
+                        </div>
                       </div>
-                      <div>
-                        <h4 className="font-bold text-xs text-zinc-900 flex items-center gap-2">
-                          Mostrar sección de destacados al inicio
-                          <Badge className="bg-amber-100 text-amber-800 border-amber-200 text-[9px] font-extrabold py-0.5">
-                            Carrusel
-                          </Badge>
-                        </h4>
-                        <p className="text-[11px] text-zinc-550">
-                          Carrusel con tus productos destacados u ofertas, arriba del catálogo.
-                        </p>
+                      <div className="flex items-center gap-2 self-end sm:self-auto">
+                        <label className="relative inline-flex items-center cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={showFeatured}
+                            onChange={(e) => setShowFeatured(e.target.checked)}
+                            className="sr-only peer"
+                          />
+                          <div className="w-9 h-5 bg-zinc-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-zinc-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-primary" />
+                        </label>
                       </div>
                     </div>
-                    <div className="flex items-center gap-2 self-end sm:self-auto">
-                      <label className="relative inline-flex items-center cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={showFeatured}
-                          onChange={(e) => setShowFeatured(e.target.checked)}
-                          className="sr-only peer"
-                        />
-                        <div className="w-9 h-5 bg-zinc-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-zinc-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-primary" />
-                      </label>
-                    </div>
+                    {shouldShowFeaturedNoOffersNotice(
+                      currentSpec.destacados,
+                      showFeatured,
+                      onSaleProductsCount
+                    ) && (
+                      <div
+                        data-testid="featured-no-offers-notice"
+                        className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-xl bg-amber-50 border border-amber-200/80 px-3 py-2.5 text-[11px] text-amber-900"
+                      >
+                        <span>Marca productos en oferta para que aparezcan aquí.</span>
+                        <Link
+                          to="/admin/productos"
+                          className="font-bold text-primary hover:underline shrink-0"
+                        >
+                          Ir a Productos →
+                        </Link>
+                      </div>
+                    )}
                   </div>
                 )}
 

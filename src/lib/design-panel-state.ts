@@ -1,11 +1,21 @@
 /**
  * @file design-panel-state.ts
- * @description Helpers puros para el estado del panel `/admin/diseno` (F60 Paso 1):
+ * @description Helpers puros para el estado del panel `/admin/diseno` (F60 Paso 1 y F61):
  * - Extracción de snapshot canónico de los campos editables de diseño desde `Store`.
  * - Detección determinista de cambios sin guardar (`isDesignStateDirty`).
+ * - Aplicación de presets respetando `estiloFijo` y `temaEditable` (RF-61.1).
+ * - Resolución de paleta oscura de fábrica para diseños `oscuroDeFabrica` sin fondo propio (RF-61.2).
+ * - Normalización de `photoFormat` al guardar según los formatos admitidos por el diseño (RF-61.3).
+ * - Visibilidad del aviso de destacados sin productos en oferta (RF-61.4).
  */
 
-import { resolveStructureId } from "./design-catalog";
+import {
+  DESIGN_STRUCTURES,
+  getDesignSpec,
+  resolveStructureId,
+  type DesignSpec,
+  type PhotoFormat,
+} from "./design-catalog";
 import { resolveProfileTags, type ProfileTagItem } from "./profile-tags";
 import type { Store } from "./types";
 
@@ -87,4 +97,118 @@ export function isDesignStateDirty(
 ): boolean {
   if (!baseline) return false;
   return serializeDesignSnapshot(current) !== serializeDesignSnapshot(baseline);
+}
+
+/**
+ * RF-61.2: Determina si una tienda ya tiene un color de fondo elegido explícitamente en BD.
+ */
+export function hasStoreCustomBgColor(store: Partial<Store> | null | undefined): boolean {
+  if (!store) return false;
+  const raw = (store as any).bgColor ?? (store as any).bg_color;
+  return typeof raw === "string" && raw.trim().length > 0;
+}
+
+export interface PanelThemeColors {
+  bgColor: string;
+  textColor: string;
+  cardBg: string;
+  accentColor: string;
+  isDark: boolean;
+}
+
+/**
+ * RF-61.2: Al elegir un diseño oscuro de fábrica (`bite`, `diagonal`) en el panel,
+ * si la tienda no tiene un color de fondo propio elegido por ella, usa los colores oscuros del diseño.
+ * Si ya eligió un fondo propio (en BD o durante esta sesión), respeta su fondo.
+ */
+export function resolveEffectivePanelTheme(
+  current: PanelThemeColors,
+  structureId: string,
+  hasCustomBgColor: boolean,
+): PanelThemeColors {
+  if (hasCustomBgColor) {
+    return current;
+  }
+  const struct = DESIGN_STRUCTURES.find((s) => s.id === structureId);
+  if (!struct || !struct.spec.oscuroDeFabrica || !struct.defaultTheme) {
+    return current;
+  }
+  return {
+    bgColor: struct.defaultTheme.bgColor ?? current.bgColor,
+    textColor: struct.defaultTheme.textColor ?? current.textColor,
+    cardBg: struct.defaultTheme.cardBg ?? current.cardBg,
+    accentColor: struct.defaultTheme.accentColor ?? current.accentColor,
+    isDark: struct.defaultTheme.isDark ?? true,
+  };
+}
+
+export interface PresetTargetState {
+  brandColor: string;
+  bgColor: string;
+  textColor: string;
+  cardBg: string;
+  accentColor: string;
+  borderRadius: string;
+  imgShape: "square" | "rounded" | "circle";
+  isDark: boolean;
+  typography: "sans" | "serif" | "rounded" | "modern";
+  cardStyle: "standard" | "flat" | "shadow" | "curved";
+}
+
+/**
+ * RF-61.1: Aplica un preset de tema modificando únicamente los campos que el diseño actual
+ * permite editar (`spec.temaEditable`) y sin sobrescribir `typography` ni `cardStyle`
+ * en diseños con `spec.estiloFijo`.
+ */
+export function applyThemePresetToDesignState(
+  current: PresetTargetState,
+  presetValues: PresetTargetState,
+  spec: Pick<DesignSpec, "estiloFijo" | "temaEditable">,
+): PresetTargetState {
+  const editable = spec.temaEditable ?? [];
+  const allowColors = editable.includes("colores");
+  const allowDark = editable.includes("oscuro");
+  const allowRadius = editable.includes("radio");
+  const allowImgShape = editable.includes("formaFoto");
+  const allowTypography = !spec.estiloFijo && editable.includes("tipografia");
+  const allowCardStyle = !spec.estiloFijo && editable.includes("tarjeta");
+
+  return {
+    brandColor: allowColors ? presetValues.brandColor : current.brandColor,
+    bgColor: allowColors ? presetValues.bgColor : current.bgColor,
+    textColor: allowColors ? presetValues.textColor : current.textColor,
+    cardBg: allowColors ? presetValues.cardBg : current.cardBg,
+    accentColor: allowColors ? presetValues.accentColor : current.accentColor,
+    borderRadius: allowRadius ? presetValues.borderRadius : current.borderRadius,
+    imgShape: allowImgShape ? presetValues.imgShape : current.imgShape,
+    isDark: allowDark ? presetValues.isDark : current.isDark,
+    typography: allowTypography ? presetValues.typography : current.typography,
+    cardStyle: allowCardStyle ? presetValues.cardStyle : current.cardStyle,
+  };
+}
+
+/**
+ * RF-61.3: Al guardar, si el formato de foto seleccionado no lo admite el diseño elegido,
+ * se normaliza a `null` ("como siempre" / vacío).
+ */
+export function normalizePhotoFormatForDesign(
+  photoFormat: PhotoFormat | null | undefined,
+  structureId: string,
+  niche?: string | null,
+): PhotoFormat | null {
+  if (!photoFormat) return null;
+  const spec = getDesignSpec(structureId, niche);
+  const allowed = spec.formatosFoto ?? [];
+  return allowed.includes(photoFormat) ? photoFormat : null;
+}
+
+/**
+ * RF-61.4: Determina si debe mostrarse el aviso de destacados sin productos en oferta en Módulos.
+ */
+export function shouldShowFeaturedNoOffersNotice(
+  specDestacados: boolean,
+  showFeatured: boolean,
+  onSaleCount: number,
+): boolean {
+  return Boolean(specDestacados && showFeatured && onSaleCount === 0);
 }
