@@ -480,6 +480,7 @@ describe("Encargo N1 — Ficha Única de Diseños (DesignSpec)", () => {
       // Tienda jhoselynperu eligió 'modern' a propósito
       const jhoselynStore = makeStoreWithStyle("nature", "modern", "curved", {
         slug: "jhoselynperu",
+        estiloAnterior: true,
         name: "Jhoselyn Joyería",
       });
       const html = renderToStaticMarkup(

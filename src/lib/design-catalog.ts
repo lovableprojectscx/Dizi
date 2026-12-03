@@ -956,16 +956,6 @@ export const PALETTE_VARIANT_MODELS = new Set<string>([
 ]);
 
 /**
- * Tiendas existentes antes de N3a (22 oct 2026). Conservan su apariencia anterior. Solo Jack decide sacar una de aquí.
- */
-export const TIENDAS_CON_ESTILO_ANTERIOR = new Set<string>([
-  "jhoselynperu",
-  "onfeet",
-  "aura-botanicals",
-  "emessentials",
-]);
-
-/**
  * Variantes de paleta para asociar a los presets cromáticos finos
  * al registrar una tienda nueva o seleccionar presets.
  */

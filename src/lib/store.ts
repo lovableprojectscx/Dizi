@@ -168,6 +168,7 @@ export const mapStoreFromDB = (row: any): Store => {
     profileTags: resolveProfileTags(row.profile_tags),
     showMap: row.show_map ?? true,
     showDiziBranding: row.show_dizi_branding ?? (row.plan === "semilla" ? true : false),
+    estiloAnterior: Boolean(row.estilo_anterior),
     referredBy: row.referred_by ?? null,
     referralRewarded: row.referral_rewarded ?? false,
     quickLinks: row.quick_links ?? [],
@@ -818,6 +819,8 @@ export const useApp = create<AppState>()(
         if (updatedPatch.showMap !== undefined) dbPatch.show_map = updatedPatch.showMap;
         if (updatedPatch.showDiziBranding !== undefined)
           dbPatch.show_dizi_branding = updatedPatch.showDiziBranding;
+        if (updatedPatch.estiloAnterior !== undefined)
+          dbPatch.estilo_anterior = Boolean(updatedPatch.estiloAnterior);
         if (updatedPatch.quickLinks !== undefined) dbPatch.quick_links = updatedPatch.quickLinks;
         if (updatedPatch.bioLinksEnabled !== undefined)
           dbPatch.bio_links_enabled = updatedPatch.bioLinksEnabled;
@@ -2079,6 +2082,18 @@ export const useApp = create<AppState>()(
           };
         }
         return persistedState;
+      },
+      merge: (persistedState: any, currentState: AppState) => {
+        const merged = { ...currentState, ...(persistedState || {}) };
+        // F61 (RF-61.5): Si el caché del panel proviene de antes de `estiloAnterior`,
+        // forzar recarga inmediata desde servidor (invalidar TTL de lastFetched).
+        if (
+          Array.isArray(merged.stores) &&
+          merged.stores.some((st: any) => typeof st?.estiloAnterior !== "boolean")
+        ) {
+          merged.lastFetched = null;
+        }
+        return merged;
       },
       partialize: partializeAppState,
     },

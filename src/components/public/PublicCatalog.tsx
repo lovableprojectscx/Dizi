@@ -10,7 +10,7 @@
  *    de ubicación física y vitrina de productos destacados.
  */
 
-import { resolveRenderModel, getDesignSpec, TIENDAS_CON_ESTILO_ANTERIOR } from "@/lib/design-catalog";
+import { resolveRenderModel, getDesignSpec } from "@/lib/design-catalog";
 import { PausedStorePage } from "./PausedStorePage";
 import { getPhotoAspect, PhotoAspect } from "@/lib/photo-format";
 import {
@@ -1530,7 +1530,7 @@ export function PublicCatalog({
     }
   };
 
-  const isTiendaEstiloAnterior = Boolean(store.slug && TIENDAS_CON_ESTILO_ANTERIOR.has(store.slug));
+  const isTiendaEstiloAnterior = Boolean(store.estiloAnterior ?? (store as any).estilo_anterior);
 
   const defaultTypographyClass =
     isPremiumModel && (store.niche === "floreria" || modelId === "nature")
