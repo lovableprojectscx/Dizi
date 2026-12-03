@@ -1,9 +1,12 @@
 import { test, expect, type Page } from "@playwright/test";
+import fs from "node:fs";
+import path from "node:path";
 
 const SUPA_HOST = "zkqzdwxjthjdjchimmds.supabase.co";
 const STORE_ID = "00000000-0000-4000-8000-00000000f611";
 const USER_ID = "00000000-0000-4000-8000-00000000f610";
 const MOCK_BANNER_URL = "https://placehold.co/1200x400/be185d/ffffff.png?text=BANNER+F61";
+const CAPTURES_DIR = process.env.F61_CAPTURES_DIR || "";
 
 function makeDbStore(overrides: Record<string, any> = {}) {
   return {
@@ -448,5 +451,159 @@ test.describe("F61 — Diseño parte 2 (9 escenarios)", () => {
     // 5. Catálogo vuelve a typography-serif
     await page.goto("/t/zz-audit-f61-e9");
     await expect(page.locator(".typography-serif").first()).toBeVisible();
+  });
+
+  test("E10 Caché vieja sin estiloAnterior en onfeet NO se pinta: primera pintura ya es estilo anterior (captura 100 ms)", async ({ page }) => {
+    const oldCachedOnfeet = {
+      store: {
+        id: STORE_ID,
+        slug: "onfeet",
+        name: "ONFEET",
+        phone: "999888777",
+        countryCode: "51",
+        countryIso: "PE",
+        model: "bloom",
+        niche: "moda",
+        plan: "pro",
+        active: true,
+        isPublished: true,
+        brandColor: "#047857",
+        bgColor: "#ffffff",
+        textColor: "#1e293b",
+        cardBg: "#ffffff",
+        accentColor: "#d1fae5",
+        catalogTypography: "sans",
+        cardStyle: "standard",
+        bannerImage: MOCK_BANNER_URL,
+        bannerTitle: "Distribuidores autorizados de Crocs",
+        bannerTagline: "CALZADO URBANO Y EXCLUSIVO",
+        bannerBottomTag: "ENVÍOS A TODO EL PAÍS",
+        categories: [{ id: "cat-1", name: "Calzado", productCount: 1 }],
+        products: [
+          {
+            id: "prod-1",
+            name: "Yeezy foam runner onyx",
+            price: 99,
+            originalPrice: 129,
+            isOnSale: true,
+            categoryId: "cat-1",
+            image: "https://placehold.co/600x600/047857/ffffff.png?text=OnFeet",
+            visible: true,
+          },
+        ],
+        // Intencionalmente SIN estiloAnterior (copia vieja antes de F61)
+      },
+      timestamp: Date.now(),
+    };
+
+    const freshDbOnfeet = makeDbStore({
+      slug: "onfeet",
+      name: "ONFEET",
+      model: "bloom",
+      niche: "moda",
+      brand_color: "#047857",
+      banner_title: "Distribuidores autorizados de Crocs",
+      banner_tagline: "CALZADO URBANO Y EXCLUSIVO",
+      banner_bottom_tag: "ENVÍOS A TODO EL PAÍS",
+      estilo_anterior: true,
+    });
+
+    await page.addInitScript((cached) => {
+      localStorage.setItem("dizi_store_cache_onfeet", JSON.stringify(cached));
+      sessionStorage.setItem("dizi_store_cache_onfeet", JSON.stringify(cached));
+    }, oldCachedOnfeet);
+
+    let rpcServed = false;
+    await page.route(`https://${SUPA_HOST}/**`, async (route) => {
+      const url = route.request().url();
+      if (url.includes("/rest/v1/rpc/get_public_store")) {
+        // Pequeña latencia de red (250 ms) para comprobar que a los 100 ms NO pintó la copia vieja
+        await new Promise((r) => setTimeout(r, 250));
+        rpcServed = true;
+        return route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            ...freshDbOnfeet,
+            total_products_count: 1,
+          }),
+        });
+      }
+      if (url.includes("/rest/v1/app_config")) {
+        return route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify([
+            { key: "pausa_activa", value: "false" },
+            { key: "semilla_fin", value: "2026-12-25" },
+          ]),
+        });
+      }
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(null) });
+    });
+
+    const navPromise = page.goto("/t/onfeet", { waitUntil: "commit" });
+    await navPromise;
+
+    // A los 100 ms (mientras RPC aún está en vuelo): NO debe haber pintado el texto overlay del estilo nuevo
+    await page.waitForTimeout(100);
+    await expect(page.getByText("CALZADO URBANO Y EXCLUSIVO")).toHaveCount(0);
+    if (CAPTURES_DIR) {
+      fs.mkdirSync(CAPTURES_DIR, { recursive: true });
+      await page.screenshot({
+        path: path.join(CAPTURES_DIR, "e10-onfeet-cache-vieja-100ms.png"),
+        animations: "disabled",
+      });
+    }
+
+    // Al llegar el dato fresco, se pinta ONFEET en estilo anterior (sin overlay de texto)
+    await expect.poll(() => rpcServed).toBe(true);
+    await expect(page.getByText("ONFEET").first()).toBeVisible();
+    await expect(page.getByText("CALZADO URBANO Y EXCLUSIVO")).toHaveCount(0);
+
+    // Y la caché ya queda actualizada con estiloAnterior: true
+    const updatedCache = await page.evaluate(() => {
+      const raw = localStorage.getItem("dizi_store_cache_onfeet");
+      return raw ? JSON.parse(raw) : null;
+    });
+    expect(updatedCache?.store?.estiloAnterior).toBe(true);
+  });
+
+  test("E11 Caso diazplayplus (Diagonal con bg_color vacío): cambiar solo otro ajuste y guardar NO modifica bg_color/text_color/card_bg/accent_color/is_dark", async ({ page }) => {
+    const { patchLog } = await setupMockBackend(page, {
+      initialDbStore: makeDbStore({
+        slug: "zz-audit-f61-diaz",
+        name: "zz-audit-f61-diaz",
+        model: "diagonal",
+        plan: "semilla",
+        bg_color: null,
+        text_color: null,
+        card_bg: null,
+        accent_color: null,
+        is_dark: null,
+        show_discount_pct: false,
+      }),
+    });
+
+    await page.goto("/admin/diseno");
+    await expect(page.getByText("Diseño del Catálogo")).toBeVisible();
+
+    // Ir a 3. Módulos y cambiar solo "Mostrar % de descuento en mis ofertas" (sin tocar diseño ni colores)
+    await page.getByRole("button", { name: /3\. Módulos/i }).click();
+    const discountRow = page.locator("div").filter({ hasText: "Mostrar % de descuento en mis ofertas" });
+    await discountRow.locator('input[type="checkbox"]').first().click({ force: true });
+
+    await page.getByRole("button", { name: /Guardar cambios/i }).first().click();
+    await expect.poll(() => patchLog.length).toBeGreaterThanOrEqual(1);
+
+    const lastPatch = patchLog[patchLog.length - 1];
+    expect(lastPatch.model).toBe("diagonal");
+    expect(lastPatch.show_discount_pct).toBe(true);
+    // Ninguna de las 5 columnas de color/oscuro se modificó ni sobrescribió
+    expect(lastPatch.bg_color).toBeUndefined();
+    expect(lastPatch.text_color).toBeUndefined();
+    expect(lastPatch.card_bg).toBeUndefined();
+    expect(lastPatch.accent_color).toBeUndefined();
+    expect(lastPatch.is_dark).toBeUndefined();
   });
 });

@@ -71,17 +71,21 @@ describe("F61 — Diseño parte 2 (lógica pura y migración)", () => {
       isDark: false,
     };
 
-    const diag = resolveEffectivePanelTheme(lightState, "diagonal", false);
+    const diag = resolveEffectivePanelTheme(lightState, "diagonal", false, "grid");
     expect(diag.isDark).toBe(true);
     expect(diag.bgColor).toBe("#0d1117");
     expect(diag.cardBg).toBe("#1c2128");
 
-    const bite = resolveEffectivePanelTheme(lightState, "bite", false);
+    const bite = resolveEffectivePanelTheme(lightState, "bite", false, "grid");
     expect(bite.isDark).toBe(true);
     expect(bite.bgColor).toBe("#0f172a");
 
+    // Si la tienda YA estaba guardada en Diagonal (caso diazplayplus), NO pisa los colores
+    const diagSaved = resolveEffectivePanelTheme(lightState, "diagonal", false, "diagonal");
+    expect(diagSaved).toEqual(lightState);
+
     // Si vuelve a Bloom (no oscuro de fábrica), vuelve a claro sin ensuciar el estado
-    const bloom = resolveEffectivePanelTheme(lightState, "bloom_general", false);
+    const bloom = resolveEffectivePanelTheme(lightState, "bloom_general", false, "grid");
     expect(bloom.isDark).toBe(false);
     expect(bloom.bgColor).toBe("#ffffff");
   });
@@ -98,7 +102,7 @@ describe("F61 — Diseño parte 2 (lógica pura y migración)", () => {
       isDark: false,
     };
 
-    const diag = resolveEffectivePanelTheme(customState, "diagonal", true);
+    const diag = resolveEffectivePanelTheme(customState, "diagonal", true, "grid");
     expect(diag.bgColor).toBe("#fffbeb");
     expect(diag.isDark).toBe(false);
   });

@@ -117,16 +117,21 @@ export interface PanelThemeColors {
 }
 
 /**
- * RF-61.2: Al elegir un diseño oscuro de fábrica (`bite`, `diagonal`) en el panel,
+ * RF-61.2: Al elegir un diseño oscuro de fábrica (`bite`, `diagonal`) en el panel
+ * (cambiando de diseño en esta sesión, nunca sobre el diseño ya guardado),
  * si la tienda no tiene un color de fondo propio elegido por ella, usa los colores oscuros del diseño.
- * Si ya eligió un fondo propio (en BD o durante esta sesión), respeta su fondo.
+ * Si ya eligió un fondo propio (en BD o durante esta sesión) o sigue en su diseño guardado, respeta sus colores.
  */
 export function resolveEffectivePanelTheme(
   current: PanelThemeColors,
   structureId: string,
   hasCustomBgColor: boolean,
+  savedStructureId?: string | null,
 ): PanelThemeColors {
   if (hasCustomBgColor) {
+    return current;
+  }
+  if (savedStructureId && structureId === savedStructureId) {
     return current;
   }
   const struct = DESIGN_STRUCTURES.find((s) => s.id === structureId);

@@ -29,7 +29,13 @@ export function getLocalStoreCache(slug: string): Store | null {
       sessionStorage.getItem(`dizi_store_cache_${slug}`);
     if (!raw) return null;
     const parsed = JSON.parse(raw);
-    return parsed?.store || null;
+    const cachedStore = parsed?.store || null;
+    // F61 (RF-61.5): Descartar copias viejas sin `estiloAnterior` booleano para evitar
+    // que tiendas con estilo anterior se pinten con estilo nuevo antes del refresco.
+    if (!cachedStore || typeof cachedStore.estiloAnterior !== "boolean") {
+      return null;
+    }
+    return cachedStore;
   } catch {
     return null;
   }

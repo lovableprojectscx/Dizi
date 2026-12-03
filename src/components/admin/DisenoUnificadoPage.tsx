@@ -349,16 +349,33 @@ export function DisenoUnificadoPage() {
     [currentSnapshot, syncedBaseline]
   );
 
-  // RF-61.2: Al elegir Bite o Diagonal en el panel sin fondo propio, aplicar su paleta oscura de fábrica
+  // RF-61.2: Al elegir Bite o Diagonal en el panel sin fondo propio (solo cuando cambia de diseño
+  // en esta sesión, nunca sobre el diseño ya guardado), aplicar su paleta oscura de fábrica.
   const effectiveTheme = useMemo(
     () =>
       resolveEffectivePanelTheme(
         { bgColor, textColor, cardBg, accentColor, isDark },
         selectedStructure,
-        hasCustomBgColor
+        hasCustomBgColor,
+        currentStoreStructureId
       ),
-    [bgColor, textColor, cardBg, accentColor, isDark, selectedStructure, hasCustomBgColor]
+    [
+      bgColor,
+      textColor,
+      cardBg,
+      accentColor,
+      isDark,
+      selectedStructure,
+      hasCustomBgColor,
+      currentStoreStructureId,
+    ]
   );
+
+  const structureSwitchedToDarkDefault =
+    !hasCustomBgColor &&
+    selectedStructure !== currentStoreStructureId &&
+    Boolean(currentSpec.oscuroDeFabrica);
+  const shouldPersistThemeColors = hasCustomBgColor || structureSwitchedToDarkDefault;
 
   // Carga inicial, cambio de tienda y resincronización SWR mientras no haya cambios locales (F60 P1)
   useEffect(() => {
@@ -592,13 +609,8 @@ export function DisenoUnificadoPage() {
         model: selectedStructure as any,
         photoFormat: normalizedPhotoFormat,
         brandColor: brandColor || null,
-        bgColor: effectiveTheme.bgColor || null,
-        textColor: effectiveTheme.textColor || null,
-        cardBg: effectiveTheme.cardBg || null,
-        accentColor: effectiveTheme.accentColor || null,
         borderRadius: borderRadius || null,
         imgShape: imgShape || "rounded",
-        isDark: effectiveTheme.isDark,
         catalogTypography: typography || null,
         cardStyle: cardStyle || null,
         bannerImage: bannerImage || null,
@@ -618,6 +630,14 @@ export function DisenoUnificadoPage() {
         wholesaleEnabled,
       };
 
+      if (shouldPersistThemeColors) {
+        patch.bgColor = effectiveTheme.bgColor || null;
+        patch.textColor = effectiveTheme.textColor || null;
+        patch.cardBg = effectiveTheme.cardBg || null;
+        patch.accentColor = effectiveTheme.accentColor || null;
+        patch.isDark = effectiveTheme.isDark;
+      }
+
       if (profileTagsChanged) {
         patch.profileTags = normalizedProfileTags;
       }
@@ -628,11 +648,13 @@ export function DisenoUnificadoPage() {
       if (seq !== saveSeqRef.current) return;
 
       setPhotoFormat(normalizedPhotoFormat);
-      setBgColor(effectiveTheme.bgColor);
-      setTextColor(effectiveTheme.textColor);
-      setCardBg(effectiveTheme.cardBg);
-      setAccentColor(effectiveTheme.accentColor);
-      setIsDark(effectiveTheme.isDark);
+      if (shouldPersistThemeColors) {
+        setBgColor(effectiveTheme.bgColor);
+        setTextColor(effectiveTheme.textColor);
+        setCardBg(effectiveTheme.cardBg);
+        setAccentColor(effectiveTheme.accentColor);
+        setIsDark(effectiveTheme.isDark);
+      }
       setSyncedBaseline(snapshotBeingSaved);
       markDesignConfirmed(store.id);
 
@@ -675,13 +697,13 @@ export function DisenoUnificadoPage() {
     profileTags: resolveProfileTags(profileTags),
     profile_tags: resolveProfileTags(profileTags),
     brandColor: brandColor,
-    bgColor: effectiveTheme.bgColor,
-    textColor: effectiveTheme.textColor,
-    cardBg: effectiveTheme.cardBg,
-    accentColor: effectiveTheme.accentColor,
+    bgColor: shouldPersistThemeColors ? effectiveTheme.bgColor : ((store as any)?.bgColor ?? null),
+    textColor: shouldPersistThemeColors ? effectiveTheme.textColor : (store?.textColor ?? null),
+    cardBg: shouldPersistThemeColors ? effectiveTheme.cardBg : ((store as any)?.cardBg ?? null),
+    accentColor: shouldPersistThemeColors ? effectiveTheme.accentColor : ((store as any)?.accentColor ?? null),
     borderRadius: borderRadius,
     imgShape: imgShape,
-    isDark: effectiveTheme.isDark,
+    isDark: shouldPersistThemeColors ? effectiveTheme.isDark : ((store as any)?.isDark ?? null),
     catalogTypography: typography,
     cardStyle: cardStyle,
     bannerImage: bannerImage,

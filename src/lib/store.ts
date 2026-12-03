@@ -2083,6 +2083,18 @@ export const useApp = create<AppState>()(
         }
         return persistedState;
       },
+      merge: (persistedState: any, currentState: AppState) => {
+        const merged = { ...currentState, ...(persistedState || {}) };
+        // F61 (RF-61.5): Si el caché del panel proviene de antes de `estiloAnterior`,
+        // forzar recarga inmediata desde servidor (invalidar TTL de lastFetched).
+        if (
+          Array.isArray(merged.stores) &&
+          merged.stores.some((st: any) => typeof st?.estiloAnterior !== "boolean")
+        ) {
+          merged.lastFetched = null;
+        }
+        return merged;
+      },
       partialize: partializeAppState,
     },
   ),

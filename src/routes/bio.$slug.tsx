@@ -28,7 +28,12 @@ export function getLocalBioCache(slug: string): Store | null {
         sessionStorage.getItem(`dizi_bio_cache_${slug}`);
       if (!raw) return null;
       const parsed = JSON.parse(raw);
-      return parsed?.store || null;
+      const cachedStore = parsed?.store || null;
+      // F61 (RF-61.5): Descartar copias viejas sin `estiloAnterior` booleano.
+      if (!cachedStore || typeof cachedStore.estiloAnterior !== "boolean") {
+        return null;
+      }
+      return cachedStore;
     } catch {
       return null;
     }
