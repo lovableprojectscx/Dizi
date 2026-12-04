@@ -6,7 +6,7 @@
  */
 
 import { GRACE_DAYS, type Store } from "./types";
-import type { AppConfigState } from "./access-state";
+import { esInterna, type AppConfigState } from "./access-state";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const GRACE_PERIOD_MS = GRACE_DAYS * DAY_MS;
@@ -37,6 +37,8 @@ export type SemillaNoticeStoreInput = Pick<Store, "slug" | "plan"> & {
   planExpiresAt?: string | null;
   subscriptionStatus?: string | null;
   active?: boolean;
+  esInterna?: boolean | null;
+  es_interna?: boolean | null;
 };
 
 interface CalendarDateParts {
@@ -187,11 +189,8 @@ export function shouldShowSemillaNotice(
     return false;
   }
 
-  // 2. Excepciones: demos, pruebas zz-* e internas Ilimitado sin vencimiento
-  const slug = store.slug || "";
-  if (slug.endsWith("-demo")) return false;
-  if (slug.startsWith("zz-")) return false;
-  if (store.plan === "ilimitado" && !store.planExpiresAt) return false;
+  // 2. Excepciones: tiendas internas (es_interna, *-demo, zz-*, Ilimitado sin vencimiento)
+  if (esInterna(store)) return false;
 
   // 3. Grupo objetivo: Semilla directa o plan pagado/prueba que ya superó los 3 días de gracia
   if (store.plan === "semilla") {

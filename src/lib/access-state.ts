@@ -18,17 +18,40 @@ export interface AppConfigState {
 
 const GRACE_PERIOD_MS = 3 * 24 * 60 * 60 * 1000; // 3 días
 
+export type EsInternaStoreInput = Pick<Store, "slug" | "plan"> & {
+  planExpiresAt?: string | null;
+  esInterna?: boolean | null;
+  es_interna?: boolean | null;
+};
+
+/**
+ * RF-62.3: Fuente única de verdad en cliente para determinar si una tienda es interna.
+ * Incluye:
+ * - `es_interna = true` en BD (`esInterna` / `es_interna`)
+ * - Demos (`*-demo`)
+ * - Auditorías y pruebas (`zz-*`)
+ * - Cuentas internas con plan `ilimitado` sin vencimiento
+ */
+export function esInterna(store: EsInternaStoreInput | null | undefined): boolean {
+  if (!store) return false;
+  if (store.esInterna === true || store.es_interna === true) return true;
+  const slug = (store.slug || "").toLowerCase();
+  if (slug.endsWith("-demo")) return true;
+  if (slug.startsWith("zz-")) return true;
+  if (store.plan === "ilimitado" && !store.planExpiresAt) return true;
+  return false;
+}
+
 /**
  * Determina el estado de acceso de una tienda ('activa' | 'gracia' | 'pausa').
  * Espejo fiel de public.store_access_state() en Postgres.
  *
- * @param store Datos de la tienda (plan, slug, planExpiresAt).
+ * @param store Datos de la tienda (plan, slug, planExpiresAt, esInterna).
  * @param config Configuración global de la plataforma (pausaActiva, pausaDesde, semillaFin).
  * @param now Instante temporal de evaluación (permite pruebas deterministas).
  */
 export function getStoreAccessState(
-  store: Pick<Store, "slug" | "plan"> & {
-    planExpiresAt?: string | null;
+  store: EsInternaStoreInput & {
     subscriptionStatus?: string | null;
   },
   config: AppConfigState = { pausaActiva: false, pausaDesde: null, semillaFin: null },
@@ -36,19 +59,8 @@ export function getStoreAccessState(
 ): StoreAccessState {
   if (!store) return "pausa";
 
-  const slug = store.slug || "";
-
-  // 1. Excepciones: nunca se pausan
-  // (a) Demos (*-demo)
-  if (slug.endsWith("-demo")) {
-    return "activa";
-  }
-  // (b) Tiendas de auditoría o pruebas internas (zz-*)
-  if (slug.startsWith("zz-")) {
-    return "activa";
-  }
-  // (c) Cuentas internas (Ilimitado sin expiración)
-  if (store.plan === "ilimitado" && !store.planExpiresAt) {
+  // 1. Excepciones: tiendas internas nunca se pausan (RF-62.2 / RF-62.3)
+  if (esInterna(store)) {
     return "activa";
   }
 
