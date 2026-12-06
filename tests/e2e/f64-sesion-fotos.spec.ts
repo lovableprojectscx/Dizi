@@ -710,10 +710,20 @@ test.describe("F64 · Sesión, hora del dispositivo y subida de fotos", () => {
     const banner = page.getByTestId("banner-clock-skew");
     await expect(banner).toBeVisible();
 
-    // La usuaria corrige la hora (ahora coincide con el servidor)
+    // Caso 1: pulsa "Ya la corregí" pero sigue habiendo desfase → toast.error y aviso sigue visible
+    await banner.getByRole("button", { name: "Ya la corregí" }).click();
+    await expect(
+      page.getByText(
+        "La hora todavía no coincide. Revisa que 'hora automática' esté activada y vuelve a intentar.",
+      ),
+    ).toBeVisible();
+    await expect(banner).toBeVisible();
+
+    // Caso 2: la usuaria corrige la hora (ahora coincide con el servidor) → toast.success y aviso desaparece
     serverNow = clientNow.getTime();
     await banner.getByRole("button", { name: "Ya la corregí" }).click();
 
+    await expect(page.getByText("¡Listo! Ya puedes guardar.")).toBeVisible();
     await expect(banner).toHaveCount(0);
     await expect(page).toHaveURL(/\/admin\/configuracion/);
   });

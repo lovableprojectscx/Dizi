@@ -168,6 +168,26 @@ function AdminLayout() {
   const isClockSkewActive = hasClockSkew || sessionError === "clock_skew";
   const isSessionExpiredActive = !isClockSkewActive && sessionError === "session_expired";
 
+  const handleClockSkewOrLoginAction = async () => {
+    if (isClockSkewActive) {
+      const res = await checkClockSkew(fetch, CLOCK_SKEW_THRESHOLD_MS, true);
+      setHasClockSkew(res.hasSkew);
+      if (res.hasSkew) {
+        toast.error(
+          "La hora todavía no coincide. Revisa que 'hora automática' esté activada y vuelve a intentar.",
+        );
+      } else {
+        clearSessionError();
+        await fetchData(true);
+        toast.success("¡Listo! Ya puedes guardar.");
+      }
+      return;
+    }
+    clearSessionError();
+    await signOut().catch(() => {});
+    router.navigate({ to: "/login" });
+  };
+
   if (stores.length === 0) {
     return (
       <div className="flex h-screen w-full items-center justify-center bg-background p-4 text-center">
@@ -191,20 +211,7 @@ function AdminLayout() {
                 </p>
               </div>
               <Button
-                onClick={async () => {
-                  if (isClockSkewActive) {
-                    const res = await checkClockSkew(fetch, CLOCK_SKEW_THRESHOLD_MS, true);
-                    setHasClockSkew(res.hasSkew);
-                    if (!res.hasSkew) {
-                      clearSessionError();
-                      await fetchData(true);
-                    }
-                    return;
-                  }
-                  clearSessionError();
-                  await signOut().catch(() => {});
-                  router.navigate({ to: "/login" });
-                }}
+                onClick={handleClockSkewOrLoginAction}
                 className="mt-2 font-bold h-10 px-6"
               >
                 {isClockSkewActive ? "Ya la corregí" : "Entrar de nuevo"}
@@ -300,20 +307,7 @@ function AdminLayout() {
               <Button
                 size="sm"
                 variant="outline"
-                onClick={async () => {
-                  if (isClockSkewActive) {
-                    const res = await checkClockSkew(fetch, CLOCK_SKEW_THRESHOLD_MS, true);
-                    setHasClockSkew(res.hasSkew);
-                    if (!res.hasSkew) {
-                      clearSessionError();
-                      await fetchData(true);
-                    }
-                    return;
-                  }
-                  clearSessionError();
-                  await signOut().catch(() => {});
-                  router.navigate({ to: "/login" });
-                }}
+                onClick={handleClockSkewOrLoginAction}
                 className="h-8 font-bold text-xs shrink-0 border-amber-400 bg-white hover:bg-amber-100 text-amber-950 self-start sm:self-center"
               >
                 {isClockSkewActive ? "Ya la corregí" : "Entrar de nuevo"}
