@@ -132,6 +132,7 @@ import {
   Share2,
 } from "lucide-react";
 import { toast } from "sonner";
+import { classifySaveError } from "@/lib/save-errors";
 import { formatPrice } from "@/lib/whatsapp";
 import type { Category } from "@/lib/types";
 import { convertImageToWebP, convertImageUrlToWebP, createCard900FromFile } from "@/lib/image-utils";
@@ -821,9 +822,7 @@ function SingleProductDialog({
           `Llegaste al límite de tu plan (${limitNum} productos). Oculta alguno o mejora tu plan.`
         );
       } else {
-        toast.error(
-          err?.message || "Ocurrió un error al guardar el producto. Por favor intenta de nuevo."
-        );
+        toast.error(classifySaveError(err, { context: "product" }).message);
       }
     } finally {
       setSaving(false);
@@ -1519,7 +1518,7 @@ function CompleteProductsDialog({
       onOpenChange(false);
     } catch (err: any) {
       console.error("[CompleteProductsDialog] Error:", err);
-      toast.error(err?.message || "Ocurrió un error al guardar los productos.");
+      toast.error(classifySaveError(err, { context: "product" }).message);
     } finally {
       setSaving(false);
     }

@@ -2,6 +2,7 @@ import { Link, useRouter } from "@tanstack/react-router";
 import { useApp } from "@/lib/store";
 import { useState, useEffect, useMemo, useRef } from "react";
 import { toast } from "sonner";
+import { classifySaveError } from "@/lib/save-errors";
 import { convertImageToWebP } from "@/lib/image-utils";
 import { loadFontOnDemand } from "@/lib/fonts";
 import {
@@ -676,7 +677,7 @@ export function DisenoUnificadoPage() {
     } catch (err: any) {
       if (seq !== saveSeqRef.current) return;
       console.error("[save diseño unificado]", err);
-      toast.error(err?.message || "Error al guardar el diseño.", { id: toastId });
+      toast.error(classifySaveError(err, { context: "store" }).message, { id: toastId });
     } finally {
       if (seq === saveSeqRef.current) {
         setIsSaving(false);

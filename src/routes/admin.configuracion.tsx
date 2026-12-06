@@ -10,6 +10,7 @@ import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
 import { useState, useEffect } from "react";
 import { toast } from "sonner";
+import { classifySaveError } from "@/lib/save-errors";
 import {
   ImageIcon,
   Phone,
@@ -202,8 +203,8 @@ function ConfigPage() {
       }
 
       toast.success("Configuración guardada correctamente");
-    } catch {
-      toast.error("Error al guardar. Intenta de nuevo.");
+    } catch (err) {
+      toast.error(classifySaveError(err, { context: "store" }).message);
     } finally {
       setSaving(false);
     }

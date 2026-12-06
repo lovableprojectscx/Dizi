@@ -185,7 +185,7 @@ import {
   getCategorySlug,
   buildStoreUrl,
 } from "@/lib/category-link";
-import { shouldShowCategoryBar } from "@/lib/category-utils";
+import { getCategoriesWithVisibleProducts, shouldShowCategoryBar } from "@/lib/category-utils";
 import { getOfferBadgeText, getDiscount } from "@/lib/discount";
 import { WholesaleHint } from "./WholesaleHint";
 import { WholesaleTable } from "./WholesaleTable";
@@ -2031,9 +2031,10 @@ export function PublicCatalog({
     return productsWithImages.filter((p) => p.visible && !p.isSample).length === 0;
   }, [productsWithImages]);
 
-  const showCategoryBar = useMemo(() => {
-    return shouldShowCategoryBar(store.categories || [], productsWithImages);
+  const visibleCategories = useMemo(() => {
+    return getCategoriesWithVisibleProducts(store.categories || [], productsWithImages);
   }, [store.categories, productsWithImages]);
+  const showCategoryBar = visibleCategories.length >= 2;
 
   const hasVisibleSaleProducts = useMemo(() => {
     return productsWithImages.some((p) => p.visible && !p.isSample && p.isOnSale);
@@ -3895,7 +3896,7 @@ export function PublicCatalog({
                     </button>
                   )}
 
-                  {store.categories.map((c) => {
+                  {visibleCategories.map((c) => {
                     const { label } = parseCategoryName(c.name, c.icon);
                     const count = c.productCount !== undefined ? c.productCount : productsWithImages.filter((p) => p.categoryId === c.id).length;
                     return (
@@ -4068,7 +4069,7 @@ export function PublicCatalog({
                       </button>
                     )}
 
-                    {store.categories.map((c) => {
+                    {visibleCategories.map((c) => {
                       const { label } = parseCategoryName(c.name, c.icon);
                       const active = activeCat === c.id;
                       return (
@@ -4515,7 +4516,7 @@ export function PublicCatalog({
                               >
                                 Todos
                               </button>
-                              {store.categories.map((c) => {
+                              {visibleCategories.map((c) => {
                                 const { label } = parseCategoryName(c.name, c.icon);
                                 const active = activeCat === c.id;
                                 return (
@@ -7908,7 +7909,7 @@ export function PublicCatalog({
                           </button>
                         )}
 
-                        {store.categories.map((c) => {
+                        {visibleCategories.map((c) => {
                           const { label, iconKey } = parseCategoryName(c.name, c.icon);
                           const active = activeCat === c.id;
                           return (
@@ -9149,7 +9150,7 @@ export function PublicCatalog({
             themeVars={themeVars}
             cardRounded={cfg.cardRounded}
             headerStyle={cfg.headerStyle}
-            categories={store.categories || []}
+            categories={visibleCategories}
             showCategoryFilter={showCategoryBar}
             activeCat={activeCat}
             setActiveCat={setActiveCat}

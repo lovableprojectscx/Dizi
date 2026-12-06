@@ -5,6 +5,7 @@
  */
 
 import { createClient } from "@supabase/supabase-js";
+import { ImageUploadError } from "./save-errors";
 
 /**
  * URL de respaldo predeterminada del proyecto oficial de DIZI en Supabase.
@@ -222,8 +223,8 @@ export async function uploadBase64ToStorage(base64Data: string, path: string): P
       cacheControl: "31536000",
     });
 
-    if (res.error) {
-      console.warn("[uploadBase64ToStorage] Reintentando subida de imagen por parpadeo de red...", res.error);
+    if (res.error && isRetryableError(res.error)) {
+      console.warn("[uploadBase64ToStorage] Reintentando subida de imagen por error transitorio...", res.error);
       res = await supabase.storage.from("images").upload(cleanPath, blob, {
         contentType: mime,
         upsert: true,
@@ -231,7 +232,9 @@ export async function uploadBase64ToStorage(base64Data: string, path: string): P
       });
     }
 
-    if (res.error) throw res.error;
+    if (res.error) {
+      throw new ImageUploadError(res.error);
+    }
 
     const { data: urlData } = supabase.storage.from("images").getPublicUrl(res.data.path);
     return urlData.publicUrl.split("?")[0];
