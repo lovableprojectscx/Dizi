@@ -2623,6 +2623,10 @@ function ProductsPage() {
         name: finalName,
         icon: selectedIconKey,
       });
+      if (!createdCat?.id) {
+        toast.error("No se pudo crear la categoría");
+        return;
+      }
       setNewCatName("");
       setSelectedIconKey("");
       setCatDialogOpen(false);
@@ -3557,38 +3561,63 @@ function ProductsPage() {
                 )}
               </div>
               <div className="flex flex-col sm:flex-row gap-2 w-full max-w-sm pt-2">
-                {bulkResult.failed.length > 0 ? (
-                  <Button
-                    className="flex-1 min-h-[44px] text-xs font-bold rounded-xl"
-                    onClick={() => {
-                      setBulkDrafts((prev) => prev.filter((d) => d.status === "error"));
-                      setBulkResult(null);
-                    }}
-                  >
-                    Revisar fallidos ({bulkResult.failed.length})
-                  </Button>
-                ) : bulkResult.succeeded > 0 && !bulkResult.cancelled ? (
-                  <Button
-                    variant="outline"
-                    className="flex-1 min-h-[44px] text-xs font-bold rounded-xl"
-                    onClick={() => {
-                      setBulkResult(null);
-                      setBulkOpen(false);
-                      setCompleteProductsOpen(true);
-                    }}
-                  >
-                    Completar nombres y precios
-                  </Button>
-                ) : null}
-                <Button
-                  className="flex-1 min-h-[44px] text-xs font-bold rounded-xl bg-primary"
-                  onClick={() => {
-                    setBulkResult(null);
-                    setBulkOpen(false);
-                  }}
-                >
-                  Ver lista de productos
-                </Button>
+                {bulkResult.cancelled && bulkDrafts.length > 0 ? (
+                  <>
+                    <Button
+                      className="flex-1 min-h-[44px] text-xs font-bold rounded-xl bg-primary"
+                      onClick={() => {
+                        setBulkResult(null);
+                      }}
+                    >
+                      Subir las {bulkDrafts.length} que faltan
+                    </Button>
+                    <Button
+                      variant="outline"
+                      className="flex-1 min-h-[44px] text-xs font-bold rounded-xl"
+                      onClick={() => {
+                        setBulkResult(null);
+                        setBulkOpen(false);
+                      }}
+                    >
+                      Ver lista de productos
+                    </Button>
+                  </>
+                ) : (
+                  <>
+                    {bulkResult.failed.length > 0 ? (
+                      <Button
+                        className="flex-1 min-h-[44px] text-xs font-bold rounded-xl"
+                        onClick={() => {
+                          setBulkDrafts((prev) => prev.filter((d) => d.status === "error"));
+                          setBulkResult(null);
+                        }}
+                      >
+                        Revisar fallidos ({bulkResult.failed.length})
+                      </Button>
+                    ) : bulkResult.succeeded > 0 && !bulkResult.cancelled ? (
+                      <Button
+                        variant="outline"
+                        className="flex-1 min-h-[44px] text-xs font-bold rounded-xl"
+                        onClick={() => {
+                          setBulkResult(null);
+                          setBulkOpen(false);
+                          setCompleteProductsOpen(true);
+                        }}
+                      >
+                        Completar nombres y precios
+                      </Button>
+                    ) : null}
+                    <Button
+                      className="flex-1 min-h-[44px] text-xs font-bold rounded-xl bg-primary"
+                      onClick={() => {
+                        setBulkResult(null);
+                        setBulkOpen(false);
+                      }}
+                    >
+                      Ver lista de productos
+                    </Button>
+                  </>
+                )}
               </div>
             </div>
           ) : uploadingDrafts ? (
@@ -3710,13 +3739,13 @@ function ProductsPage() {
                             />
 
                             {/* Number indicator */}
-                            <span className="absolute bottom-1 left-1.5 bg-black/60 text-white text-[9px] px-1.5 py-0.5 rounded-md font-bold backdrop-blur-sm">
+                            <span className="absolute bottom-1 right-1 bg-black/60 text-white text-[9px] px-1.5 py-0.5 rounded-md font-bold backdrop-blur-sm">
                               #{idx + 1}
                             </span>
 
-                            {/* RF-63.5: Etiqueta Ya subida en miniatura duplicada */}
+                            {/* RF-63.5: Etiqueta Ya subida abajo a la izquierda */}
                             {isDuplicate && (
-                              <span className="absolute bottom-1 right-1 bg-amber-500 text-white text-[8px] px-1.5 py-0.5 rounded-md font-extrabold shadow-xs">
+                              <span className="absolute bottom-1 left-1 bg-amber-500 text-white text-[10px] leading-tight px-1.5 py-0.5 rounded-md font-extrabold shadow-xs">
                                 Ya subida
                               </span>
                             )}
@@ -3812,12 +3841,12 @@ function ProductsPage() {
                             className="h-full w-full object-cover select-none"
                           />
 
-                          <span className="absolute bottom-0.5 left-1 bg-black/60 text-white text-[8px] px-1 py-0.2 rounded font-bold backdrop-blur-sm">
+                          <span className="absolute bottom-0.5 right-1 bg-black/60 text-white text-[8px] px-1 py-0.2 rounded font-bold backdrop-blur-sm">
                             #{idx + 1}
                           </span>
 
                           {isDuplicate && (
-                            <span className="absolute top-0.5 right-0.5 bg-amber-500 text-white text-[7px] px-1 py-0.2 rounded font-extrabold shadow-xs">
+                            <span className="absolute bottom-1 left-1 bg-amber-500 text-white text-[10px] leading-tight px-1.5 py-0.5 rounded-md font-extrabold shadow-xs">
                               Ya subida
                             </span>
                           )}

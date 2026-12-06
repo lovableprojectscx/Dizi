@@ -6121,9 +6121,11 @@ export function PublicCatalog({
                   {/* Inline Horizontal Category Selector */}
                   <div className="space-y-3">
                     <div className="flex items-center justify-between gap-3">
-                      <h3 style={{ color: "var(--muted-foreground)" }} className="text-xs font-bold uppercase tracking-widest text-left">
-                        Categorías
-                      </h3>
+                      {showCategoryBar && (
+                        <h3 style={{ color: "var(--muted-foreground)" }} className="text-xs font-bold uppercase tracking-widest text-left">
+                          Categorías
+                        </h3>
+                      )}
                       {mode === "catalog" && hasPriceFilter && (
                         <button
                           type="button"

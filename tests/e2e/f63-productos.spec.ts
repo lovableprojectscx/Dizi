@@ -167,6 +167,7 @@ test.describe("F63 Correcciones · Puntos 1–9 (movil-android, 375px)", () => {
     await page.goto(`/t/${biteConOfertas.slug}`, { waitUntil: "domcontentloaded" });
     await expect(page.locator('button:has-text("Ver Todo")')).toBeVisible({ timeout: 20000 });
     await expect(page.locator('button:has-text("Ofertas")')).toBeVisible();
+    await expect(page.locator("h3", { hasText: /^Categorías$/i })).not.toBeVisible();
     await expect(page.getByRole("button", { name: "General", exact: true })).not.toBeVisible();
     await page.screenshot({ path: "test-results/f63-capturas/p1-bite-ofertas-1cat.png" });
 
@@ -372,6 +373,8 @@ test.describe("F63 Correcciones · Puntos 1–9 (movil-android, 375px)", () => {
     });
     const badges = page.locator("span:visible", { hasText: "Ya subida" });
     await expect(badges).toHaveCount(3);
+    const fontSizePx = await badges.first().evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+    expect(fontSizePx).toBeGreaterThanOrEqual(10);
     await page.screenshot({ path: "test-results/f63-capturas/p7-aviso-duplicado-etiquetas.png" });
   });
 
@@ -455,9 +458,14 @@ test.describe("F63 Correcciones · Puntos 1–9 (movil-android, 375px)", () => {
     await page.locator('button:has-text("Cancelar")').first().click();
 
     await expect(page.locator("text=/Carga cancelada\\./i")).toBeVisible({ timeout: 20000 });
+    const resumeBtn = page.locator('button:has-text("Subir las")');
+    await expect(resumeBtn).toBeVisible();
     await page.screenshot({ path: "test-results/f63-capturas/p4-resumen-cancelar.png" });
 
-    await page.locator('button:has-text("Ver lista de productos")').click();
+    // Clic en "Subir las N que faltan" vuelve a abrir la carga masiva con esos borradores
+    await resumeBtn.click();
+    await expect(page.locator('button:has-text("Confirmar Importación")')).toBeVisible({ timeout: 5000 });
+    await page.locator('[role="dialog"] > button:has(svg.lucide-x)').first().click();
     await expect(page.locator("text=Carga masiva en progreso")).toBeVisible({ timeout: 10000 });
     await expect(page.locator('button:has-text("Continuar editando")')).toBeVisible();
   });
@@ -553,6 +561,27 @@ test.describe("F63 Correcciones · Puntos 1–9 (movil-android, 375px)", () => {
     await expect(page.locator("text=Producto 1")).toBeVisible({ timeout: 20000 });
     await expect(page.locator("text=/^General$/i")).not.toBeVisible();
     await page.screenshot({ path: "test-results/f63-capturas/p6-tarjetas-sin-general-lookbook.png" });
+
+    // Diagonal + Ficha (modal) del producto
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+    const diagonalStore = makePublicStore({
+      slug: "zz-audit-f63-p6-diagonal",
+      model: "diagonal",
+      categories: [{ id: "cat-gen", name: "General", product_count: 2 }],
+      products: makeProductsWithPhotos(["cat-gen", "cat-gen"]),
+    });
+    await setupPublicStoreMock(page, diagonalStore);
+    await page.goto(`/t/${diagonalStore.slug}`, { waitUntil: "domcontentloaded" });
+    await expect(page.locator("text=Producto 1")).toBeVisible({ timeout: 20000 });
+    await expect(page.locator("text=/^General$/i")).not.toBeVisible();
+    await page.screenshot({ path: "test-results/f63-capturas/p6-tarjetas-sin-general-diagonal.png" });
+
+    // Abrir ficha (modal) del producto
+    await page.locator("text=Producto 1").first().click();
+    await expect(page.locator('[role="dialog"]')).toBeVisible({ timeout: 10000 });
+    await expect(page.locator('[role="dialog"] >> text=/^General$/i')).not.toBeVisible();
+    await expect(page.locator('[role="dialog"] >> text=/^Categoría$/i')).not.toBeVisible();
+    await page.screenshot({ path: "test-results/f63-capturas/p6-ficha-sin-general.png" });
   });
 
   test("8. Crear primera categoría propia cuando solo existe General con productos: ofrece mover y borrar; 'No, gracias' deja todo igual", async ({
@@ -591,6 +620,10 @@ test.describe("F63 Correcciones · Puntos 1–9 (movil-android, 375px)", () => {
         });
       }
       if (url.includes("/rest/v1/categories") && method === "POST") {
+        if ((page as any).__failCatCreateOnce) {
+          (page as any).__failCatCreateOnce = false;
+          return route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ message: "Create cat error" }) });
+        }
         const body = req.postDataJSON() as any;
         const row = Array.isArray(body) ? body[0] : body;
         const created = { id: "cat-polos", name: row.name, store_id: STORE_ID };
@@ -610,9 +643,16 @@ test.describe("F63 Correcciones · Puntos 1–9 (movil-android, 375px)", () => {
     await expect(page.locator('button:has-text("Cambiar nombre")').first()).toBeVisible({ timeout: 20000 });
     await page.screenshot({ path: "test-results/f63-capturas/p8-lista-categorias-cambiar-nombre.png" });
 
-    // Crear categoría "Polos"
+    // Caso fallo en upsertCategory: solo muestra error, sin éxito ni diálogo de mover General
+    (page as any).__failCatCreateOnce = true;
     await page.locator('button:has-text("Nueva Categoría")').click();
     await page.locator("#cat-name").fill("Polos");
+    await page.locator('button:has-text("Crear Categoría")').click();
+    await expect(page.locator("text=No se pudo crear la categoría")).toBeVisible({ timeout: 10000 });
+    await expect(page.locator("text=Categoría creada con éxito")).not.toBeVisible();
+    await expect(page.locator("text=¿Mover tus 2 productos")).not.toBeVisible();
+
+    // Crear categoría "Polos" con éxito
     await page.locator('button:has-text("Crear Categoría")').click();
 
     await expect(page.locator("text=¿Mover tus 2 productos de General a Polos?")).toBeVisible({
