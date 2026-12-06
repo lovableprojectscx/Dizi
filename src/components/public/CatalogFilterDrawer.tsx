@@ -25,6 +25,7 @@ export interface CatalogFilterDrawerProps {
   onResetPriceFilter: () => void;
   priceFilterSlot?: React.ReactNode;
   drawerCount: number;
+  showCategoryFilter?: boolean;
 }
 
 export default function CatalogFilterDrawer({
@@ -42,6 +43,7 @@ export default function CatalogFilterDrawer({
   onResetPriceFilter,
   priceFilterSlot,
   drawerCount,
+  showCategoryFilter = true,
 }: CatalogFilterDrawerProps) {
   return (
     <Drawer open={open} onOpenChange={onOpenChange}>
@@ -86,6 +88,7 @@ export default function CatalogFilterDrawer({
 
         <div className="overflow-y-auto flex-1 px-4 py-5 space-y-6">
           {/* ── Categorías ── */}
+          {showCategoryFilter && (
           <div className="space-y-3">
             <p
               className="text-xs font-black uppercase tracking-widest"
@@ -138,6 +141,7 @@ export default function CatalogFilterDrawer({
               ))}
             </div>
           </div>
+          )}
 
           {/* ── Precio ── */}
           {hasPriceFilter && priceFilterSlot && (
