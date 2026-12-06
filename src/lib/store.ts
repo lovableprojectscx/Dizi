@@ -317,7 +317,7 @@ interface AppState {
   /** Extiende la vigencia del plan de una tienda en N meses adicionales */
   extendSubscription: (storeId: string, monthsToAdd: number) => Promise<void>;
   /** Inserta o actualiza un producto con diffing y versión optimista */
-  upsertProduct: (storeId: string, product: Product, baseProduct?: Product) => Promise<void>;
+  upsertProduct: (storeId: string, product: Product, baseProduct?: Product) => Promise<Product | void>;
   /** Elimina un producto y limpia sus imágenes en Supabase Storage */
   deleteProduct: (storeId: string, productId: string) => void;
   /** Alterna la visibilidad pública de un producto */
@@ -325,7 +325,7 @@ interface AppState {
   /** Intercambia el orden visual de dos productos con debounce de sincronización */
   swapProductsOrder: (storeId: string, index1: number, index2: number) => Promise<void>;
   /** Inserta o renombra una categoría de la tienda */
-  upsertCategory: (storeId: string, cat: Category) => void;
+  upsertCategory: (storeId: string, cat: Category) => Promise<Category | void>;
   /** Elimina una categoría de la tienda */
   deleteCategory: (storeId: string, catId: string) => void;
   /** Mueve todos los productos de una categoría a otra y luego elimina la categoría origen */
@@ -449,6 +449,11 @@ export function getActiveReferencedPaths(store: Record<string, any>, storeId: st
   if (Array.isArray(store.products)) {
     store.products.forEach((pr: any) => {
       add(pr.image);
+      if (pr.image) {
+        getProductStoragePathsToDelete(pr.image, pr.cardImageExt).forEach((derived) => {
+          if (derived.startsWith(`${storeId}/`)) referenced.add(derived);
+        });
+      }
       if (Array.isArray(pr.variations)) {
         pr.variations.forEach((v: any) => add(v.image));
       }
@@ -1647,6 +1652,7 @@ export const useApp = create<AppState>()(
               }
             }).catch(() => {});
           }
+          return p;
         } catch (error) {
           console.error("[upsertProduct] Error:", error);
           throw error;
@@ -1659,21 +1665,39 @@ export const useApp = create<AppState>()(
           const store = get().stores.find((st) => st.id === storeId);
           const product = store?.products.find((p) => p.id === productId);
 
-          // RF-63.6: Eliminar los 3 archivos físicos del storage (original, _thumb, _c900)
-          const filesToRemove = getProductStoragePathsToDelete(product?.image, product?.cardImageExt);
-          if (filesToRemove.length > 0) {
+          // 1. Primero eliminar la fila del producto en la base de datos
+          const { error } = await supabase.from("products").delete().eq("id", productId);
+          if (error) throw error;
+
+          const storeWithoutDeletedProduct = {
+            ...(store || {}),
+            products: (store?.products || []).filter((p) => p.id !== productId),
+          };
+
+          // 2. Solo si la fila se borró con éxito, eliminar archivos en Storage protegidos por filterSafeFilesToDelete
+          const candidateMainFiles = getProductStoragePathsToDelete(
+            product?.image,
+            product?.cardImageExt,
+          );
+          const safeMainFiles =
+            candidateMainFiles.length > 0
+              ? filterSafeFilesToDelete(candidateMainFiles, storeWithoutDeletedProduct, storeId)
+              : [];
+          if (safeMainFiles.length > 0) {
             try {
-              console.log(`[deleteProduct] Eliminando imágenes del storage:`, filesToRemove);
-              const { error: removeError } = await supabase.storage.from("images").remove(filesToRemove);
+              console.log(`[deleteProduct] Eliminando imágenes del storage:`, safeMainFiles);
+              const { error: removeError } = await supabase.storage
+                .from("images")
+                .remove(safeMainFiles);
               if (removeError) {
                 console.error(
-                  "[deleteProduct] Falló la eliminación de archivos en storage (se continúa con el borrado del producto):",
+                  "[deleteProduct] Falló la eliminación de archivos en storage (producto ya eliminado):",
                   removeError,
                 );
               }
             } catch (err) {
               console.error(
-                "[deleteProduct] Falló la eliminación de la imagen en storage (se continúa con el borrado del producto):",
+                "[deleteProduct] Falló la eliminación de la imagen en storage (producto ya eliminado):",
                 err,
               );
             }
@@ -1690,11 +1714,11 @@ export const useApp = create<AppState>()(
                 }
               }
               if (varFilesToRemove.length > 0) {
-                const storeWithoutDeletedProduct = {
-                  ...(store || {}),
-                  products: (store?.products || []).filter((p) => p.id !== productId),
-                };
-                const safeVarFiles = filterSafeFilesToDelete(varFilesToRemove, storeWithoutDeletedProduct, storeId);
+                const safeVarFiles = filterSafeFilesToDelete(
+                  varFilesToRemove,
+                  storeWithoutDeletedProduct,
+                  storeId,
+                );
                 if (safeVarFiles.length > 0) {
                   supabase.storage.from("images").remove(safeVarFiles).catch(() => {});
                 }
@@ -1703,9 +1727,6 @@ export const useApp = create<AppState>()(
               console.warn("[deleteProduct] Falló la eliminación de imágenes de variación:", err);
             }
           }
-
-          const { error } = await supabase.from("products").delete().eq("id", productId);
-          if (error) throw error;
 
           set((s) => ({
             stores: s.stores.map((st) =>
@@ -1853,6 +1874,7 @@ export const useApp = create<AppState>()(
           const st = useApp.getState().stores.find((s) => s.id === storeId);
           if (st?.slug) invalidateStorePublicCache(st.slug);
           toast.success("Categoria guardada");
+          return savedCat;
         } catch (error) {
           console.error("[upsertCategory] Error:", error);
           toast.error("Error al guardar categoria");
@@ -1911,6 +1933,8 @@ export const useApp = create<AppState>()(
                   : st,
               ),
             }));
+            const st = useApp.getState().stores.find((s) => s.id === storeId);
+            if (st?.slug) invalidateStorePublicCache(st.slug);
             console.error("[moveProductsAndDeleteCategory] Error al eliminar categoría después de mover:", delError);
             toast.error("Los productos se movieron, pero no se pudo eliminar la categoría");
             return false;

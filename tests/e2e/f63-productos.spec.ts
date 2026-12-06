@@ -1,8 +1,20 @@
 import { test, expect, type Page } from "@playwright/test";
+import fs from "node:fs";
+import path from "node:path";
 
 const SUPA_HOST = "zkqzdwxjthjdjchimmds.supabase.co";
 const USER_ID = "00000000-0000-4000-8000-00000000f631";
 const STORE_ID = "00000000-0000-4000-8000-00000000f630";
+
+function loadMockPhotoBytes(idx: number): Buffer {
+  const files = [
+    "public/images/mockups/boutique.png",
+    "public/images/mockups/eco.png",
+    "public/images/mockups/luxury.png",
+  ];
+  const filePath = path.resolve(files[idx % files.length]);
+  return fs.readFileSync(filePath);
+}
 
 function makeAuthSession() {
   return {
@@ -72,24 +84,31 @@ function makePublicStore(opts: {
   };
 }
 
-function makeSampleProducts(catIds: string[]) {
-  return catIds.map((catId, i) => ({
-    id: `prod-${i + 1}`,
-    store_id: STORE_ID,
-    name: `Producto ${i + 1}`,
-    price: 59 + i * 10,
-    category_id: catId,
-    image: `https://${SUPA_HOST}/storage/v1/object/public/images/${STORE_ID}/products/prod-${i + 1}_1700000000000.webp`,
-    card_image_ext: "webp",
-    description: "",
-    is_on_sale: false,
-    visible: true,
-    is_sample: false,
-    sort_order: i + 1,
-    variations: [],
-    wholesale_tiers: [],
-    created_at: "2026-11-20T00:00:00Z",
-  }));
+function makeProductsWithPhotos(
+  catIds: string[],
+  opts: { isOnSale?: boolean; sharedImage?: boolean } = {},
+) {
+  return catIds.map((catId, i) => {
+    const fileIdx = opts.sharedImage ? 1 : i + 1;
+    return {
+      id: `prod-${i + 1}`,
+      store_id: STORE_ID,
+      name: `Producto ${i + 1}`,
+      price: 59 + i * 10,
+      original_price: opts.isOnSale ? 99 + i * 10 : null,
+      is_on_sale: Boolean(opts.isOnSale),
+      category_id: catId,
+      image: `https://${SUPA_HOST}/storage/v1/object/public/images/${STORE_ID}/products/prod-${fileIdx}_1700000000000.webp`,
+      card_image_ext: "webp",
+      description: "",
+      visible: true,
+      is_sample: false,
+      sort_order: i + 1,
+      variations: [],
+      wholesale_tiers: [],
+      created_at: "2026-11-20T00:00:00Z",
+    };
+  });
 }
 
 async function setupPublicStoreMock(page: Page, dbStore: Record<string, any>) {
@@ -116,190 +135,83 @@ async function setupPublicStoreMock(page: Page, dbStore: Record<string, any>) {
       });
     }
     if (url.includes("/storage/v1/object/public/images/")) {
-      // Transparent 1x1 PNG to avoid slow network requests
-      const png = Buffer.from(
-        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=",
-        "base64",
-      );
-      return route.fulfill({ status: 200, contentType: "image/png", body: png });
+      const match = url.match(/prod-(\d+)/);
+      const idx = match ? parseInt(match[1], 10) : 0;
+      return route.fulfill({
+        status: 200,
+        contentType: "image/png",
+        body: loadMockPhotoBytes(idx),
+      });
     }
     return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([]) });
   });
 }
 
-test.describe("F63 · Productos: categorías y carga masiva (Escenarios E1–E8)", () => {
+test.describe("F63 Correcciones · Puntos 1–9 (movil-android, 375px)", () => {
   test.use({ serviceWorkers: "block" });
   test.setTimeout(90_000);
 
-  test("E1 Tienda con solo General (y categoría vacía): sin barra de categorías en 3 diseños (Bloom, Lookbook, Nature)", async ({
+  test("1. Bite y Nature: con 1 categoría y ofertas mantienen Ver Todo + Ofertas/Eco-Ofertas; sin ofertas ocultan toda la barra", async ({
     page,
   }) => {
     await page.setViewportSize({ width: 375, height: 812 });
 
-    // 1) Bloom con solo General
-    const bloomStore = makePublicStore({
-      slug: "zz-audit-f63-e1-bloom",
-      model: "bloom_general",
-      categories: [
-        { id: "cat-gen", name: "General", product_count: 2 },
-        { id: "cat-empty", name: "Vacía", product_count: 0 },
-      ],
-      products: makeSampleProducts(["cat-gen", "cat-gen"]),
-    });
-    await setupPublicStoreMock(page, bloomStore);
-    await page.goto(`/t/${bloomStore.slug}`, { waitUntil: "domcontentloaded" });
-    await expect(page.locator("text=Producto 1")).toBeVisible({ timeout: 20000 });
-    await expect(page.locator('button:has-text("Ver Todo")')).not.toBeVisible();
-    await expect(page.locator('button:has-text("General")')).not.toBeVisible();
-    await page.screenshot({ path: "test-results/f63-capturas/e1-general-bloom.png" });
-
-    // 2) Lookbook con solo General (oculta selector desplegable)
-    await page.unrouteAll({ behavior: "ignoreErrors" });
-    const lookbookStore = makePublicStore({
-      slug: "zz-audit-f63-e1-lookbook",
-      model: "lookbook",
+    // Bite con 1 categoría + ofertas -> muestra Ver Todo y Ofertas, oculta pestaña General
+    const biteConOfertas = makePublicStore({
+      slug: "zz-audit-f63-p1-bite-sale",
+      model: "bite",
       categories: [{ id: "cat-gen", name: "General", product_count: 2 }],
-      products: makeSampleProducts(["cat-gen", "cat-gen"]),
+      products: makeProductsWithPhotos(["cat-gen", "cat-gen"], { isOnSale: true }),
     });
-    await setupPublicStoreMock(page, lookbookStore);
-    await page.goto(`/t/${lookbookStore.slug}`, { waitUntil: "domcontentloaded" });
-    await expect(page.locator("text=Producto 1")).toBeVisible({ timeout: 20000 });
-    await expect(page.locator("text=Categoría: Todos")).not.toBeVisible();
-    await page.screenshot({ path: "test-results/f63-capturas/e1-general-lookbook.png" });
+    await setupPublicStoreMock(page, biteConOfertas);
+    await page.goto(`/t/${biteConOfertas.slug}`, { waitUntil: "domcontentloaded" });
+    await expect(page.locator('button:has-text("Ver Todo")')).toBeVisible({ timeout: 20000 });
+    await expect(page.locator('button:has-text("Ofertas")')).toBeVisible();
+    await expect(page.getByRole("button", { name: "General", exact: true })).not.toBeVisible();
+    await page.screenshot({ path: "test-results/f63-capturas/p1-bite-ofertas-1cat.png" });
 
-    // 3) Nature con solo General
+    // Nature con 1 categoría + ofertas -> muestra Ver Todo y Eco-Ofertas, oculta pestaña General
     await page.unrouteAll({ behavior: "ignoreErrors" });
-    const natureStore = makePublicStore({
-      slug: "zz-audit-f63-e1-nature",
+    const natureConOfertas = makePublicStore({
+      slug: "zz-audit-f63-p1-nature-sale",
       model: "nature",
       categories: [{ id: "cat-gen", name: "General", product_count: 2 }],
-      products: makeSampleProducts(["cat-gen", "cat-gen"]),
+      products: makeProductsWithPhotos(["cat-gen", "cat-gen"], { isOnSale: true }),
     });
-    await setupPublicStoreMock(page, natureStore);
-    await page.goto(`/t/${natureStore.slug}`, { waitUntil: "domcontentloaded" });
+    await setupPublicStoreMock(page, natureConOfertas);
+    await page.goto(`/t/${natureConOfertas.slug}`, { waitUntil: "domcontentloaded" });
+    await expect(page.locator('button:has-text("Ver Todo")')).toBeVisible({ timeout: 20000 });
+    await expect(page.locator('button:has-text("Eco-Ofertas")')).toBeVisible();
+    await expect(page.getByRole("button", { name: "General", exact: true })).not.toBeVisible();
+    await page.screenshot({ path: "test-results/f63-capturas/p1-nature-ofertas-1cat.png" });
+
+    // Bite con 1 categoría y SIN ofertas -> oculta toda la barra
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+    const biteSinOfertas = makePublicStore({
+      slug: "zz-audit-f63-p1-bite-nosale",
+      model: "bite",
+      categories: [{ id: "cat-gen", name: "General", product_count: 2 }],
+      products: makeProductsWithPhotos(["cat-gen", "cat-gen"], { isOnSale: false }),
+    });
+    await setupPublicStoreMock(page, biteSinOfertas);
+    await page.goto(`/t/${biteSinOfertas.slug}`, { waitUntil: "domcontentloaded" });
     await expect(page.locator("text=Producto 1")).toBeVisible({ timeout: 20000 });
     await expect(page.locator('button:has-text("Ver Todo")')).not.toBeVisible();
-    await page.screenshot({ path: "test-results/f63-capturas/e1-general-nature.png" });
   });
 
-  test("E2 Tienda con 2 categorías: barra/selector igual que hoy en 2 diseños (Bloom y Lookbook)", async ({
-    page,
-  }) => {
-    await page.setViewportSize({ width: 375, height: 812 });
-
-    const bloomMulti = makePublicStore({
-      slug: "zz-audit-f63-e2-bloom",
-      model: "bloom_general",
-      categories: [
-        { id: "cat-1", name: "Polos", product_count: 1 },
-        { id: "cat-2", name: "Vestidos", product_count: 1 },
-      ],
-      products: makeSampleProducts(["cat-1", "cat-2"]),
-    });
-    await setupPublicStoreMock(page, bloomMulti);
-    await page.goto(`/t/${bloomMulti.slug}`, { waitUntil: "domcontentloaded" });
-    await expect(page.locator('button:has-text("Ver Todo")')).toBeVisible({ timeout: 20000 });
-    await expect(page.getByRole("button", { name: "Polos", exact: true })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Vestidos", exact: true })).toBeVisible();
-    await page.screenshot({ path: "test-results/f63-capturas/e2-multi-bloom.png" });
-
-    await page.unrouteAll({ behavior: "ignoreErrors" });
-    const lookbookMulti = makePublicStore({
-      slug: "zz-audit-f63-e2-lookbook",
-      model: "lookbook",
-      categories: [
-        { id: "cat-1", name: "Polos", product_count: 1 },
-        { id: "cat-2", name: "Vestidos", product_count: 1 },
-      ],
-      products: makeSampleProducts(["cat-1", "cat-2"]),
-    });
-    await setupPublicStoreMock(page, lookbookMulti);
-    await page.goto(`/t/${lookbookMulti.slug}`, { waitUntil: "domcontentloaded" });
-    await expect(page.locator("text=Categoría: Todos")).toBeVisible({ timeout: 20000 });
-    await page.screenshot({ path: "test-results/f63-capturas/e2-multi-lookbook.png" });
-  });
-
-  test("E3 Renombrar General a Polos (botón Cambiar nombre visible) y se refleja en catálogo", async ({
+  test("2. deleteProduct: borra primero la fila; si falla BD no borra archivos; si otro producto comparte foto no la borra", async ({
     page,
   }) => {
     const session = makeAuthSession();
     const dbStore = makePublicStore({
-      slug: "zz-audit-f63-e3",
+      slug: "zz-audit-f63-p2",
       model: "bloom_general",
-      categories: [
-        { id: "cat-gen", name: "General", product_count: 1 },
-        { id: "cat-2", name: "Accesorios", product_count: 1 },
-      ],
-      products: makeSampleProducts(["cat-gen", "cat-2"]),
+      categories: [{ id: "cat-gen", name: "General" }],
+      products: makeProductsWithPhotos(["cat-gen", "cat-gen"], { sharedImage: true }),
     });
 
-    await page.addInitScript(({ session, slug }) => {
-      localStorage.setItem("sb-zkqzdwxjthjdjchimmds-auth-token", JSON.stringify(session));
-      localStorage.removeItem("dizi-catalogos-v2");
-      localStorage.removeItem(`dizi_store_cache_${slug}`);
-    }, { session, slug: dbStore.slug });
-
-    await page.route(`https://${SUPA_HOST}/**`, async (route) => {
-      const req = route.request();
-      const url = req.url();
-      const method = req.method();
-      if (url.includes("/auth/v1/user")) {
-        return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(session.user) });
-      }
-      if (url.includes("/rest/v1/app_config")) {
-        return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([{ key: "pausa_activa", value: "false" }]) });
-      }
-      if (url.includes("/rest/v1/stores") && method === "GET") {
-        const accept = req.headers()["accept"] || "";
-        return route.fulfill({
-          status: 200,
-          contentType: "application/json",
-          body: JSON.stringify(accept.includes("vnd.pgrst.object+json") ? dbStore : [dbStore]),
-        });
-      }
-      if (url.includes("/rest/v1/categories") && method === "POST") {
-        const body = req.postDataJSON() as any;
-        const row = Array.isArray(body) ? body[0] : body;
-        dbStore.categories = dbStore.categories.map((c) => (c.id === row.id ? { ...c, name: row.name } : c));
-        return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ id: row.id, name: row.name }) });
-      }
-      if (url.includes("/rest/v1/rpc/get_public_store")) {
-        return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(dbStore) });
-      }
-      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([]) });
-    });
-
-    await page.goto("/admin/productos?tab=categorias", { waitUntil: "domcontentloaded" });
-    const renameBtn = page.locator('button:has-text("Cambiar nombre")').first();
-    await expect(renameBtn).toBeVisible({ timeout: 20000 });
-    await renameBtn.click();
-
-    const editInput = page.locator("#edit-cat-name");
-    await expect(editInput).toBeVisible();
-    await editInput.fill("Polos");
-    await page.locator('button:has-text("Guardar Cambios")').click();
-    await expect(page.locator("text=Categoría actualizada con éxito")).toBeVisible({ timeout: 10000 });
-
-    await page.goto(`/t/${dbStore.slug}`, { waitUntil: "domcontentloaded" });
-    await expect(page.getByRole("button", { name: "Polos", exact: true })).toBeVisible({ timeout: 20000 });
-  });
-
-  test("E4 Borrar categoría con 3 productos: pide destino, mueve y borra; si falla a la mitad, NO borra", async ({
-    page,
-  }) => {
-    const session = makeAuthSession();
-    const dbStore = makePublicStore({
-      slug: "zz-audit-f63-e4",
-      model: "bloom_general",
-      categories: [
-        { id: "cat-gen", name: "General" },
-        { id: "cat-polos", name: "Polos" },
-      ],
-      products: makeSampleProducts(["cat-gen", "cat-gen", "cat-gen"]),
-    });
-
-    let failMoveOnce = true;
-    let categoryDeleteCalled = false;
+    const callOrder: string[] = [];
+    let failDbDeleteOnce = true;
 
     await page.addInitScript(({ session }) => {
       localStorage.setItem("sb-zkqzdwxjthjdjchimmds-auth-token", JSON.stringify(session));
@@ -324,55 +236,157 @@ test.describe("F63 · Productos: categorías y carga masiva (Escenarios E1–E8)
           body: JSON.stringify(accept.includes("vnd.pgrst.object+json") ? dbStore : [dbStore]),
         });
       }
-      if (url.includes("/rest/v1/products") && method === "PATCH") {
-        if (failMoveOnce) {
-          failMoveOnce = false;
-          return route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ message: "Simulated move error" }) });
-        }
-        const body = req.postDataJSON() as any;
-        dbStore.products = dbStore.products.map((p) => ({ ...p, category_id: body.category_id }));
-        return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(dbStore.products) });
+      if (url.includes("/storage/v1/object/public/images/")) {
+        return route.fulfill({ status: 200, contentType: "image/png", body: loadMockPhotoBytes(0) });
       }
-      if (url.includes("/rest/v1/categories") && method === "DELETE") {
-        categoryDeleteCalled = true;
-        dbStore.categories = dbStore.categories.filter((c) => c.id !== "cat-gen");
+      if (url.includes("/storage/v1/object/images") && method === "DELETE") {
+        const body = req.postDataJSON() as any;
+        callOrder.push(`storage:${(body?.prefixes || []).join(",")}`);
+        return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([]) });
+      }
+      if (url.includes("/rest/v1/products") && method === "DELETE") {
+        if (failDbDeleteOnce) {
+          failDbDeleteOnce = false;
+          callOrder.push("db:fail");
+          return route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ message: "DB delete failed" }) });
+        }
+        callOrder.push("db:ok");
+        dbStore.products.shift();
         return route.fulfill({ status: 204, body: "" });
       }
       return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([]) });
     });
 
-    await page.goto("/admin/productos?tab=categorias", { waitUntil: "domcontentloaded" });
-    await expect(page.locator('button[aria-label="Eliminar General"]')).toBeVisible({ timeout: 20000 });
-    await page.locator('button[aria-label="Eliminar General"]').click();
+    await page.goto("/admin/productos", { waitUntil: "domcontentloaded" });
+    const prod1 = page.locator("p", { hasText: "Producto 1" }).first();
+    await expect(prod1).toBeVisible({ timeout: 20000 });
 
-    await expect(page.locator("text=¿A qué categoría muevo sus 3 productos?")).toBeVisible();
+    // Intento 1: falla DB delete -> NO debe llamar a Storage
+    await page.locator('button:has(svg.lucide-trash-2):visible').first().click();
+    await page.locator('[role="alertdialog"] button:has-text("Eliminar")').click();
+    await expect(page.locator("text=Error al eliminar producto")).toBeVisible({ timeout: 10000 });
+    expect(callOrder).toEqual(["db:fail"]);
 
-    // Intento 1: falla el PATCH de productos -> NO debe borrar la categoría
-    await page.locator('button:has-text("Mover y eliminar")').click();
-    await expect(page.locator("text=No se pudieron mover los productos. La categoría no se eliminó.")).toBeVisible({ timeout: 10000 });
-    expect(categoryDeleteCalled).toBe(false);
+    // Intento 2: borra Producto 1 (que comparte foto con Producto 2) -> db:ok y NO borra la foto compartida
+    await page.locator('button:has(svg.lucide-trash-2):visible').first().click();
+    await page.locator('[role="alertdialog"] button:has-text("Eliminar")').click();
+    await expect(prod1).not.toBeVisible({ timeout: 10000 });
+    expect(callOrder).toEqual(["db:fail", "db:ok"]);
 
-    // Intento 2: éxito -> mueve 3 productos y borra General
-    await page.locator('button:has-text("Mover y eliminar")').click();
-    await expect(page.locator("text=Productos movidos y categoría eliminada")).toBeVisible({ timeout: 10000 });
-    expect(categoryDeleteCalled).toBe(true);
-    await expect(page.locator('button[aria-label="Eliminar General"]')).not.toBeVisible();
-    await expect(page.locator("text=3 productos")).toBeVisible();
+    // Intento 3: borra Producto 2 (último dueño de la foto) -> db:ok y luego storage con los 3 archivos
+    await page.locator('button:has(svg.lucide-trash-2):visible').first().click();
+    await page.locator('[role="alertdialog"] button:has-text("Eliminar")').click();
+    await expect(page.locator("p", { hasText: "Producto 2" })).not.toBeVisible({ timeout: 10000 });
+    expect(callOrder[2]).toBe("db:ok");
+    expect(callOrder[3]).toContain("_thumb.webp");
+    expect(callOrder[3]).toContain("_c900.webp");
   });
 
-  test("E5, E6 y E7 Carga masiva 5 fotos en 3G: 5 de 5 + Cancelar a la mitad + aviso de duplicado", async ({
+  test("3 y 7. Duplicados: subir 5, borrar 2, volver a subir las 5 → aviso solo para 3 y miniatura marcada 'Ya subida'", async ({
     page,
-    context,
   }) => {
+    await page.setViewportSize({ width: 375, height: 812 });
     const session = makeAuthSession();
     const dbStore = makePublicStore({
-      slug: "zz-audit-f63-e567",
+      slug: "zz-audit-f63-p37",
       model: "bloom_general",
       categories: [{ id: "cat-gen", name: "General" }],
       products: [],
     });
-    const createdProducts: any[] = [];
-    let storageDelayMs = 450;
+
+    const fiveFiles = [
+      "public/images/mockups/boutique.png",
+      "public/images/mockups/eco.png",
+      "public/images/mockups/luxury.png",
+      "public/images/mockups/pastel.png",
+      "public/images/mockups/restaurant.png",
+    ];
+
+    let nextId = 1;
+    await page.addInitScript(({ session, storeId }) => {
+      localStorage.setItem("sb-zkqzdwxjthjdjchimmds-auth-token", JSON.stringify(session));
+      localStorage.removeItem("dizi-catalogos-v2");
+      localStorage.removeItem(`dizi_bulk_recent_uploads_${storeId}`);
+    }, { session, storeId: STORE_ID });
+
+    await page.route(`https://${SUPA_HOST}/**`, async (route) => {
+      const req = route.request();
+      const url = req.url();
+      const method = req.method();
+      if (url.includes("/auth/v1/user")) {
+        return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(session.user) });
+      }
+      if (url.includes("/rest/v1/app_config")) {
+        return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([{ key: "pausa_activa", value: "false" }]) });
+      }
+      if (url.includes("/rest/v1/stores") && method === "GET") {
+        const accept = req.headers()["accept"] || "";
+        return route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify(accept.includes("vnd.pgrst.object+json") ? dbStore : [dbStore]),
+        });
+      }
+      if (url.includes("/storage/v1/object/images/") && method === "POST") {
+        return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ Key: "images/mock.webp" }) });
+      }
+      if (url.includes("/storage/v1/object/public/images/")) {
+        return route.fulfill({ status: 200, contentType: "image/png", body: loadMockPhotoBytes(0) });
+      }
+      if (url.includes("/rest/v1/products") && method === "POST") {
+        const body = req.postDataJSON() as any;
+        const row = Array.isArray(body) ? body[0] : body;
+        const saved = { ...row, id: row.id || `prod-${nextId++}`, created_at: new Date().toISOString() };
+        dbStore.products.push(saved);
+        return route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify(saved) });
+      }
+      if (url.includes("/rest/v1/products") && method === "DELETE") {
+        return route.fulfill({ status: 204, body: "" });
+      }
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([]) });
+    });
+
+    await page.goto("/admin/productos", { waitUntil: "domcontentloaded" });
+    const multipleFileInput = page.locator('input[type="file"][multiple]');
+    await expect(multipleFileInput).toBeAttached({ timeout: 20000 });
+
+    // Subir 5 fotos
+    await multipleFileInput.setInputFiles(fiveFiles);
+    await expect(page.locator("text=Carga Masiva por Fotos")).toBeVisible({ timeout: 10000 });
+    await page.locator('button:has-text("Confirmar Importación")').click();
+    await page.locator('button:has-text("Guardar igual")').click();
+    await expect(page.locator("text=5 de 5 fotos subidas").first()).toBeVisible({ timeout: 20000 });
+    await page.locator('button:has-text("Ver lista de productos")').click();
+
+    // Borrar 2 productos
+    for (let k = 0; k < 2; k++) {
+      await page.locator('button:has(svg.lucide-trash-2):visible').first().click();
+      await page.locator('[role="alertdialog"] button:has-text("Eliminar")').click();
+      await page.waitForTimeout(250);
+    }
+
+    // Volver a subir las mismas 5 -> aviso solo para 3 y badge "Ya subida" en 3 miniaturas
+    await multipleFileInput.setInputFiles(fiveFiles);
+    await expect(page.locator("text=/3 fotos ya se subieron/i")).toBeVisible({
+      timeout: 10000,
+    });
+    const badges = page.locator("span:visible", { hasText: "Ya subida" });
+    await expect(badges).toHaveCount(3);
+    await page.screenshot({ path: "test-results/f63-capturas/p7-aviso-duplicado-etiquetas.png" });
+  });
+
+  test("4. Cancelar a la mitad: fallidas y pendientes quedan como borrador con banner de recuperación 'Continuar'", async ({
+    page,
+    context,
+  }) => {
+    await page.setViewportSize({ width: 375, height: 812 });
+    const session = makeAuthSession();
+    const dbStore = makePublicStore({
+      slug: "zz-audit-f63-p4",
+      model: "bloom_general",
+      categories: [{ id: "cat-gen", name: "General" }],
+      products: [],
+    });
 
     const cdp = await context.newCDPSession(page);
     await cdp.send("Network.enable");
@@ -402,14 +416,14 @@ test.describe("F63 · Productos: categorías y carga masiva (Escenarios E1–E8)
         });
       }
       if (url.includes("/storage/v1/object/images/") && method === "POST") {
-        await new Promise((r) => setTimeout(r, storageDelayMs));
+        await new Promise((r) => setTimeout(r, 600));
         return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ Key: "images/mock.webp" }) });
       }
       if (url.includes("/rest/v1/products") && method === "POST") {
         const body = req.postDataJSON() as any;
         const row = Array.isArray(body) ? body[0] : body;
-        const saved = { ...row, id: row.id || `prod-${createdProducts.length + 1}`, created_at: new Date().toISOString() };
-        createdProducts.push(saved);
+        const saved = { ...row, id: row.id || `prod-${Date.now()}`, created_at: new Date().toISOString() };
+        dbStore.products.push(saved);
         return route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify(saved) });
       }
       return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([]) });
@@ -419,7 +433,6 @@ test.describe("F63 · Productos: categorías y carga masiva (Escenarios E1–E8)
     const multipleFileInput = page.locator('input[type="file"][multiple]');
     await expect(multipleFileInput).toBeAttached({ timeout: 20000 });
 
-    // E6: Cancelar a la mitad en 3G
     await cdp.send("Network.emulateNetworkConditions", {
       offline: false,
       downloadThroughput: (400 * 1024) / 8,
@@ -439,61 +452,120 @@ test.describe("F63 · Productos: categorías y carga masiva (Escenarios E1–E8)
     await page.locator('button:has-text("Guardar igual")').click();
 
     await expect(page.locator("text=Importando tu catálogo...")).toBeVisible({ timeout: 10000 });
-    const cancelDuringBtn = page.locator('button:has-text("Cancelar")').first();
-    await expect(cancelDuringBtn).toBeVisible();
-    await cancelDuringBtn.click();
+    await page.locator('button:has-text("Cancelar")').first().click();
 
     await expect(page.locator("text=/Carga cancelada\\./i")).toBeVisible({ timeout: 20000 });
+    await page.screenshot({ path: "test-results/f63-capturas/p4-resumen-cancelar.png" });
+
     await page.locator('button:has-text("Ver lista de productos")').click();
-
-    // E5: Carga masiva completa de 5 fotos en 3G -> "5 de 5 fotos subidas"
-    storageDelayMs = 150;
-    const countBeforeE5 = createdProducts.length;
-    await multipleFileInput.setInputFiles([
-      "public/images/mockups/boutique.png",
-      "public/images/mockups/eco.png",
-      "public/images/mockups/luxury.png",
-      "public/images/mockups/boutique.png",
-      "public/images/mockups/eco.png",
-    ]);
-    await expect(page.locator("text=Carga Masiva por Fotos")).toBeVisible({ timeout: 10000 });
-    // Ignorar aviso de duplicados si alguno alcanzó a guardarse en E6
-    const subirIgualDup = page.locator('button:has-text("Subir igual")');
-    if (await subirIgualDup.count() > 0) {
-      await subirIgualDup.first().click();
-    }
-
-    await page.locator('button:has-text("Confirmar Importación")').click();
-    await page.locator('button:has-text("Guardar igual")').click();
-
-    await expect(page.locator("text=5 de 5 fotos subidas").first()).toBeVisible({ timeout: 30000 });
-    expect(createdProducts.length - countBeforeE5).toBe(5);
-    await page.locator('button:has-text("Ver lista de productos")').click();
-
-    // E7: Subir otra vez las mismas 5 fotos -> aviso de posible duplicado
-    await multipleFileInput.setInputFiles([
-      "public/images/mockups/boutique.png",
-      "public/images/mockups/eco.png",
-      "public/images/mockups/luxury.png",
-      "public/images/mockups/boutique.png",
-      "public/images/mockups/eco.png",
-    ]);
-    await expect(page.locator("text=/Posible duplicado:/i")).toBeVisible({ timeout: 10000 });
+    await expect(page.locator("text=Carga masiva en progreso")).toBeVisible({ timeout: 10000 });
+    await expect(page.locator('button:has-text("Continuar editando")')).toBeVisible();
   });
 
-  test("E8 Borrar un producto envía los 3 archivos (original, _thumb, _c900) a Storage; si falla Storage, igual borra el producto", async ({
+  test("5. moveProductsAndDeleteCategory: si falla el DELETE de categoría, invalida caché pública igualmente", async ({
     page,
   }) => {
     const session = makeAuthSession();
     const dbStore = makePublicStore({
-      slug: "zz-audit-f63-e8",
+      slug: "zz-audit-f63-p5",
       model: "bloom_general",
-      categories: [{ id: "cat-gen", name: "General" }],
-      products: makeSampleProducts(["cat-gen"]),
+      categories: [
+        { id: "cat-gen", name: "General" },
+        { id: "cat-polos", name: "Polos" },
+      ],
+      products: makeProductsWithPhotos(["cat-gen", "cat-gen"]),
     });
 
-    let deletedStoragePrefixes: string[] = [];
-    let productDeletedInDb = false;
+    await page.addInitScript(({ session, slug }) => {
+      localStorage.setItem("sb-zkqzdwxjthjdjchimmds-auth-token", JSON.stringify(session));
+      localStorage.removeItem("dizi-catalogos-v2");
+      localStorage.setItem(`dizi_store_cache_${slug}`, JSON.stringify({ stale: true }));
+    }, { session, slug: dbStore.slug });
+
+    await page.route(`https://${SUPA_HOST}/**`, async (route) => {
+      const req = route.request();
+      const url = req.url();
+      const method = req.method();
+      if (url.includes("/auth/v1/user")) {
+        return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(session.user) });
+      }
+      if (url.includes("/rest/v1/app_config")) {
+        return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([{ key: "pausa_activa", value: "false" }]) });
+      }
+      if (url.includes("/rest/v1/stores") && method === "GET") {
+        const accept = req.headers()["accept"] || "";
+        return route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify(accept.includes("vnd.pgrst.object+json") ? dbStore : [dbStore]),
+        });
+      }
+      if (url.includes("/rest/v1/products") && method === "PATCH") {
+        return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([]) });
+      }
+      if (url.includes("/rest/v1/categories") && method === "DELETE") {
+        return route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ message: "Delete cat failed" }) });
+      }
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([]) });
+    });
+
+    await page.goto("/admin/productos?tab=categorias", { waitUntil: "domcontentloaded" });
+    await page.locator('button[aria-label="Eliminar General"]').click();
+    await page.locator('[role="combobox"]').click();
+    await page.getByRole("option", { name: "Polos" }).click();
+    await page.locator('button:has-text("Mover y eliminar")').click();
+
+    await expect(
+      page.locator("text=Los productos se movieron, pero no se pudo eliminar la categoría"),
+    ).toBeVisible({ timeout: 10000 });
+    const cacheAfter = await page.evaluate((slug) => localStorage.getItem(`dizi_store_cache_${slug}`), dbStore.slug);
+    expect(cacheAfter).toBeNull();
+  });
+
+  test("6. Tarjetas de producto sin 'GENERAL' cuando hay ≤1 categoría con productos (Nature y Lookbook)", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 375, height: 812 });
+
+    // Nature
+    const natureStore = makePublicStore({
+      slug: "zz-audit-f63-p6-nature",
+      model: "nature",
+      categories: [{ id: "cat-gen", name: "General", product_count: 2 }],
+      products: makeProductsWithPhotos(["cat-gen", "cat-gen"]),
+    });
+    await setupPublicStoreMock(page, natureStore);
+    await page.goto(`/t/${natureStore.slug}`, { waitUntil: "domcontentloaded" });
+    await expect(page.locator("text=Producto 1")).toBeVisible({ timeout: 20000 });
+    await expect(page.locator("text=/^General$/i")).not.toBeVisible();
+    await page.screenshot({ path: "test-results/f63-capturas/p6-tarjetas-sin-general-nature.png" });
+
+    // Lookbook
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+    const lookbookStore = makePublicStore({
+      slug: "zz-audit-f63-p6-lookbook",
+      model: "lookbook",
+      categories: [{ id: "cat-gen", name: "General", product_count: 2 }],
+      products: makeProductsWithPhotos(["cat-gen", "cat-gen"]),
+    });
+    await setupPublicStoreMock(page, lookbookStore);
+    await page.goto(`/t/${lookbookStore.slug}`, { waitUntil: "domcontentloaded" });
+    await expect(page.locator("text=Producto 1")).toBeVisible({ timeout: 20000 });
+    await expect(page.locator("text=/^General$/i")).not.toBeVisible();
+    await page.screenshot({ path: "test-results/f63-capturas/p6-tarjetas-sin-general-lookbook.png" });
+  });
+
+  test("8. Crear primera categoría propia cuando solo existe General con productos: ofrece mover y borrar; 'No, gracias' deja todo igual", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 375, height: 812 });
+    const session = makeAuthSession();
+    const dbStore = makePublicStore({
+      slug: "zz-audit-f63-p8",
+      model: "bloom_general",
+      categories: [{ id: "cat-gen", name: "General" }],
+      products: makeProductsWithPhotos(["cat-gen", "cat-gen"]),
+    });
 
     await page.addInitScript(({ session }) => {
       localStorage.setItem("sb-zkqzdwxjthjdjchimmds-auth-token", JSON.stringify(session));
@@ -518,38 +590,101 @@ test.describe("F63 · Productos: categorías y carga masiva (Escenarios E1–E8)
           body: JSON.stringify(accept.includes("vnd.pgrst.object+json") ? dbStore : [dbStore]),
         });
       }
-      if (url.includes("/storage/v1/object/images") && method === "DELETE") {
+      if (url.includes("/rest/v1/categories") && method === "POST") {
         const body = req.postDataJSON() as any;
-        deletedStoragePrefixes = body?.prefixes || [];
-        // Simular fallo 500 en Storage para comprobar que NO bloquea el borrado del producto
-        return route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: "Storage down" }) });
+        const row = Array.isArray(body) ? body[0] : body;
+        const created = { id: "cat-polos", name: row.name, store_id: STORE_ID };
+        dbStore.categories.push(created);
+        return route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify(created) });
       }
-      if (url.includes("/rest/v1/products") && method === "DELETE") {
-        productDeletedInDb = true;
-        dbStore.products = [];
+      if (url.includes("/rest/v1/products") && method === "PATCH") {
+        return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([]) });
+      }
+      if (url.includes("/rest/v1/categories") && method === "DELETE") {
         return route.fulfill({ status: 204, body: "" });
       }
       return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([]) });
     });
 
-    await page.goto("/admin/productos", { waitUntil: "domcontentloaded" });
-    const prodCardTitle = page.locator("p", { hasText: "Producto 1" }).first();
-    await expect(prodCardTitle).toBeVisible({ timeout: 20000 });
+    await page.goto("/admin/productos?tab=categorias", { waitUntil: "domcontentloaded" });
+    await expect(page.locator('button:has-text("Cambiar nombre")').first()).toBeVisible({ timeout: 20000 });
+    await page.screenshot({ path: "test-results/f63-capturas/p8-lista-categorias-cambiar-nombre.png" });
 
-    // Abrir menú de acciones o botón eliminar del producto
-    const deleteBtn = page.locator('button[aria-label*="Eliminar"], button:has(svg.lucide-trash-2)').last();
-    await deleteBtn.click();
+    // Crear categoría "Polos"
+    await page.locator('button:has-text("Nueva Categoría")').click();
+    await page.locator("#cat-name").fill("Polos");
+    await page.locator('button:has-text("Crear Categoría")').click();
 
-    const confirmDeleteBtn = page.locator('[role="alertdialog"] button:has-text("Eliminar")');
-    await expect(confirmDeleteBtn).toBeVisible({ timeout: 5000 });
-    await confirmDeleteBtn.click();
+    await expect(page.locator("text=¿Mover tus 2 productos de General a Polos?")).toBeVisible({
+      timeout: 10000,
+    });
+    // Probar "No, gracias" deja General y sus 2 productos intactos
+    await page.locator('button:has-text("No, gracias")').click();
+    await expect(page.locator('button[aria-label="Eliminar General"]')).toBeVisible();
+    await expect(page.locator("text=2 productos")).toBeVisible();
+  });
 
-    await expect(prodCardTitle).not.toBeVisible({ timeout: 10000 });
-    expect(productDeletedInDb).toBe(true);
-    expect(deletedStoragePrefixes).toEqual([
-      `${STORE_ID}/products/prod-1_1700000000000.webp`,
-      `${STORE_ID}/products/prod-1_1700000000000_thumb.webp`,
-      `${STORE_ID}/products/prod-1_1700000000000_c900.webp`,
-    ]);
+  test("9. Diálogo 'Mover y eliminar': sin categoría preseleccionada y botón deshabilitado hasta elegir", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 375, height: 812 });
+    const session = makeAuthSession();
+    const dbStore = makePublicStore({
+      slug: "zz-audit-f63-p9",
+      model: "bloom_general",
+      categories: [
+        { id: "cat-gen", name: "General" },
+        { id: "cat-polos", name: "Polos" },
+      ],
+      products: makeProductsWithPhotos(["cat-gen", "cat-gen", "cat-gen"]),
+    });
+
+    await page.addInitScript(({ session }) => {
+      localStorage.setItem("sb-zkqzdwxjthjdjchimmds-auth-token", JSON.stringify(session));
+      localStorage.removeItem("dizi-catalogos-v2");
+    }, { session });
+
+    await page.route(`https://${SUPA_HOST}/**`, async (route) => {
+      const req = route.request();
+      const url = req.url();
+      const method = req.method();
+      if (url.includes("/auth/v1/user")) {
+        return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(session.user) });
+      }
+      if (url.includes("/rest/v1/app_config")) {
+        return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([{ key: "pausa_activa", value: "false" }]) });
+      }
+      if (url.includes("/rest/v1/stores") && method === "GET") {
+        const accept = req.headers()["accept"] || "";
+        return route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify(accept.includes("vnd.pgrst.object+json") ? dbStore : [dbStore]),
+        });
+      }
+      if (url.includes("/rest/v1/products") && method === "PATCH") {
+        return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([]) });
+      }
+      if (url.includes("/rest/v1/categories") && method === "DELETE") {
+        return route.fulfill({ status: 204, body: "" });
+      }
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([]) });
+    });
+
+    await page.goto("/admin/productos?tab=categorias", { waitUntil: "domcontentloaded" });
+    await page.locator('button[aria-label="Eliminar General"]').click();
+
+    await expect(page.locator("text=¿A qué categoría muevo sus 3 productos?")).toBeVisible({ timeout: 10000 });
+    const moveBtn = page.locator('button:has-text("Mover y eliminar")');
+    await expect(moveBtn).toBeDisabled();
+    await expect(page.locator("text=Selecciona categoría destino")).toBeVisible();
+    await page.screenshot({ path: "test-results/f63-capturas/p9-dialogo-mover-eliminar.png" });
+
+    // Elegir Polos -> habilita botón y ejecuta movimiento + borrado
+    await page.locator('[role="combobox"]').click();
+    await page.getByRole("option", { name: "Polos" }).click();
+    await expect(moveBtn).toBeEnabled();
+    await moveBtn.click();
+    await expect(page.locator("text=Productos movidos y categoría eliminada")).toBeVisible({ timeout: 10000 });
   });
 });

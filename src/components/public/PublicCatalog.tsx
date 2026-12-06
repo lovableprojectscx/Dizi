@@ -2035,6 +2035,10 @@ export function PublicCatalog({
     return shouldShowCategoryBar(store.categories || [], productsWithImages);
   }, [store.categories, productsWithImages]);
 
+  const hasVisibleSaleProducts = useMemo(() => {
+    return productsWithImages.some((p) => p.visible && !p.isSample && p.isOnSale);
+  }, [productsWithImages]);
+
   const rawFiltered = useMemo(() => {
     const products = productsWithImages;
 
@@ -4615,18 +4619,23 @@ export function PublicCatalog({
                           <div className="space-y-6 text-left flex-1 flex flex-col justify-between py-2">
                             <div className="space-y-4">
                               <div className="flex items-baseline justify-between">
-                                <span
-                                  style={{ color: "var(--primary)" }}
-                                  className="text-[9px] sm:text-[10px] font-black tracking-[0.2em] uppercase font-sans"
-                                >
-                                  {parseCategoryName(
-                                    store.categories.find((c) => c.id === p.categoryId)?.name || "",
-                                  ).label || "Colección"}
-                                </span>
+                                {showCategoryBar && (
+                                  <span
+                                    style={{ color: "var(--primary)" }}
+                                    className="text-[9px] sm:text-[10px] font-black tracking-[0.2em] uppercase font-sans"
+                                  >
+                                    {parseCategoryName(
+                                      store.categories.find((c) => c.id === p.categoryId)?.name || "",
+                                    ).label || "Colección"}
+                                  </span>
+                                )}
                                 {/* Giant light serif index number */}
                                 <span
                                   style={{ color: "var(--foreground)", opacity: 0.35 }}
-                                  className="font-serif text-3xl sm:text-4xl font-light tracking-widest leading-none select-none"
+                                  className={cn(
+                                    "font-serif text-3xl sm:text-4xl font-light tracking-widest leading-none select-none",
+                                    !showCategoryBar && "ml-auto",
+                                  )}
                                 >
                                   {indexStr}
                                 </span>
@@ -5575,16 +5584,18 @@ export function PublicCatalog({
                       {/* Text — flows into the clipped gap */}
                       <div className="px-5 pt-0 pb-5 -mt-4 relative z-10">
                         {/* Category label */}
-                        <p
-                          className="text-[9px] uppercase tracking-[0.3em] font-bold mb-1"
-                          style={{ color: "var(--primary)" }}
-                        >
-                          {
-                            parseCategoryName(
-                              store.categories.find((c) => c.id === p.categoryId)?.name || "",
-                            ).label
-                          }
-                        </p>
+                        {showCategoryBar && (
+                          <p
+                            className="text-[9px] uppercase tracking-[0.3em] font-bold mb-1"
+                            style={{ color: "var(--primary)" }}
+                          >
+                            {
+                              parseCategoryName(
+                                store.categories.find((c) => c.id === p.categoryId)?.name || "",
+                              ).label
+                            }
+                          </p>
+                        )}
                         <h3
                           className="font-black text-base uppercase tracking-widest line-clamp-1 mb-3"
                           style={{ color: "var(--foreground)" }}
@@ -6142,7 +6153,7 @@ export function PublicCatalog({
                     </div>
 
                     {/* TWO-DIV PATTERN to prevent vertical clipping on scale and shadow */}
-                    {showCategoryBar && (
+                    {(showCategoryBar || hasVisibleSaleProducts) && (
                     <div className="overflow-x-auto scrollbar-none -mx-4 py-3 sm:-mx-4 sm:py-3">
                       <div className="flex gap-2.5 px-4 w-max min-w-full">
                         <button
@@ -6165,7 +6176,7 @@ export function PublicCatalog({
                         </button>
 
                         {/* Ofertas */}
-                        {store.products.some((p) => p.isOnSale) && (
+                        {hasVisibleSaleProducts && (
                           <button
                             onClick={() => setActiveCat("sale")}
                             style={{
@@ -6183,7 +6194,7 @@ export function PublicCatalog({
                           </button>
                         )}
 
-                        {store.categories.map((c) => {
+                        {showCategoryBar && store.categories.map((c) => {
                           const { label, iconKey } = parseCategoryName(c.name, c.icon);
                           const active = activeCat === c.id;
                           return (
@@ -6884,7 +6895,9 @@ export function PublicCatalog({
                                             </span>
                                           );
                                         }
-                                        const catName = store.categories?.find((c) => c.id === p.categoryId)?.name;
+                                        const catName = showCategoryBar
+                                          ? store.categories?.find((c) => c.id === p.categoryId)?.name
+                                          : null;
                                         return catName ? (
                                           <span
                                             style={{ color: "var(--muted-foreground)" }}
@@ -6964,19 +6977,21 @@ export function PublicCatalog({
                       className="space-y-6 font-sans relative z-10 scroll-mt-24"
                     >
                       {/* Category selector (Minimalist Editorial) */}
-                      {showCategoryBar && (
+                      {(showCategoryBar || hasVisibleSaleProducts) && (
                       <div
                         style={{
                           borderColor: "color-mix(in srgb, var(--border) 50%, transparent)",
                         }}
                         className="space-y-3 border-b pb-2"
                       >
-                        <h3
-                          style={{ color: "var(--muted-foreground)" }}
-                          className="text-[10px] font-black uppercase tracking-[0.2em] text-left"
-                        >
-                          {getNicheCategoryTitle(store.niche)}
-                        </h3>
+                        {showCategoryBar && (
+                          <h3
+                            style={{ color: "var(--muted-foreground)" }}
+                            className="text-[10px] font-black uppercase tracking-[0.2em] text-left"
+                          >
+                            {getNicheCategoryTitle(store.niche)}
+                          </h3>
+                        )}
 
                         <div className="overflow-x-auto scrollbar-none -mx-4 pt-1 sm:-mx-4">
                           <div className="flex gap-4 px-4 w-max min-w-full">
@@ -6995,7 +7010,7 @@ export function PublicCatalog({
                               )}
                             </button>
 
-                            {store.products.some((p) => p.isOnSale) && (
+                            {hasVisibleSaleProducts && (
                               <button
                                 onClick={() => setActiveCat("sale")}
                                 style={{ color: activeCat === "sale" ? "var(--primary)" : "var(--muted-foreground)" }}
@@ -7012,7 +7027,7 @@ export function PublicCatalog({
                               </button>
                             )}
 
-                            {store.categories.map((c) => {
+                            {showCategoryBar && store.categories.map((c) => {
                               const { label, iconKey } = parseCategoryName(c.name, c.icon);
                               const active = activeCat === c.id;
                               return (
@@ -7181,7 +7196,9 @@ export function PublicCatalog({
                                               </span>
                                             );
                                           }
-                                          const catName = store.categories?.find((c) => c.id === p.categoryId)?.name;
+                                          const catName = showCategoryBar
+                                            ? store.categories?.find((c) => c.id === p.categoryId)?.name
+                                            : null;
                                           return catName ? (
                                             <span
                                               style={{ color: "var(--muted-foreground)" }}
@@ -9464,6 +9481,7 @@ export function PublicCatalog({
                   )}
 
                   {/* Category */}
+                  {showCategoryBar && (
                   <div>
                     <p
                       className="text-xs font-bold uppercase tracking-widest mb-1"
@@ -9499,6 +9517,7 @@ export function PublicCatalog({
                       })()}
                     </span>
                   </div>
+                  )}
 
                   
                 </div>

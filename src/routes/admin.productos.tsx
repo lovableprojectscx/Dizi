@@ -2327,9 +2327,14 @@ function ProductsPage() {
       };
     });
 
-    // RF-63.5: Detectar fotos ya subidas en los últimos 10 minutos
+    // RF-63.5: Detectar fotos ya subidas en los últimos 10 minutos cuyo producto siga existiendo
     const recentEntries = loadRecentBulkUploads(store.id);
-    const duplicateFiles = findRecentDuplicateFiles(Array.from(files), recentEntries);
+    const existingProductIds = new Set(store.products.map((p) => p.id));
+    const duplicateFiles = findRecentDuplicateFiles(
+      Array.from(files),
+      recentEntries,
+      existingProductIds,
+    );
     setBulkDuplicateNames(duplicateFiles.map((f) => f.name));
     setBulkDuplicateKeys(duplicateFiles.map((f) => getBulkFileSignature(f)));
     setBulkResult(null);
@@ -2391,7 +2396,7 @@ function ProductsPage() {
           .map((v) => ({ ...v, name: v.name.trim() }))
           .filter((v) => v.name.length > 0);
 
-        await upsert(store.id, {
+        const savedProduct = await upsert(store.id, {
           id: "",
           name: draft.name,
           price: parsedPrice,
@@ -2406,7 +2411,9 @@ function ProductsPage() {
         });
 
         draft.status = "success";
-        saveRecentBulkUploads(store.id, [draft.file]);
+        if (savedProduct?.id) {
+          saveRecentBulkUploads(store.id, [{ file: draft.file, productId: savedProduct.id }]);
+        }
       } catch (err: any) {
         console.error(err);
         draft.status = "error";
@@ -2450,9 +2457,13 @@ function ProductsPage() {
         createdNames: succeededDrafts.map((d) => d.name),
         cancelled: true,
       });
-      updatedDrafts.forEach((d) => URL.revokeObjectURL(d.previewUrl));
-      setBulkDrafts([]);
-      setSelectedDraftId(null);
+      // Conservar fallidas y pendientes como borrador para el banner de recuperación ("Continuar")
+      succeededDrafts.forEach((d) => URL.revokeObjectURL(d.previewUrl));
+      const remainingDrafts: BulkDraft[] = updatedDrafts
+        .filter((d) => d.status !== "success")
+        .map((d) => (d.status === "processing" ? { ...d, status: "pending" as const } : d));
+      setBulkDrafts(remainingDrafts);
+      setSelectedDraftId(remainingDrafts[0]?.id || null);
       setBulkDuplicateNames([]);
       setBulkDuplicateKeys([]);
       toast.warning(msg);
@@ -2593,32 +2604,48 @@ function ProductsPage() {
   const handleAddCategoryTab = async () => {
     const trimmed = newCatName.trim();
     if (!trimmed) return;
-    // RF-63.2: Detectar si solo existía "General" vacía antes de crear la primera categoría propia
-    const onlyGeneralEmpty =
+    // RF-63.2: Detectar si solo existía "General" antes de crear la primera categoría propia
+    const onlyGeneral =
       store.categories.length === 1 &&
       getCleanCategoryName(store.categories[0].name).toLowerCase() === "general" &&
-      trimmed.toLowerCase() !== "general" &&
-      store.products.filter((p) => p.categoryId === store.categories[0].id).length === 0
+      trimmed.toLowerCase() !== "general"
         ? store.categories[0]
         : null;
+    const generalCount = onlyGeneral
+      ? store.products.filter((p) => p.categoryId === onlyGeneral.id).length
+      : 0;
 
     setIsAddingCat(true);
     try {
       const finalName = selectedIconKey ? `${trimmed}|${selectedIconKey}` : trimmed;
-      await upsertCategory(store.id, { id: "", name: finalName, icon: selectedIconKey });
+      const createdCat = await upsertCategory(store.id, {
+        id: "",
+        name: finalName,
+        icon: selectedIconKey,
+      });
       setNewCatName("");
       setSelectedIconKey("");
       setCatDialogOpen(false);
       toast.success("Categoría creada con éxito");
 
-      if (onlyGeneralEmpty) {
+      if (onlyGeneral && generalCount === 0) {
         showConfirm({
           title: '¿Eliminar categoría "General"?',
           description:
             'Ya creaste tu primera categoría propia y "General" está vacía. ¿Quieres borrarla?',
           actionText: 'Sí, borrar "General"',
           cancelText: "Conservar",
-          onAction: () => deleteCategory(store.id, onlyGeneralEmpty.id),
+          onAction: () => deleteCategory(store.id, onlyGeneral.id),
+        });
+      } else if (onlyGeneral && generalCount > 0 && createdCat?.id) {
+        showConfirm({
+          title: 'Mover productos de "General"',
+          description: `¿Mover tus ${generalCount} producto${generalCount !== 1 ? "s" : ""} de General a ${trimmed}?`,
+          actionText: "Mover y borrar General",
+          cancelText: "No, gracias",
+          onAction: () => {
+            void moveProductsAndDeleteCategory(store.id, onlyGeneral.id, createdCat.id);
+          },
         });
       }
     } catch (e) {
@@ -3218,7 +3245,7 @@ function ProductsPage() {
                             name: getCleanCategoryName(c.name),
                             count,
                           });
-                          setMoveTargetCatId(otherCats[0].id);
+                          setMoveTargetCatId("");
                           return;
                         }
                         showConfirm({
@@ -3659,6 +3686,9 @@ function ProductsPage() {
                       {bulkDrafts.map((draft, idx) => {
                         const isSelected = draft.id === selectedDraftId;
                         const isPending = !draft.name.trim();
+                        const isDuplicate = bulkDuplicateKeys.includes(
+                          getBulkFileSignature(draft.file),
+                        );
 
                         return (
                           <div
@@ -3683,6 +3713,13 @@ function ProductsPage() {
                             <span className="absolute bottom-1 left-1.5 bg-black/60 text-white text-[9px] px-1.5 py-0.5 rounded-md font-bold backdrop-blur-sm">
                               #{idx + 1}
                             </span>
+
+                            {/* RF-63.5: Etiqueta Ya subida en miniatura duplicada */}
+                            {isDuplicate && (
+                              <span className="absolute bottom-1 right-1 bg-amber-500 text-white text-[8px] px-1.5 py-0.5 rounded-md font-extrabold shadow-xs">
+                                Ya subida
+                              </span>
+                            )}
 
                             {/* Variations badge */}
                             {draft.variations && draft.variations.length > 0 && (
@@ -3752,6 +3789,9 @@ function ProductsPage() {
                     bulkDrafts.map((draft, idx) => {
                       const isSelected = draft.id === selectedDraftId;
                       const isPending = !draft.name.trim();
+                      const isDuplicate = bulkDuplicateKeys.includes(
+                        getBulkFileSignature(draft.file),
+                      );
 
                       return (
                         <div
@@ -3775,6 +3815,12 @@ function ProductsPage() {
                           <span className="absolute bottom-0.5 left-1 bg-black/60 text-white text-[8px] px-1 py-0.2 rounded font-bold backdrop-blur-sm">
                             #{idx + 1}
                           </span>
+
+                          {isDuplicate && (
+                            <span className="absolute top-0.5 right-0.5 bg-amber-500 text-white text-[7px] px-1 py-0.2 rounded font-extrabold shadow-xs">
+                              Ya subida
+                            </span>
+                          )}
 
                           {draft.variations && draft.variations.length > 0 && (
                             <span className="absolute top-0.5 left-0.5 bg-primary text-white text-[7px] px-1 py-0.2 rounded font-bold">

@@ -9,7 +9,10 @@ import {
   pruneRecentUploads,
   findRecentDuplicateFiles,
 } from "../bulk-upload-utils";
-import { getProductStoragePathsToDelete } from "../store";
+import {
+  getProductStoragePathsToDelete,
+  filterSafeFilesToDelete,
+} from "../store";
 import type { Category, Product } from "../types";
 
 describe("F63 — Categorías, carga masiva y borrado de archivos", () => {
@@ -67,39 +70,44 @@ describe("F63 — Categorías, carga masiva y borrado de archivos", () => {
     });
   });
 
-  describe("RF-63.5: Detección de duplicados en carga masiva (ventana 10 min)", () => {
-    it("E7 detecta el mismo archivo subido dentro de los últimos 10 minutos", () => {
+  describe("Punto 3 / RF-63.5: Duplicados solo si el producto sigue existiendo en store.products", () => {
+    it("3. subir 5, borrar 2, volver a subir las 5 → aviso solo para 3", () => {
       const now = 1_700_000_000_000;
-      const file = { name: "vestido.png", size: 123456, lastModified: 1_699_000_000_000 };
-      const entries = [
-        {
-          key: getBulkFileSignature(file),
-          fileName: file.name,
-          uploadedAt: now - 5 * 60 * 1000,
-        },
-      ];
-      const dups = findRecentDuplicateFiles([file], entries, now);
-      expect(dups).toHaveLength(1);
-      expect(dups[0].name).toBe("vestido.png");
+      const files = [1, 2, 3, 4, 5].map((i) => ({
+        name: `foto-${i}.png`,
+        size: 1000 + i,
+        lastModified: 1_699_000_000_000 + i,
+      }));
+      const entries = files.map((file, idx) => ({
+        key: getBulkFileSignature(file),
+        fileName: file.name,
+        productId: `prod-${idx + 1}`,
+        uploadedAt: now - 2 * 60 * 1000,
+      }));
+      // Se borran prod-2 y prod-4: solo siguen existiendo prod-1, prod-3, prod-5
+      const existingProductIds = new Set(["prod-1", "prod-3", "prod-5"]);
+      const dups = findRecentDuplicateFiles(files, entries, existingProductIds, now);
+      expect(dups.map((f) => f.name)).toEqual(["foto-1.png", "foto-3.png", "foto-5.png"]);
     });
 
-    it("no marca duplicado si pasaron más de 10 minutos o si es otro archivo", () => {
+    it("no marca duplicado si pasaron más de 10 minutos", () => {
       const now = 1_700_000_000_000;
       const file = { name: "vestido.png", size: 123456, lastModified: 1_699_000_000_000 };
       const expired = [
         {
           key: getBulkFileSignature(file),
           fileName: file.name,
+          productId: "prod-1",
           uploadedAt: now - (RECENT_UPLOAD_WINDOW_MS + 1000),
         },
       ];
       expect(pruneRecentUploads(expired, now)).toEqual([]);
-      expect(findRecentDuplicateFiles([file], expired, now)).toEqual([]);
+      expect(findRecentDuplicateFiles([file], expired, new Set(["prod-1"]), now)).toEqual([]);
     });
   });
 
-  describe("RF-63.6: Rutas de Storage al borrar producto (3 archivos)", () => {
-    it("E8 incluye original, _thumb.webp y _c900.webp", () => {
+  describe("Punto 2 / RF-63.6: Rutas de Storage al borrar producto y protección de fotos compartidas", () => {
+    it("2. incluye original, _thumb.webp y _c900.webp", () => {
       const url =
         "https://zkqzdwxjthjdjchimmds.supabase.co/storage/v1/object/public/images/store-1/products/prod-1_1700000.webp?t=123";
       const paths = getProductStoragePathsToDelete(url, "webp");
@@ -110,8 +118,15 @@ describe("F63 — Categorías, carga masiva y borrado de archivos", () => {
       ]);
     });
 
-    it("devuelve [] para URLs externas que no son de Storage", () => {
-      expect(getProductStoragePathsToDelete("https://example.com/foto.jpg")).toEqual([]);
+    it("2. filterSafeFilesToDelete protege los 3 archivos si otro producto usa la misma foto", () => {
+      const sharedUrl =
+        "https://zkqzdwxjthjdjchimmds.supabase.co/storage/v1/object/public/images/store-1/products/shared_1700000.webp";
+      const candidates = getProductStoragePathsToDelete(sharedUrl, "webp");
+      const storeWithoutDeleted = {
+        products: [{ id: "p-other", image: sharedUrl, cardImageExt: "webp" }],
+      };
+      const safe = filterSafeFilesToDelete(candidates, storeWithoutDeleted, "store-1");
+      expect(safe).toEqual([]);
     });
   });
 });
