@@ -2487,7 +2487,11 @@ function ProductsPage() {
     } else if (failedDrafts.length > 0) {
       const msg = `${succeededDrafts.length} de ${updatedDrafts.length} fotos subidas`;
       toast.warning(
-        `${msg}. ${failedDrafts.length} producto(s) fallaron y siguen en la grilla.`,
+        `${msg}. ${
+          failedDrafts.length === 1
+            ? "1 producto falló y sigue"
+            : `${failedDrafts.length} productos fallaron y siguen`
+        } en la grilla.`,
       );
       setBulkResult({
         total: updatedDrafts.length,
@@ -3546,12 +3550,17 @@ function ProductsPage() {
                   <p className="text-sm text-muted-foreground">
                     Carga cancelada. Se detuvieron las fotos que faltaban.
                     {bulkResult.createdNames.length > 0
-                      ? ` Ya se crearon ${bulkResult.createdNames.length} producto(s): ${bulkResult.createdNames.join(", ")}.`
+                      ? bulkResult.createdNames.length === 1
+                        ? ` Ya se creó 1 producto: ${bulkResult.createdNames[0]}.`
+                        : ` Ya se crearon ${bulkResult.createdNames.length} productos: ${bulkResult.createdNames.join(", ")}.`
                       : " No se llegó a crear ningún producto."}
                   </p>
                 ) : bulkResult.failed.length > 0 ? (
                   <p className="text-sm text-muted-foreground">
-                    Fallaron {bulkResult.failed.length} foto(s):{" "}
+                    {bulkResult.failed.length === 1
+                      ? "Falló 1 foto"
+                      : `Fallaron ${bulkResult.failed.length} fotos`}
+                    :{" "}
                     {bulkResult.failed.map((f) => `${f.name} (${f.error})`).join("; ")}.
                   </p>
                 ) : (
@@ -3569,7 +3578,9 @@ function ProductsPage() {
                         setBulkResult(null);
                       }}
                     >
-                      Subir las {bulkDrafts.length} que faltan
+                      {bulkDrafts.length === 1
+                        ? "Subir la que falta"
+                        : `Subir las ${bulkDrafts.length} que faltan`}
                     </Button>
                     <Button
                       variant="outline"
@@ -3724,11 +3735,15 @@ function ProductsPage() {
                             key={draft.id}
                             className={cn(
                               "group relative aspect-square rounded-xl overflow-hidden border-2 cursor-pointer transition-all active:scale-95 shadow-sm",
-                              isSelected
-                                ? "ring-2 ring-primary border-primary ring-offset-2 dark:ring-offset-zinc-950"
-                                : isPending
-                                  ? "border-amber-400/80 bg-amber-50/30"
-                                  : "border-zinc-200 dark:border-zinc-800 hover:border-zinc-400",
+                              isDuplicate
+                                ? isSelected
+                                  ? "border-amber-500 ring-2 ring-primary ring-offset-2 dark:ring-offset-zinc-950"
+                                  : "border-amber-500 bg-amber-50/20"
+                                : isSelected
+                                  ? "ring-2 ring-primary border-primary ring-offset-2 dark:ring-offset-zinc-950"
+                                  : isPending
+                                    ? "border-amber-400/80 bg-amber-50/30"
+                                    : "border-zinc-200 dark:border-zinc-800 hover:border-zinc-400",
                             )}
                             onClick={() => setSelectedDraftId(draft.id)}
                           >
@@ -3739,13 +3754,13 @@ function ProductsPage() {
                             />
 
                             {/* Number indicator */}
-                            <span className="absolute bottom-1 right-1 bg-black/60 text-white text-[9px] px-1.5 py-0.5 rounded-md font-bold backdrop-blur-sm">
+                            <span className="absolute top-1 left-1 bg-black/60 text-white text-[9px] px-1.5 py-0.5 rounded-md font-bold backdrop-blur-sm">
                               #{idx + 1}
                             </span>
 
-                            {/* RF-63.5: Etiqueta Ya subida abajo a la izquierda */}
+                            {/* RF-63.5: Etiqueta Ya subida en 1 línea abajo a la izquierda */}
                             {isDuplicate && (
-                              <span className="absolute bottom-1 left-1 bg-amber-500 text-white text-[10px] leading-tight px-1.5 py-0.5 rounded-md font-extrabold shadow-xs">
+                              <span className="absolute bottom-1 left-1 whitespace-nowrap bg-amber-500 text-white text-[10px] leading-none px-1 py-0.5 rounded font-extrabold shadow-xs">
                                 Ya subida
                               </span>
                             )}
@@ -3827,11 +3842,15 @@ function ProductsPage() {
                           key={draft.id}
                           className={cn(
                             "relative w-16 h-16 shrink-0 aspect-square rounded-xl overflow-hidden border-2 cursor-pointer transition-all active:scale-95 shadow-sm",
-                            isSelected
-                              ? "ring-2 ring-primary border-primary ring-offset-2 dark:ring-offset-zinc-950"
-                              : isPending
-                                ? "border-amber-400/80 bg-amber-50/30"
-                                : "border-zinc-200 dark:border-zinc-800 hover:border-zinc-400",
+                            isDuplicate
+                              ? isSelected
+                                ? "border-amber-500 ring-2 ring-primary ring-offset-2 dark:ring-offset-zinc-950"
+                                : "border-amber-500 bg-amber-50/20"
+                              : isSelected
+                                ? "ring-2 ring-primary border-primary ring-offset-2 dark:ring-offset-zinc-950"
+                                : isPending
+                                  ? "border-amber-400/80 bg-amber-50/30"
+                                  : "border-zinc-200 dark:border-zinc-800 hover:border-zinc-400",
                           )}
                           onClick={() => setSelectedDraftId(draft.id)}
                         >
@@ -3841,12 +3860,12 @@ function ProductsPage() {
                             className="h-full w-full object-cover select-none"
                           />
 
-                          <span className="absolute bottom-0.5 right-1 bg-black/60 text-white text-[8px] px-1 py-0.2 rounded font-bold backdrop-blur-sm">
+                          <span className="absolute top-0.5 left-0.5 bg-black/60 text-white text-[8px] px-1 py-0.2 rounded font-bold backdrop-blur-sm">
                             #{idx + 1}
                           </span>
 
                           {isDuplicate && (
-                            <span className="absolute bottom-1 left-1 bg-amber-500 text-white text-[10px] leading-tight px-1.5 py-0.5 rounded-md font-extrabold shadow-xs">
+                            <span className="absolute bottom-0.5 left-0.5 whitespace-nowrap bg-amber-500 text-white text-[10px] leading-none px-1 py-0.5 rounded font-extrabold shadow-xs">
                               Ya subida
                             </span>
                           )}

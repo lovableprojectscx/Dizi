@@ -458,7 +458,7 @@ test.describe("F63 Correcciones · Puntos 1–9 (movil-android, 375px)", () => {
     await page.locator('button:has-text("Cancelar")').first().click();
 
     await expect(page.locator("text=/Carga cancelada\\./i")).toBeVisible({ timeout: 20000 });
-    const resumeBtn = page.locator('button:has-text("Subir las")');
+    const resumeBtn = page.locator('button:has-text("Subir la")');
     await expect(resumeBtn).toBeVisible();
     await page.screenshot({ path: "test-results/f63-capturas/p4-resumen-cancelar.png" });
 
