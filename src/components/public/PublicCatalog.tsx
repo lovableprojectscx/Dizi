@@ -185,6 +185,7 @@ import {
   getCategorySlug,
   buildStoreUrl,
 } from "@/lib/category-link";
+import { shouldShowCategoryBar } from "@/lib/category-utils";
 import { getOfferBadgeText, getDiscount } from "@/lib/discount";
 import { WholesaleHint } from "./WholesaleHint";
 import { WholesaleTable } from "./WholesaleTable";
@@ -2030,6 +2031,10 @@ export function PublicCatalog({
     return productsWithImages.filter((p) => p.visible && !p.isSample).length === 0;
   }, [productsWithImages]);
 
+  const showCategoryBar = useMemo(() => {
+    return shouldShowCategoryBar(store.categories || [], productsWithImages);
+  }, [store.categories, productsWithImages]);
+
   const rawFiltered = useMemo(() => {
     const products = productsWithImages;
 
@@ -3408,29 +3413,31 @@ export function PublicCatalog({
                       className="w-full rounded-full border pl-10 pr-4 py-2.5 text-sm outline-none focus:ring-2 focus:ring-ring transition placeholder:text-muted-foreground"
                     />
                   </div>
-                  <button
-                    onClick={() => setIsFilterOpen(true)}
-                    style={{
-                      backgroundColor: "var(--card)",
-                      borderColor: "var(--border)",
-                      color: "var(--foreground)",
-                    }}
-                    className={cn(
-                      "relative shrink-0 min-h-[44px] items-center gap-2 px-4 py-2.5 rounded-full border text-sm font-semibold transition hover:opacity-90",
-                      isMockup ? "flex" : "flex md:hidden",
-                    )}
-                  >
-                    <SlidersHorizontal className="h-4 w-4 text-muted-foreground" />
-                    <span>Filtros</span>
-                    {(() => {
-                      const cnt = (activeCat !== "all" ? 1 : 0) + (activePriceFilter ? 1 : 0);
-                      return cnt > 0 ? (
-                        <span className="absolute -top-1.5 -right-1.5 h-5 w-5 rounded-full bg-primary text-primary-foreground text-[10px] font-black flex items-center justify-center">
-                          {cnt}
-                        </span>
-                      ) : null;
-                    })()}
-                  </button>
+                  {(showCategoryBar || hasPriceFilter) && (
+                    <button
+                      onClick={() => setIsFilterOpen(true)}
+                      style={{
+                        backgroundColor: "var(--card)",
+                        borderColor: "var(--border)",
+                        color: "var(--foreground)",
+                      }}
+                      className={cn(
+                        "relative shrink-0 min-h-[44px] items-center gap-2 px-4 py-2.5 rounded-full border text-sm font-semibold transition hover:opacity-90",
+                        isMockup ? "flex" : "flex md:hidden",
+                      )}
+                    >
+                      <SlidersHorizontal className="h-4 w-4 text-muted-foreground" />
+                      <span>Filtros</span>
+                      {(() => {
+                        const cnt = (activeCat !== "all" ? 1 : 0) + (activePriceFilter ? 1 : 0);
+                        return cnt > 0 ? (
+                          <span className="absolute -top-1.5 -right-1.5 h-5 w-5 rounded-full bg-primary text-primary-foreground text-[10px] font-black flex items-center justify-center">
+                            {cnt}
+                          </span>
+                        ) : null;
+                      })()}
+                    </button>
+                  )}
                 </div>
 
                 {/* Active filter tags */}
@@ -3762,29 +3769,31 @@ export function PublicCatalog({
                   className="w-full rounded-full border pl-10 pr-4 py-2.5 text-sm outline-none focus:ring-2 focus:ring-ring transition placeholder:text-muted-foreground"
                 />
               </div>
-              <button
-                onClick={() => setIsFilterOpen(true)}
-                style={{
-                  backgroundColor: "var(--card)",
-                  borderColor: "var(--border)",
-                  color: "var(--foreground)",
-                }}
-                className={cn(
-                  "relative shrink-0 min-h-[44px] items-center gap-2 px-4 py-2.5 rounded-full border text-sm font-semibold transition hover:opacity-90",
-                  isMockup ? "flex" : "flex md:hidden"
-                )}
-              >
-                <SlidersHorizontal className="h-4 w-4 text-muted-foreground" />
-                <span>Filtros</span>
-                {(() => {
-                  const cnt = (activeCat !== "all" ? 1 : 0) + (activePriceFilter ? 1 : 0);
-                  return cnt > 0 ? (
-                    <span className="absolute -top-1.5 -right-1.5 h-5 w-5 rounded-full bg-primary text-primary-foreground text-[10px] font-black flex items-center justify-center">
-                      {cnt}
-                    </span>
-                  ) : null;
-                })()}
-              </button>
+              {(showCategoryBar || hasPriceFilter) && (
+                <button
+                  onClick={() => setIsFilterOpen(true)}
+                  style={{
+                    backgroundColor: "var(--card)",
+                    borderColor: "var(--border)",
+                    color: "var(--foreground)",
+                  }}
+                  className={cn(
+                    "relative shrink-0 min-h-[44px] items-center gap-2 px-4 py-2.5 rounded-full border text-sm font-semibold transition hover:opacity-90",
+                    isMockup ? "flex" : "flex md:hidden"
+                  )}
+                >
+                  <SlidersHorizontal className="h-4 w-4 text-muted-foreground" />
+                  <span>Filtros</span>
+                  {(() => {
+                    const cnt = (activeCat !== "all" ? 1 : 0) + (activePriceFilter ? 1 : 0);
+                    return cnt > 0 ? (
+                      <span className="absolute -top-1.5 -right-1.5 h-5 w-5 rounded-full bg-primary text-primary-foreground text-[10px] font-black flex items-center justify-center">
+                        {cnt}
+                      </span>
+                    ) : null;
+                  })()}
+                </button>
+              )}
             </div>
             {/* Active filter tags */}
             {(activeCat !== "all" || activePriceFilter) && (
@@ -3837,12 +3846,13 @@ export function PublicCatalog({
           )}
         >
           {/* SIDEBAR DE FILTROS (Desktop - solo en diseño de grilla tradicional) */}
-          {showDesktopSidebar && (
+          {showDesktopSidebar && (showCategoryBar || hasPriceFilter) && (
             <aside
               style={{ backgroundColor: "var(--card)", borderColor: "var(--border)" }}
               className="hidden md:block w-[240px] shrink-0 space-y-6 self-start sticky top-[120px] p-5 border rounded-2xl"
             >
               {/* Categorías */}
+              {showCategoryBar && (
               <div className="space-y-3">
                 <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground text-left">
                   Categorías
@@ -3902,6 +3912,7 @@ export function PublicCatalog({
                   })}
                 </div>
               </div>
+              )}
 
               {/* Precio */}
               {hasPriceFilter && (
@@ -4020,6 +4031,7 @@ export function PublicCatalog({
               )
             ) : mode === "bio" ? (
               <div className="w-full">
+                {showCategoryBar && (
                 <div className="max-w-md mx-auto mb-6 px-1">
                   {/* Horizontal Category Scroll */}
                   <div className="flex gap-2 overflow-x-auto scrollbar-none py-1">
@@ -4073,6 +4085,7 @@ export function PublicCatalog({
                     })}
                   </div>
                 </div>
+                )}
 
                 {filtered.length === 0 ? (
                   <div className="py-20 text-center text-muted-foreground text-sm">
@@ -4435,7 +4448,7 @@ export function PublicCatalog({
                     </div>
 
                     {/* Dropdown Category Selector */}
-                    {store.categories.length > 0 && (
+                    {showCategoryBar && (
                       <div className="relative">
                         <button
                           onClick={() => setIsLookbookCatOpen(!isLookbookCatOpen)}
@@ -6129,6 +6142,7 @@ export function PublicCatalog({
                     </div>
 
                     {/* TWO-DIV PATTERN to prevent vertical clipping on scale and shadow */}
+                    {showCategoryBar && (
                     <div className="overflow-x-auto scrollbar-none -mx-4 py-3 sm:-mx-4 sm:py-3">
                       <div className="flex gap-2.5 px-4 w-max min-w-full">
                         <button
@@ -6204,6 +6218,7 @@ export function PublicCatalog({
                         })}
                       </div>
                     </div>
+                    )}
                   </div>
                 </div>
 
@@ -6949,6 +6964,7 @@ export function PublicCatalog({
                       className="space-y-6 font-sans relative z-10 scroll-mt-24"
                     >
                       {/* Category selector (Minimalist Editorial) */}
+                      {showCategoryBar && (
                       <div
                         style={{
                           borderColor: "color-mix(in srgb, var(--border) 50%, transparent)",
@@ -7028,6 +7044,7 @@ export function PublicCatalog({
                           </div>
                         </div>
                       </div>
+                      )}
                     </div>
 
                     {/* 4. Product Grid */}
@@ -7762,38 +7779,42 @@ export function PublicCatalog({
                           className="w-full rounded-full pl-10 pr-4 py-2.5 text-sm outline-none transition placeholder-muted-foreground focus:ring-1 focus:ring-[var(--primary)] focus:border-[var(--primary)] shadow-sm"
                         />
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => setIsFilterOpen(true)}
-                        style={{
-                          backgroundColor: "var(--card)",
-                          borderColor: "var(--border)",
-                          color: "var(--foreground)",
-                        }}
-                        className={cn(
-                          "border px-4 min-h-[44px] py-2.5 rounded-full text-xs font-bold transition-all duration-300 items-center gap-1.5 hover:border-[var(--primary)] hover:bg-primary/5 shadow-sm shrink-0",
-                          isMockup ? "flex" : "flex md:hidden",
-                        )}
-                      >
-                        <SlidersHorizontal
-                          className="h-4 w-4"
-                          style={{ color: "var(--primary)" }}
-                        />
-                        <span>Filtros</span>
-                        {(() => {
-                          const cnt = (activeCat !== "all" ? 1 : 0) + (activePriceFilter ? 1 : 0);
-                          return cnt > 0 ? (
-                            <span className="h-5 w-5 rounded-full bg-primary text-primary-foreground text-[10px] font-black flex items-center justify-center">
-                              {cnt}
-                            </span>
-                          ) : null;
-                        })()}
-                      </button>
+                      {(showCategoryBar || hasPriceFilter) && (
+                        <button
+                          type="button"
+                          onClick={() => setIsFilterOpen(true)}
+                          style={{
+                            backgroundColor: "var(--card)",
+                            borderColor: "var(--border)",
+                            color: "var(--foreground)",
+                          }}
+                          className={cn(
+                            "border px-4 min-h-[44px] py-2.5 rounded-full text-xs font-bold transition-all duration-300 items-center gap-1.5 hover:border-[var(--primary)] hover:bg-primary/5 shadow-sm shrink-0",
+                            isMockup ? "flex" : "flex md:hidden",
+                          )}
+                        >
+                          <SlidersHorizontal
+                            className="h-4 w-4"
+                            style={{ color: "var(--primary)" }}
+                          />
+                          <span>Filtros</span>
+                          {(() => {
+                            const cnt = (activeCat !== "all" ? 1 : 0) + (activePriceFilter ? 1 : 0);
+                            return cnt > 0 ? (
+                              <span className="h-5 w-5 rounded-full bg-primary text-primary-foreground text-[10px] font-black flex items-center justify-center">
+                                {cnt}
+                              </span>
+                            ) : null;
+                          })()}
+                        </button>
+                      )}
                     </div>
                   )}
 
                   {/* Inline Horizontal Category Selector — solo móvil: en desktop el sidebar ya cumple esta función */}
                   <div className="space-y-3">
+                    {showCategoryBar && (
+                    <>
                     <h3
                       style={{
                         color: store.textColor ? store.textColor : undefined,
@@ -7909,6 +7930,8 @@ export function PublicCatalog({
                         })}
                       </div>
                     </div>
+                    </>
+                    )}
 
                     {/* Active filter tags */}
                     {(activeCat !== "all" || activePriceFilter) && (
@@ -9108,6 +9131,7 @@ export function PublicCatalog({
             cardRounded={cfg.cardRounded}
             headerStyle={cfg.headerStyle}
             categories={store.categories || []}
+            showCategoryFilter={showCategoryBar}
             activeCat={activeCat}
             setActiveCat={setActiveCat}
             parseCategoryName={parseCategoryName}

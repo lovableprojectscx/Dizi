@@ -7,6 +7,12 @@ import { isStoreEligibleForCompletaTuTienda } from "@/components/admin/CompletaT
 import { getStoreAccessState, useAppConfig } from "@/lib/access-state";
 import { formatProductsPlanLabel } from "@/lib/panel-home";
 import { cn } from "@/lib/utils";
+import {
+  loadRecentBulkUploads,
+  saveRecentBulkUploads,
+  findRecentDuplicateFiles,
+  getBulkFileSignature,
+} from "@/lib/bulk-upload-utils";
 import { DIZI_SUPPORT_PHONE, buildWaUrl } from "@/lib/whatsapp";
 import {
   PLANS,
@@ -1984,6 +1990,7 @@ function ProductsPage() {
   const swap = useApp((s) => s.swapProductsOrder);
   const upsertCategory = useApp((s) => s.upsertCategory);
   const deleteCategory = useApp((s) => s.deleteCategory);
+  const moveProductsAndDeleteCategory = useApp((s) => s.moveProductsAndDeleteCategory);
   const fetchProductFresh = useApp((s) => s.fetchProductFresh);
 
   const [completeProductsOpen, setCompleteProductsOpen] = useState(false);
@@ -2114,11 +2121,23 @@ function ProductsPage() {
 
   // Bulk Draft Upload state
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const bulkCancelRef = useRef(false);
   const [bulkOpen, setBulkOpen] = useState(false);
   const [bulkConsultConfirmCount, setBulkConsultConfirmCount] = useState<number | null>(null);
   const [uploadingDrafts, setUploadingDrafts] = useState(false);
+  const [bulkCancelling, setBulkCancelling] = useState(false);
   const [draftsTotal, setDraftsTotal] = useState(0);
   const [draftsProcessed, setDraftsProcessed] = useState(0);
+  const [bulkDuplicateNames, setBulkDuplicateNames] = useState<string[]>([]);
+  const [bulkDuplicateKeys, setBulkDuplicateKeys] = useState<string[]>([]);
+  const [bulkLastSummaryBanner, setBulkLastSummaryBanner] = useState<string | null>(null);
+  const [bulkResult, setBulkResult] = useState<{
+    total: number;
+    succeeded: number;
+    failed: Array<{ name: string; error: string }>;
+    createdNames: string[];
+    cancelled: boolean;
+  } | null>(null);
 
   const [bulkDrafts, setBulkDrafts] = useState<BulkDraft[]>([]);
   const [selectedDraftId, setSelectedDraftId] = useState<string | null>(null);
@@ -2133,6 +2152,9 @@ function ProductsPage() {
   const [editDialogOpen, setEditDialogOpen] = useState(false);
   const [selectedIconKey, setSelectedIconKey] = useState("");
   const [editIconKey, setEditIconKey] = useState("");
+  const [moveDeleteCat, setMoveDeleteCat] = useState<{ id: string; name: string; count: number } | null>(null);
+  const [moveTargetCatId, setMoveTargetCatId] = useState("");
+  const [isMovingDeleteCat, setIsMovingDeleteCat] = useState(false);
 
   if (!store) {
     return (
@@ -2305,6 +2327,13 @@ function ProductsPage() {
       };
     });
 
+    // RF-63.5: Detectar fotos ya subidas en los últimos 10 minutos
+    const recentEntries = loadRecentBulkUploads(store.id);
+    const duplicateFiles = findRecentDuplicateFiles(Array.from(files), recentEntries);
+    setBulkDuplicateNames(duplicateFiles.map((f) => f.name));
+    setBulkDuplicateKeys(duplicateFiles.map((f) => getBulkFileSignature(f)));
+    setBulkResult(null);
+
     setBulkDrafts(newDrafts);
     setSelectedDraftId(newDrafts[0]?.id || null);
     setBulkOpen(true);
@@ -2314,6 +2343,10 @@ function ProductsPage() {
 
   const handleStartImport = async () => {
     if (bulkDrafts.length === 0) return;
+    bulkCancelRef.current = false;
+    setBulkCancelling(false);
+    setBulkResult(null);
+    setBulkLastSummaryBanner(null);
     setUploadingDrafts(true);
     setDraftsTotal(bulkDrafts.length);
     setDraftsProcessed(0);
@@ -2330,6 +2363,7 @@ function ProductsPage() {
     let index = 0;
 
     const processNext = async (): Promise<void> => {
+      if (bulkCancelRef.current) return;
       if (index >= updatedDrafts.length) return;
       const currentIdx = index++;
       const draft = updatedDrafts[currentIdx];
@@ -2344,6 +2378,12 @@ function ProductsPage() {
           convertImageToWebP(draft.file, "thumb"),
           createCard900FromFile(draft.file).catch(() => null),
         ]);
+        if (bulkCancelRef.current) {
+          draft.status = "pending";
+          setBulkDrafts([...updatedDrafts]);
+          return;
+        }
+
         const cleanPrice = draft.price.replace(",", ".");
         const parsedPrice = cleanPrice === "" ? null : parseFloat(cleanPrice);
 
@@ -2366,6 +2406,7 @@ function ProductsPage() {
         });
 
         draft.status = "success";
+        saveRecentBulkUploads(store.id, [draft.file]);
       } catch (err: any) {
         console.error(err);
         draft.status = "error";
@@ -2381,6 +2422,7 @@ function ProductsPage() {
       setDraftsProcessed((prev) => prev + 1);
       setBulkDrafts([...updatedDrafts]);
 
+      if (bulkCancelRef.current) return;
       return processNext();
     };
 
@@ -2392,8 +2434,31 @@ function ProductsPage() {
 
     await Promise.all(workers);
     setUploadingDrafts(false);
+    setBulkCancelling(false);
 
+    const succeededDrafts = updatedDrafts.filter((d) => d.status === "success");
     const failedDrafts = updatedDrafts.filter((d) => d.status === "error");
+    const wasCancelled = bulkCancelRef.current;
+
+    if (wasCancelled) {
+      const msg = `${succeededDrafts.length} de ${updatedDrafts.length} fotos subidas (carga cancelada)`;
+      setBulkLastSummaryBanner(msg);
+      setBulkResult({
+        total: updatedDrafts.length,
+        succeeded: succeededDrafts.length,
+        failed: failedDrafts.map((d) => ({ name: d.name, error: d.errorMessage || "Error al subir" })),
+        createdNames: succeededDrafts.map((d) => d.name),
+        cancelled: true,
+      });
+      updatedDrafts.forEach((d) => URL.revokeObjectURL(d.previewUrl));
+      setBulkDrafts([]);
+      setSelectedDraftId(null);
+      setBulkDuplicateNames([]);
+      setBulkDuplicateKeys([]);
+      toast.warning(msg);
+      return;
+    }
+
     const hasLimitError = failedDrafts.some((d) =>
       d.errorMessage?.includes("límite de tu plan")
     );
@@ -2401,17 +2466,41 @@ function ProductsPage() {
       toast.error(
         `Llegaste al límite de tu plan (${effectiveLimit} productos). Oculta alguno o mejora tu plan.`
       );
+      setBulkResult({
+        total: updatedDrafts.length,
+        succeeded: succeededDrafts.length,
+        failed: failedDrafts.map((d) => ({ name: d.name, error: d.errorMessage || "Límite alcanzado" })),
+        createdNames: succeededDrafts.map((d) => d.name),
+        cancelled: false,
+      });
     } else if (failedDrafts.length > 0) {
+      const msg = `${succeededDrafts.length} de ${updatedDrafts.length} fotos subidas`;
       toast.warning(
-        `Importación finalizada. ${failedDrafts.length} productos fallaron y siguen en la grilla.`,
+        `${msg}. ${failedDrafts.length} producto(s) fallaron y siguen en la grilla.`,
       );
+      setBulkResult({
+        total: updatedDrafts.length,
+        succeeded: succeededDrafts.length,
+        failed: failedDrafts.map((d) => ({ name: d.name, error: d.errorMessage || "Error al subir" })),
+        createdNames: succeededDrafts.map((d) => d.name),
+        cancelled: false,
+      });
     } else {
-      toast.success("¡Todos los productos se importaron con éxito!");
+      const msg = `${succeededDrafts.length} de ${updatedDrafts.length} fotos subidas`;
+      toast.success(msg);
+      setBulkLastSummaryBanner(msg);
+      setBulkResult({
+        total: updatedDrafts.length,
+        succeeded: succeededDrafts.length,
+        failed: [],
+        createdNames: succeededDrafts.map((d) => d.name),
+        cancelled: false,
+      });
       bulkDrafts.forEach((d) => URL.revokeObjectURL(d.previewUrl));
       setBulkDrafts([]);
       setSelectedDraftId(null);
-      setBulkOpen(false);
-      setCompleteProductsOpen(true);
+      setBulkDuplicateNames([]);
+      setBulkDuplicateKeys([]);
     }
   };
 
@@ -2504,6 +2593,15 @@ function ProductsPage() {
   const handleAddCategoryTab = async () => {
     const trimmed = newCatName.trim();
     if (!trimmed) return;
+    // RF-63.2: Detectar si solo existía "General" vacía antes de crear la primera categoría propia
+    const onlyGeneralEmpty =
+      store.categories.length === 1 &&
+      getCleanCategoryName(store.categories[0].name).toLowerCase() === "general" &&
+      trimmed.toLowerCase() !== "general" &&
+      store.products.filter((p) => p.categoryId === store.categories[0].id).length === 0
+        ? store.categories[0]
+        : null;
+
     setIsAddingCat(true);
     try {
       const finalName = selectedIconKey ? `${trimmed}|${selectedIconKey}` : trimmed;
@@ -2512,6 +2610,17 @@ function ProductsPage() {
       setSelectedIconKey("");
       setCatDialogOpen(false);
       toast.success("Categoría creada con éxito");
+
+      if (onlyGeneralEmpty) {
+        showConfirm({
+          title: '¿Eliminar categoría "General"?',
+          description:
+            'Ya creaste tu primera categoría propia y "General" está vacía. ¿Quieres borrarla?',
+          actionText: 'Sí, borrar "General"',
+          cancelText: "Conservar",
+          onAction: () => deleteCategory(store.id, onlyGeneralEmpty.id),
+        });
+      }
     } catch (e) {
       console.error(e);
       toast.error("No se pudo crear la categoría");
@@ -2564,6 +2673,26 @@ function ProductsPage() {
 
         {/* ── PRODUCTS TAB CONTENT ── */}
         <TabsContent value="productos" className="space-y-4 mt-6">
+          {/* RF-63.4: Banner de resultado persistente tras carga masiva */}
+          {!bulkOpen && bulkLastSummaryBanner && (
+            <div className="rounded-2xl border border-emerald-200/80 dark:border-emerald-900/35 bg-emerald-50/70 dark:bg-emerald-950/20 p-3.5 shadow-xs flex items-center justify-between gap-3 mb-4">
+              <div className="flex items-center gap-2.5">
+                <Check className="h-4 w-4 text-emerald-600 shrink-0" />
+                <span className="text-xs sm:text-sm font-semibold text-emerald-900 dark:text-emerald-200">
+                  {bulkLastSummaryBanner}
+                </span>
+              </div>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-7 text-xs text-emerald-800 dark:text-emerald-300"
+                onClick={() => setBulkLastSummaryBanner(null)}
+              >
+                Ocultar
+              </Button>
+            </div>
+          )}
+
           {/* Banner de recuperación de carga masiva en progreso */}
           {!bulkOpen && bulkDrafts.length > 0 && (
             <div className="animate-in fade-in slide-in-from-top-4 duration-300 rounded-2xl border border-amber-200/80 dark:border-amber-900/35 bg-amber-50/70 dark:bg-amber-950/20 p-4 shadow-xs backdrop-blur-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
@@ -3028,8 +3157,8 @@ function ProductsPage() {
             {store.categories.map((c) => {
               const count = store.products.filter((p) => p.categoryId === c.id).length;
               return (
-                <div key={c.id} className="flex items-center gap-3 p-3">
-                  <div className="flex-1">
+                <div key={c.id} className="flex flex-wrap sm:flex-nowrap items-center gap-2 sm:gap-3 p-3">
+                  <div className="flex-1 min-w-[140px]">
                     <div className="font-medium text-sm sm:text-base flex items-center gap-2">
                       {(() => {
                         const { label, iconKey } = parseCategoryName(c.name, c.icon);
@@ -3050,40 +3179,60 @@ function ProductsPage() {
                       {count} producto{count !== 1 ? "s" : ""}
                     </p>
                   </div>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => copyCategoryLink(c)}
-                    title="Copiar link directo a esta categoría"
-                    className="gap-1.5 h-8 text-xs font-semibold px-2 sm:px-3 text-muted-foreground hover:text-foreground cursor-pointer"
-                  >
-                    <Copy className="h-3.5 w-3.5" />
-                    <span className="hidden sm:inline">Copiar link</span>
-                  </Button>
-                  <Button size="icon" variant="ghost" onClick={() => startEditCategory(c)}>
-                    <Pencil className="h-4 w-4" />
-                  </Button>
-                  <Button
-                    size="icon"
-                    variant="ghost"
-                    onClick={() => {
-                      if (count > 0) {
-                        toast.error(
-                          "Mueve o elimina los productos antes de eliminar esta categoría",
-                        );
-                        return;
-                      }
-                      showConfirm({
-                        title: "Eliminar categoría",
-                        description: `¿Estás seguro de que deseas eliminar la categoría "${getCleanCategoryName(c.name)}"? Esta acción no se puede deshacer.`,
-                        actionText: "Eliminar",
-                        cancelText: "Cancelar",
-                        onAction: () => deleteCategory(store.id, c.id),
-                      });
-                    }}
-                  >
-                    <Trash2 className="h-4 w-4 text-destructive" />
-                  </Button>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => copyCategoryLink(c)}
+                      title="Copiar link directo a esta categoría"
+                      className="gap-1.5 h-8 text-xs font-semibold px-2 sm:px-3 text-muted-foreground hover:text-foreground cursor-pointer"
+                    >
+                      <Copy className="h-3.5 w-3.5" />
+                      <span className="hidden sm:inline">Copiar link</span>
+                    </Button>
+                    {/* RF-63.2: Botón Cambiar nombre siempre visible */}
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => startEditCategory(c)}
+                      className="gap-1.5 h-8 text-xs font-semibold px-2.5 cursor-pointer"
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                      <span>Cambiar nombre</span>
+                    </Button>
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      aria-label={`Eliminar ${getCleanCategoryName(c.name)}`}
+                      onClick={() => {
+                        if (count > 0) {
+                          const otherCats = store.categories.filter((cat) => cat.id !== c.id);
+                          if (otherCats.length === 0) {
+                            toast.error(
+                              `Crea otra categoría primero para mover sus ${count} producto${count !== 1 ? "s" : ""} antes de eliminar esta.`,
+                            );
+                            return;
+                          }
+                          setMoveDeleteCat({
+                            id: c.id,
+                            name: getCleanCategoryName(c.name),
+                            count,
+                          });
+                          setMoveTargetCatId(otherCats[0].id);
+                          return;
+                        }
+                        showConfirm({
+                          title: "Eliminar categoría",
+                          description: `¿Estás seguro de que deseas eliminar la categoría "${getCleanCategoryName(c.name)}"? Esta acción no se puede deshacer.`,
+                          actionText: "Eliminar",
+                          cancelText: "Cancelar",
+                          onAction: () => deleteCategory(store.id, c.id),
+                        });
+                      }}
+                    >
+                      <Trash2 className="h-4 w-4 text-destructive" />
+                    </Button>
+                  </div>
                 </div>
               );
             })}
@@ -3196,6 +3345,81 @@ function ProductsPage() {
               </DialogFooter>
             </DialogContent>
           </Dialog>
+
+          {/* RF-63.3: Dialog Mover productos y eliminar categoría */}
+          <Dialog
+            open={!!moveDeleteCat}
+            onOpenChange={(val) => {
+              if (!val && !isMovingDeleteCat) setMoveDeleteCat(null);
+            }}
+          >
+            <DialogContent
+              onPointerDownOutside={(e) => e.preventDefault()}
+              onEscapeKeyDown={(e) => e.preventDefault()}
+              className="sm:max-w-[425px]"
+            >
+              <DialogHeader>
+                <DialogTitle>Eliminar categoría "{moveDeleteCat?.name}"</DialogTitle>
+                <DialogDescription>
+                  ¿A qué categoría muevo sus {moveDeleteCat?.count ?? 0}{" "}
+                  {moveDeleteCat?.count === 1 ? "producto" : "productos"}?
+                </DialogDescription>
+              </DialogHeader>
+              <div className="py-3 space-y-2">
+                <label className="text-xs font-bold uppercase tracking-widest text-muted-foreground">
+                  Categoría destino
+                </label>
+                <Select value={moveTargetCatId} onValueChange={setMoveTargetCatId}>
+                  <SelectTrigger className="w-full min-h-[44px]">
+                    <SelectValue placeholder="Selecciona categoría destino" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {store.categories
+                      .filter((cat) => cat.id !== moveDeleteCat?.id)
+                      .map((cat) => (
+                        <SelectItem key={cat.id} value={cat.id}>
+                          {getCleanCategoryName(cat.name)}
+                        </SelectItem>
+                      ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <DialogFooter className="flex-row gap-2 sm:justify-end">
+                <Button
+                  variant="outline"
+                  className="flex-1 sm:flex-none"
+                  disabled={isMovingDeleteCat}
+                  onClick={() => setMoveDeleteCat(null)}
+                >
+                  Cancelar
+                </Button>
+                <Button
+                  variant="destructive"
+                  className="flex-1 sm:flex-none"
+                  disabled={isMovingDeleteCat || !moveTargetCatId}
+                  onClick={async () => {
+                    if (!moveDeleteCat || !moveTargetCatId) return;
+                    setIsMovingDeleteCat(true);
+                    const ok = await moveProductsAndDeleteCategory(
+                      store.id,
+                      moveDeleteCat.id,
+                      moveTargetCatId,
+                    );
+                    setIsMovingDeleteCat(false);
+                    if (ok) setMoveDeleteCat(null);
+                  }}
+                >
+                  {isMovingDeleteCat ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin mr-2" /> Moviendo...
+                    </>
+                  ) : (
+                    "Mover y eliminar"
+                  )}
+                </Button>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
         </TabsContent>
       </Tabs>
 
@@ -3267,7 +3491,80 @@ function ProductsPage() {
             </div>
           </DialogHeader>
 
-          {uploadingDrafts ? (
+          {bulkResult ? (
+            <div className="flex-1 flex flex-col items-center justify-center p-6 space-y-4 text-center overflow-y-auto">
+              <div
+                className={cn(
+                  "inline-flex h-14 w-14 items-center justify-center rounded-full border",
+                  bulkResult.cancelled || bulkResult.failed.length > 0
+                    ? "bg-amber-50 text-amber-600 border-amber-200"
+                    : "bg-emerald-50 text-emerald-600 border-emerald-200",
+                )}
+              >
+                {bulkResult.cancelled || bulkResult.failed.length > 0 ? (
+                  <AlertCircle className="h-7 w-7" />
+                ) : (
+                  <Check className="h-7 w-7" />
+                )}
+              </div>
+              <div className="space-y-1.5 max-w-md">
+                <h3 className="text-lg font-bold text-foreground">
+                  {bulkResult.succeeded} de {bulkResult.total} fotos subidas
+                </h3>
+                {bulkResult.cancelled ? (
+                  <p className="text-sm text-muted-foreground">
+                    Carga cancelada. Se detuvieron las fotos que faltaban.
+                    {bulkResult.createdNames.length > 0
+                      ? ` Ya se crearon ${bulkResult.createdNames.length} producto(s): ${bulkResult.createdNames.join(", ")}.`
+                      : " No se llegó a crear ningún producto."}
+                  </p>
+                ) : bulkResult.failed.length > 0 ? (
+                  <p className="text-sm text-muted-foreground">
+                    Fallaron {bulkResult.failed.length} foto(s):{" "}
+                    {bulkResult.failed.map((f) => `${f.name} (${f.error})`).join("; ")}.
+                  </p>
+                ) : (
+                  <p className="text-sm text-muted-foreground">
+                    Tu catálogo ya se actualizó con los {bulkResult.succeeded} productos creados.
+                  </p>
+                )}
+              </div>
+              <div className="flex flex-col sm:flex-row gap-2 w-full max-w-sm pt-2">
+                {bulkResult.failed.length > 0 ? (
+                  <Button
+                    className="flex-1 min-h-[44px] text-xs font-bold rounded-xl"
+                    onClick={() => {
+                      setBulkDrafts((prev) => prev.filter((d) => d.status === "error"));
+                      setBulkResult(null);
+                    }}
+                  >
+                    Revisar fallidos ({bulkResult.failed.length})
+                  </Button>
+                ) : bulkResult.succeeded > 0 && !bulkResult.cancelled ? (
+                  <Button
+                    variant="outline"
+                    className="flex-1 min-h-[44px] text-xs font-bold rounded-xl"
+                    onClick={() => {
+                      setBulkResult(null);
+                      setBulkOpen(false);
+                      setCompleteProductsOpen(true);
+                    }}
+                  >
+                    Completar nombres y precios
+                  </Button>
+                ) : null}
+                <Button
+                  className="flex-1 min-h-[44px] text-xs font-bold rounded-xl bg-primary"
+                  onClick={() => {
+                    setBulkResult(null);
+                    setBulkOpen(false);
+                  }}
+                >
+                  Ver lista de productos
+                </Button>
+              </div>
+            </div>
+          ) : uploadingDrafts ? (
             <div className="flex-1 flex flex-col items-center justify-center p-6 space-y-6 text-center">
               <div className="inline-flex h-16 w-16 items-center justify-center rounded-full bg-primary/10 text-primary border border-primary/20 animate-pulse">
                 <Loader2 className="h-8 w-8 animate-spin" />
@@ -3291,7 +3588,61 @@ function ProductsPage() {
               </p>
             </div>
           ) : (
-            <div className="flex-1 overflow-y-auto md:overflow-hidden p-4 md:p-5 flex flex-col md:flex-row gap-4 md:gap-5 min-h-0">
+            <div className="flex-1 overflow-y-auto md:overflow-hidden p-4 md:p-5 flex flex-col gap-3 min-h-0">
+              {/* RF-63.5: Aviso de posible duplicado (< 10 min) */}
+              {bulkDuplicateNames.length > 0 && (
+                <div className="rounded-xl border border-amber-300 bg-amber-50 dark:bg-amber-950/30 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 shrink-0">
+                  <div className="flex items-start gap-2 text-xs text-amber-900 dark:text-amber-200">
+                    <AlertCircle className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
+                    <span>
+                      <strong>Posible duplicado:</strong> {bulkDuplicateNames.length}{" "}
+                      {bulkDuplicateNames.length === 1 ? "foto ya se subió" : "fotos ya se subieron"}{" "}
+                      en los últimos 10 min ({bulkDuplicateNames.slice(0, 3).join(", ")}
+                      {bulkDuplicateNames.length > 3 ? "…" : ""}).
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="h-7 text-[11px] border-amber-400 text-amber-900 bg-white/80"
+                      onClick={() => {
+                        const dupSet = new Set(bulkDuplicateKeys);
+                        setBulkDrafts((prev) => {
+                          const kept = prev.filter((d) => {
+                            if (dupSet.has(getBulkFileSignature(d.file))) {
+                              URL.revokeObjectURL(d.previewUrl);
+                              return false;
+                            }
+                            return true;
+                          });
+                          if (kept.length === 0) setBulkOpen(false);
+                          else setSelectedDraftId(kept[0].id);
+                          return kept;
+                        });
+                        setBulkDuplicateNames([]);
+                        setBulkDuplicateKeys([]);
+                      }}
+                    >
+                      Quitar duplicadas
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      className="h-7 text-[11px] text-amber-900"
+                      onClick={() => {
+                        setBulkDuplicateNames([]);
+                        setBulkDuplicateKeys([]);
+                      }}
+                    >
+                      Subir igual
+                    </Button>
+                  </div>
+                </div>
+              )}
+              <div className="flex-1 overflow-y-auto md:overflow-hidden flex flex-col md:flex-row gap-4 md:gap-5 min-h-0">
               {/* Left Column: Progress Grid (Desktop only) */}
               <div className="hidden md:flex md:flex-col flex-1 min-h-0">
                 <h4 className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-2">
@@ -3751,6 +4102,7 @@ function ProductsPage() {
                   </div>
                 )}
               </div>
+              </div>
             </div>
           )}
 
@@ -3788,31 +4140,38 @@ function ProductsPage() {
             </div>
           )}
 
+          {!bulkResult && (
           <DialogFooter className="px-5 py-4 border-t shrink-0 flex flex-row gap-2 sm:justify-end bg-zinc-50 dark:bg-zinc-950/20">
-            {!uploadingDrafts && (
-              <Button
-                variant="outline"
-                className="flex-1 sm:flex-none min-h-[44px] text-xs rounded-xl cursor-pointer"
-                onClick={() => {
-                  showConfirm({
-                    title: "Cancelar Carga Masiva",
-                    description:
-                      "¿Estás seguro de que deseas cancelar? Se descartarán todas las fotos y configuraciones de este borrador.",
-                    actionText: "Sí, cancelar",
-                    cancelText: "Volver a editar",
-                    onAction: () => {
-                      bulkDrafts.forEach((d) => URL.revokeObjectURL(d.previewUrl));
-                      setBulkDrafts([]);
-                      setSelectedDraftId(null);
-                      setBulkConsultConfirmCount(null);
-                      setBulkOpen(false);
-                    },
-                  });
-                }}
-              >
-                Cancelar
-              </Button>
-            )}
+            <Button
+              variant="outline"
+              className="flex-1 sm:flex-none min-h-[44px] text-xs rounded-xl cursor-pointer"
+              disabled={bulkCancelling}
+              onClick={() => {
+                if (uploadingDrafts) {
+                  bulkCancelRef.current = true;
+                  setBulkCancelling(true);
+                  return;
+                }
+                showConfirm({
+                  title: "Cancelar Carga Masiva",
+                  description:
+                    "¿Estás seguro de que deseas cancelar? Se descartarán todas las fotos y configuraciones de este borrador.",
+                  actionText: "Sí, cancelar",
+                  cancelText: "Volver a editar",
+                  onAction: () => {
+                    bulkDrafts.forEach((d) => URL.revokeObjectURL(d.previewUrl));
+                    setBulkDrafts([]);
+                    setSelectedDraftId(null);
+                    setBulkConsultConfirmCount(null);
+                    setBulkDuplicateNames([]);
+                    setBulkDuplicateKeys([]);
+                    setBulkOpen(false);
+                  },
+                });
+              }}
+            >
+              {bulkCancelling ? "Cancelando..." : "Cancelar"}
+            </Button>
             <Button
               className="flex-1 sm:flex-none min-h-[44px] text-xs font-bold gap-1.5 rounded-xl cursor-pointer bg-primary"
               disabled={bulkDrafts.length === 0 || uploadingDrafts}
@@ -3834,6 +4193,7 @@ function ProductsPage() {
               )}
             </Button>
           </DialogFooter>
+          )}
         </DialogContent>
       </Dialog>
 

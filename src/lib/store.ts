@@ -61,6 +61,32 @@ export function invalidateStorePublicCache(slug?: string | null) {
 }
 
 /**
+ * RF-63.6: Devuelve las rutas en Storage (original, _thumb, _c900) asociadas a la imagen principal de un producto.
+ */
+export function getProductStoragePathsToDelete(
+  imageUrl?: string | null,
+  cardImageExt?: CardImageExt | null,
+): string[] {
+  if (!imageUrl || !imageUrl.includes("/public/images/")) return [];
+  const parts = imageUrl.split("/public/images/");
+  if (parts.length <= 1) return [];
+  const imagePath = decodeURIComponent(parts[1].split("?")[0]);
+  if (!imagePath) return [];
+
+  const paths = new Set<string>([imagePath]);
+  if (imagePath.endsWith(".webp") && !imagePath.endsWith("_thumb.webp")) {
+    paths.add(imagePath.replace(/\.webp$/, "_thumb.webp"));
+  }
+  if (/\.(webp|jpe?g|png)$/i.test(imagePath) && !/_c900\.(webp|jpe?g|png)$/i.test(imagePath)) {
+    paths.add(imagePath.replace(/\.(webp|jpe?g|png)$/i, "_c900.webp"));
+    if (cardImageExt && cardImageExt !== "webp") {
+      paths.add(imagePath.replace(/\.(webp|jpe?g|png)$/i, `_c900.${cardImageExt}`));
+    }
+  }
+  return Array.from(paths);
+}
+
+/**
  * Secuencia por tienda y por campo para descartar respuestas viejas de `updateStore`
  * solo en las claves sobreescritas por un guardado más nuevo (F60).
  */
@@ -302,6 +328,8 @@ interface AppState {
   upsertCategory: (storeId: string, cat: Category) => void;
   /** Elimina una categoría de la tienda */
   deleteCategory: (storeId: string, catId: string) => void;
+  /** Mueve todos los productos de una categoría a otra y luego elimina la categoría origen */
+  moveProductsAndDeleteCategory: (storeId: string, fromCatId: string, toCatId: string) => Promise<boolean>;
   /** Modifica el plan de una tienda mediante el RPC `activate_subscription` */
   setPlan: (
     storeId: string,
@@ -1631,22 +1659,23 @@ export const useApp = create<AppState>()(
           const store = get().stores.find((st) => st.id === storeId);
           const product = store?.products.find((p) => p.id === productId);
 
-          // Eliminar la imagen física del storage si existe (imagen principal y miniatura)
-          if (product && product.image && product.image.includes("/public/images/")) {
+          // RF-63.6: Eliminar los 3 archivos físicos del storage (original, _thumb, _c900)
+          const filesToRemove = getProductStoragePathsToDelete(product?.image, product?.cardImageExt);
+          if (filesToRemove.length > 0) {
             try {
-              const parts = product.image.split("/public/images/");
-              if (parts.length > 1) {
-                const imagePath = decodeURIComponent(parts[1].split("?")[0]);
-                const thumbPath = imagePath.endsWith(".webp") && !imagePath.endsWith("_thumb.webp")
-                  ? imagePath.replace(/\.webp$/, "_thumb.webp")
-                  : null;
-                console.log(`[deleteProduct] Eliminando imagen del storage: ${imagePath}`);
-                const filesToRemove = [imagePath];
-                if (thumbPath) filesToRemove.push(thumbPath);
-                await supabase.storage.from("images").remove(filesToRemove);
+              console.log(`[deleteProduct] Eliminando imágenes del storage:`, filesToRemove);
+              const { error: removeError } = await supabase.storage.from("images").remove(filesToRemove);
+              if (removeError) {
+                console.error(
+                  "[deleteProduct] Falló la eliminación de archivos en storage (se continúa con el borrado del producto):",
+                  removeError,
+                );
               }
             } catch (err) {
-              console.error("[deleteProduct] Falló la eliminación de la imagen en storage:", err);
+              console.error(
+                "[deleteProduct] Falló la eliminación de la imagen en storage (se continúa con el borrado del producto):",
+                err,
+              );
             }
           }
 
@@ -1849,6 +1878,66 @@ export const useApp = create<AppState>()(
         } catch (error) {
           console.error("[deleteCategory] Error:", error);
           toast.error("No se pudo eliminar la categoria");
+        }
+      },
+
+      moveProductsAndDeleteCategory: async (storeId, fromCatId, toCatId) => {
+        if (!fromCatId || !toCatId || fromCatId === toCatId) {
+          toast.error("Selecciona una categoría destino válida");
+          return false;
+        }
+        try {
+          const { error: moveError } = await supabase
+            .from("products")
+            .update({ category_id: toCatId })
+            .eq("store_id", storeId)
+            .eq("category_id", fromCatId);
+          if (moveError) throw moveError;
+
+          const { error: delError } = await supabase
+            .from("categories")
+            .delete()
+            .eq("id", fromCatId);
+          if (delError) {
+            set((s) => ({
+              stores: s.stores.map((st) =>
+                st.id === storeId
+                  ? {
+                      ...st,
+                      products: st.products.map((p) =>
+                        p.categoryId === fromCatId ? { ...p, categoryId: toCatId } : p,
+                      ),
+                    }
+                  : st,
+              ),
+            }));
+            console.error("[moveProductsAndDeleteCategory] Error al eliminar categoría después de mover:", delError);
+            toast.error("Los productos se movieron, pero no se pudo eliminar la categoría");
+            return false;
+          }
+
+          set((s) => ({
+            stores: s.stores.map((st) =>
+              st.id === storeId
+                ? {
+                    ...st,
+                    products: st.products.map((p) =>
+                      p.categoryId === fromCatId ? { ...p, categoryId: toCatId } : p,
+                    ),
+                    categories: st.categories.filter((c) => c.id !== fromCatId),
+                  }
+                : st,
+            ),
+          }));
+
+          const st = useApp.getState().stores.find((s) => s.id === storeId);
+          if (st?.slug) invalidateStorePublicCache(st.slug);
+          toast.success("Productos movidos y categoría eliminada");
+          return true;
+        } catch (error) {
+          console.error("[moveProductsAndDeleteCategory] Error al mover productos:", error);
+          toast.error("No se pudieron mover los productos. La categoría no se eliminó.");
+          return false;
         }
       },
 
