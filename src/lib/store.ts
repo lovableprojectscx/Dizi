@@ -169,6 +169,7 @@ export const mapStoreFromDB = (row: any): Store => {
     showMap: row.show_map ?? true,
     showDiziBranding: row.show_dizi_branding ?? (row.plan === "semilla" ? true : false),
     estiloAnterior: Boolean(row.estilo_anterior),
+    esInterna: Boolean(row.es_interna),
     referredBy: row.referred_by ?? null,
     referralRewarded: row.referral_rewarded ?? false,
     quickLinks: row.quick_links ?? [],
@@ -821,6 +822,8 @@ export const useApp = create<AppState>()(
           dbPatch.show_dizi_branding = updatedPatch.showDiziBranding;
         if (updatedPatch.estiloAnterior !== undefined)
           dbPatch.estilo_anterior = Boolean(updatedPatch.estiloAnterior);
+        if (updatedPatch.esInterna !== undefined)
+          dbPatch.es_interna = Boolean(updatedPatch.esInterna);
         if (updatedPatch.quickLinks !== undefined) dbPatch.quick_links = updatedPatch.quickLinks;
         if (updatedPatch.bioLinksEnabled !== undefined)
           dbPatch.bio_links_enabled = updatedPatch.bioLinksEnabled;

@@ -63,7 +63,7 @@ import { Link } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { SuperRefreshButton } from "@/components/super/SuperRefreshButton";
 import { Switch } from "@/components/ui/switch";
-import { getStoreAccessState, isStoreInactiveCandidate, type AppConfigState } from "@/lib/access-state";
+import { esInterna, getStoreAccessState, isStoreInactiveCandidate, type AppConfigState } from "@/lib/access-state";
 import { supabase } from "@/lib/supabase";
 
 /**
@@ -255,6 +255,7 @@ function TenantsPage() {
   const [selectedStatus, setSelectedStatus] = useState<string>("all");
   const [selectedNiche, setSelectedNiche] = useState<string>("all");
   const [selectedLibro, setSelectedLibro] = useState<string>("all");
+  const [selectedInterna, setSelectedInterna] = useState<string>("all");
 
   const filtered = stores.filter((s) => {
     // Search Query
@@ -294,7 +295,15 @@ function TenantsPage() {
         selectedLibro === "con_libro" ? !!s.libroReclamacionesActivo : !s.libroReclamacionesActivo;
     }
 
-    return matchesSearch && matchesPlan && matchesStatus && matchesNiche && matchesLibro;
+    // Interna filter (RF-62.4)
+    let matchesInterna = true;
+    if (selectedInterna === "clientes") {
+      matchesInterna = !esInterna(s);
+    } else if (selectedInterna === "internas") {
+      matchesInterna = esInterna(s);
+    }
+
+    return matchesSearch && matchesPlan && matchesStatus && matchesNiche && matchesLibro && matchesInterna;
   });
 
   // Ordenar: primero las que vencen pronto o ya vencieron
@@ -321,10 +330,11 @@ function TenantsPage() {
     return d !== null && d <= 7 && d >= 0;
   });
 
-  const inactiveStores = stores.filter((s) => isStoreInactiveCandidate(s, appConfig));
+  const clientStores = stores.filter((s) => !esInterna(s));
+  const inactiveStores = clientStores.filter((s) => isStoreInactiveCandidate(s, appConfig));
 
-  const storesActiveCount = stores.filter((s) => s.active).length;
-  const storesSuspendedCount = stores.filter((s) => !s.active).length;
+  const storesActiveCount = clientStores.filter((s) => s.active).length;
+  const storesSuspendedCount = clientStores.filter((s) => !s.active).length;
 
   return (
     <div className="space-y-6 max-w-6xl mx-auto p-4 md:p-6">
@@ -343,13 +353,13 @@ function TenantsPage() {
         <SuperRefreshButton />
       </div>
 
-      {/* Grid de Stats Rápido */}
+      {/* Grid de Stats Rápido (excluye tiendas internas) */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         <div className="bg-background rounded-xl p-4 border border-zinc-200/60 dark:border-zinc-800 shadow-sm">
           <span className="text-[10px] uppercase font-bold text-muted-foreground block">
             Total Tiendas
           </span>
-          <span className="text-2xl font-black text-foreground">{stores.length}</span>
+          <span data-testid="super-total-tiendas" className="text-2xl font-black text-foreground">{clientStores.length}</span>
         </div>
         <div className="bg-background rounded-xl p-4 border border-zinc-200/60 dark:border-zinc-800 shadow-sm">
           <span className="text-[10px] uppercase font-bold text-emerald-600 block">Activas</span>
@@ -362,7 +372,7 @@ function TenantsPage() {
         <div className="bg-background rounded-xl p-4 border border-zinc-200/60 dark:border-zinc-800 shadow-sm">
           <span className="text-[10px] uppercase font-bold text-blue-600 block">Libro Recl.</span>
           <span className="text-2xl font-black text-blue-700">
-            {stores.filter((s) => s.libroReclamacionesActivo).length}
+            {clientStores.filter((s) => s.libroReclamacionesActivo).length}
           </span>
         </div>
       </div>
@@ -439,6 +449,19 @@ function TenantsPage() {
               </Select>
             </div>
 
+            <div className="w-[140px]">
+              <Select value={selectedInterna} onValueChange={setSelectedInterna}>
+                <SelectTrigger data-testid="filter-interna" className="h-10 text-xs font-semibold bg-background border-zinc-200 dark:border-zinc-800">
+                  <SelectValue placeholder="Tipo" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">Todas (incl. internas)</SelectItem>
+                  <SelectItem value="clientes">Solo clientas</SelectItem>
+                  <SelectItem value="internas">Solo internas</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
             <Button
               variant="outline"
               onClick={() => setShowFilters(!showFilters)}
@@ -493,7 +516,8 @@ function TenantsPage() {
         {(selectedPlan !== "all" ||
           selectedStatus !== "all" ||
           selectedNiche !== "all" ||
-          selectedLibro !== "all") && (
+          selectedLibro !== "all" ||
+          selectedInterna !== "all") && (
           <div className="flex justify-end pt-1">
             <Button
               variant="ghost"
@@ -503,6 +527,7 @@ function TenantsPage() {
                 setSelectedStatus("all");
                 setSelectedNiche("all");
                 setSelectedLibro("all");
+                setSelectedInterna("all");
               }}
               className="h-8 text-xs font-semibold text-red-600 hover:text-red-700 hover:bg-red-50 dark:hover:bg-red-950/20"
             >
@@ -609,6 +634,15 @@ function TenantsPage() {
                                 className="inline-flex items-center gap-0.5 text-[9px] bg-purple-50 text-purple-700 border border-purple-200 rounded-full px-1.5 py-0.5 font-bold uppercase tracking-wider dark:bg-purple-950/30 dark:text-purple-400 dark:border-purple-900/30"
                               >
                                 Estilo anterior
+                              </span>
+                            )}
+                            {esInterna(s) && (
+                              <span
+                                data-testid="interna-badge"
+                                title="Tienda interna de demos o pruebas de Jack (excluida de cifras y sunset)"
+                                className="inline-flex items-center gap-0.5 text-[9px] bg-slate-100 text-slate-700 border border-slate-300 rounded-full px-1.5 py-0.5 font-bold uppercase tracking-wider dark:bg-slate-800/50 dark:text-slate-300 dark:border-slate-700"
+                              >
+                                Interna
                               </span>
                             )}
                             {isStoreInactiveCandidate(s, appConfig) && (
@@ -771,6 +805,15 @@ function TenantsPage() {
                         className="inline-flex items-center gap-0.5 text-[8px] bg-purple-50 text-purple-700 border border-purple-200 rounded-full px-1.5 py-0.5 font-bold uppercase tracking-wider dark:bg-purple-950/30 dark:text-purple-400 dark:border-purple-900/30"
                       >
                         Estilo anterior
+                      </span>
+                    )}
+                    {esInterna(s) && (
+                      <span
+                        data-testid="interna-badge-mobile"
+                        title="Tienda interna de demos o pruebas de Jack"
+                        className="inline-flex items-center gap-0.5 text-[8px] bg-slate-100 text-slate-700 border border-slate-300 rounded-full px-1.5 py-0.5 font-bold uppercase tracking-wider dark:bg-slate-800/50 dark:text-slate-300 dark:border-slate-700"
+                      >
+                        Interna
                       </span>
                     )}
                     {isStoreInactiveCandidate(s, appConfig) && (

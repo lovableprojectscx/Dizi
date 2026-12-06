@@ -374,6 +374,7 @@ export function SubscriptionManager({ store }: SubscriptionManagerProps) {
   };
 
   const [estiloAnteriorSaving, setEstiloAnteriorSaving] = useState(false);
+  const [esInternaSaving, setEsInternaSaving] = useState(false);
 
   const handleToggleEstiloAnterior = async (nextVal: boolean) => {
     setEstiloAnteriorSaving(true);
@@ -388,6 +389,22 @@ export function SubscriptionManager({ store }: SubscriptionManagerProps) {
       toast.error(err?.message || "Error al actualizar estilo anterior.");
     } finally {
       setEstiloAnteriorSaving(false);
+    }
+  };
+
+  const handleToggleEsInterna = async (nextVal: boolean) => {
+    setEsInternaSaving(true);
+    try {
+      await updateStore(store.id, { esInterna: nextVal });
+      toast.success(
+        nextVal
+          ? `${store.name} marcada como tienda interna.`
+          : `${store.name} desmarcada como tienda interna.`
+      );
+    } catch (err: any) {
+      toast.error(err?.message || "Error al actualizar tienda interna.");
+    } finally {
+      setEsInternaSaving(false);
     }
   };
 
@@ -475,6 +492,26 @@ export function SubscriptionManager({ store }: SubscriptionManagerProps) {
               disabled={estiloAnteriorSaving}
               onCheckedChange={handleToggleEstiloAnterior}
               aria-label="Estilo anterior"
+            />
+          </div>
+
+          {/* Card: Tienda interna (RF-62.4 — solo Super Admin) */}
+          <div className="bg-white dark:bg-zinc-900/50 rounded-xl p-4 border border-zinc-200/80 dark:border-zinc-800/80 shadow-sm flex items-center justify-between gap-3">
+            <div className="space-y-0.5">
+              <span className="text-[10px] uppercase font-bold tracking-wider text-muted-foreground block">
+                Clasificación interna
+              </span>
+              <p className="text-xs font-bold text-foreground">Tienda interna</p>
+              <p className="text-[11px] text-muted-foreground leading-snug">
+                Demos o pruebas de Jack: nunca se pausa, no entra al 25 dic y se excluye de cifras Super.
+              </p>
+            </div>
+            <Switch
+              data-testid="toggle-es-interna"
+              checked={Boolean(store.esInterna)}
+              disabled={esInternaSaving}
+              onCheckedChange={handleToggleEsInterna}
+              aria-label="Tienda interna"
             />
           </div>
 

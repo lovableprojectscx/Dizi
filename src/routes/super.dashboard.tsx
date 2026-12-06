@@ -35,6 +35,7 @@ import { lazy, Suspense } from "react";
 const SuperDashboardCharts = lazy(() => import("@/components/super/SuperDashboardCharts"));
 import { cn } from "@/lib/utils";
 import { SuperRefreshButton } from "@/components/super/SuperRefreshButton";
+import { esInterna } from "@/lib/access-state";
 
 /**
  * Definición de la ruta `/super/dashboard` en TanStack Router.
@@ -60,30 +61,31 @@ function SuperDashboard() {
     navigate({ to: "/admin/dashboard" });
   };
 
-  // --- 1. DATA CALCULATIONS ---
+  // --- 1. DATA CALCULATIONS (RF-62.4: excluye tiendas internas) ---
+  const clientStores = stores.filter((s) => !esInterna(s));
 
   // KPI Metrics
-  const totalStores = stores.length;
-  const activeStores = stores.filter((s) => s.active).length;
+  const totalStores = clientStores.length;
+  const activeStores = clientStores.filter((s) => s.active).length;
   const suspendedStores = totalStores - activeStores;
-  const totalProducts = stores.reduce((a, s) => a + (s.products?.length || 0), 0);
-  const totalClicks = stores.reduce((a, s) => a + (s.whatsappClicks || 0), 0);
+  const totalProducts = clientStores.reduce((a, s) => a + (s.products?.length || 0), 0);
+  const totalClicks = clientStores.reduce((a, s) => a + (s.whatsappClicks || 0), 0);
 
   // Premium ratio
-  const premiumStores = stores.filter((s) => s.plan !== "semilla" && s.active).length;
+  const premiumStores = clientStores.filter((s) => s.plan !== "semilla" && s.active).length;
   const premiumRatioPercent =
     totalStores > 0 ? Math.round((premiumStores / activeStores) * 100) : 0;
 
   // Signups this month (using local timezone month to avoid early UTC resets)
   const now = new Date();
   const thisMonthStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
-  const newSignupsThisMonth = stores.filter((s) => s.createdAt?.startsWith(thisMonthStr)).length;
+  const newSignupsThisMonth = clientStores.filter((s) => s.createdAt?.startsWith(thisMonthStr)).length;
 
   // --- 2. CHART DATA PROCESSING ---
 
   // 2a. Growth Trend Chart
   const monthMap: Record<string, number> = {};
-  stores.forEach((s) => {
+  clientStores.forEach((s) => {
     if (s.createdAt) {
       const month = s.createdAt.slice(0, 7); // Get "YYYY-MM"
       monthMap[month] = (monthMap[month] || 0) + 1;
@@ -112,7 +114,7 @@ function SuperDashboard() {
 
   // 2b. Niche (Category) Distribution Chart
   const nicheMap: Record<string, number> = {};
-  stores.forEach((s) => {
+  clientStores.forEach((s) => {
     const niche = s.niche || "general";
     nicheMap[niche] = (nicheMap[niche] || 0) + 1;
   });
@@ -132,7 +134,7 @@ function SuperDashboard() {
     pro: 0,
     ilimitado: 0,
   };
-  stores.forEach((s) => {
+  clientStores.forEach((s) => {
     if (planMap[s.plan] !== undefined) {
       planMap[s.plan]++;
     }
@@ -161,7 +163,7 @@ function SuperDashboard() {
     .filter((item) => item.value > 0);
 
   // 2d. Top Stores by WhatsApp Clicks (Interaction)
-  const topClicksData = [...stores]
+  const topClicksData = [...clientStores]
     .filter((s) => s.whatsappClicks > 0)
     .sort((a, b) => b.whatsappClicks - a.whatsappClicks)
     .slice(0, 5)
@@ -174,12 +176,12 @@ function SuperDashboard() {
   // --- 3. TABLES PROCESSING ---
 
   // Latest 5 registrations
-  const latestStores = [...stores]
+  const latestStores = [...clientStores]
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
     .slice(0, 5);
 
   // Churn/Alert warnings (Cancelled, Expired, or Suspended stores)
-  const churnAlerts = stores
+  const churnAlerts = clientStores
     .filter(
       (s) =>
         !s.active || s.subscriptionStatus === "cancelled" || s.subscriptionStatus === "expired",
@@ -192,7 +194,7 @@ function SuperDashboard() {
     .slice(0, 5);
 
   // Claim book (libro de reclamaciones) status
-  const storesWithLibro = stores.filter((s) => s.libroReclamacionesActivo).length;
+  const storesWithLibro = clientStores.filter((s) => s.libroReclamacionesActivo).length;
 
   return (
     <div className="space-y-6 max-w-7xl animate-in fade-in duration-500">

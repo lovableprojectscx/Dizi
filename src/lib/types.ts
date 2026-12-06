@@ -360,6 +360,8 @@ export interface Store {
   showDiziBranding?: boolean;
   /** Conserva el estilo anterior (legado N3a) en lugar de aplicar estiloFijo/BrandCover (F61) */
   estiloAnterior?: boolean;
+  /** Tienda interna de demos o pruebas de Jack (F62): nunca pausa, no entra a sunset y se excluye de cifras Super */
+  esInterna?: boolean;
   /** Código o slug de la tienda que refirió a este comercio */
   referredBy?: string | null;
   /** Indica si ya se entregó la recompensa de referidos por esta tienda */
