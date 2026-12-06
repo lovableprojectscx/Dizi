@@ -93,7 +93,7 @@ test.describe("F64 · Sesión, hora del dispositivo y subida de fotos", () => {
     await expect(banner).toContainText(
       "La fecha u hora de tu celular o computadora está mal. Activa la hora automática y vuelve a entrar.",
     );
-    await expect(banner.getByRole("button", { name: "Entrar de nuevo" })).toBeVisible();
+    await expect(banner.getByRole("button", { name: "Ya la corregí" })).toBeVisible();
     await page.screenshot({ path: path.join(SHOTS_DIR, "f64-aviso-hora-375.png") });
   });
 
@@ -633,5 +633,149 @@ test.describe("F64 · Sesión, hora del dispositivo y subida de fotos", () => {
     await expect(banner).toBeVisible();
     await expect(banner).toContainText("Tu sesión venció. Vuelve a entrar.");
     await expect(banner.getByRole("button", { name: "Entrar de nuevo" })).toBeVisible();
+  });
+
+  test("E11 error P0001 'columna protegida' no dice límite de plan", async ({ page }) => {
+    await seedSession(page, Math.floor(Date.now() / 1000) + 3600);
+
+    await page.route("**/api/time", (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ now: Date.now() }),
+      }),
+    );
+
+    await page.route("https://zkqzdwxjthjdjchimmds.supabase.co/**", (route) => {
+      const url = route.request().url();
+      const method = route.request().method();
+      if (url.includes("/rest/v1/stores") && method === "GET") {
+        return route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify([BASE_STORE]),
+        });
+      }
+      if (url.includes("/rest/v1/products") && method === "POST") {
+        return route.fulfill({
+          status: 400,
+          contentType: "application/json",
+          body: JSON.stringify({ code: "P0001", message: "columna protegida: plan" }),
+        });
+      }
+      return route.fulfill({ status: 200, contentType: "application/json", body: "[]" });
+    });
+
+    await page.goto("/admin/productos");
+    await page.getByRole("button", { name: /Nuevo producto|Agregar producto/i }).first().click();
+    await page.locator('[role="dialog"] input:not([type="file"])').first().fill("Polo P0001");
+    await page.locator('[role="dialog"] input:not([type="file"])').nth(1).fill("35");
+    await page.locator('[role="dialog"] [role="combobox"]').first().click();
+    await page.getByRole("option").first().click();
+    await page.locator('[role="dialog"]').getByRole("button", { name: /Guardar producto/i }).click();
+
+    await expect(page.getByText("No se pudo guardar. Intenta de nuevo.")).toBeVisible();
+    await expect(page.getByText(/límite de tu plan/i)).toHaveCount(0);
+  });
+
+  test("E12 'Ya la corregí' quita el aviso sin cerrar sesión cuando la hora vuelve a estar bien", async ({
+    page,
+  }) => {
+    const clientNow = new Date("2026-11-20T05:10:00Z");
+    await page.clock.install({ time: clientNow });
+    await seedSession(page, Math.floor(new Date("2026-11-21T05:10:00Z").getTime() / 1000));
+
+    let serverNow = new Date("2026-12-06T05:10:00Z").getTime(); // 16 días de diferencia
+    await page.route("**/api/time", (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ now: serverNow }),
+      }),
+    );
+
+    await page.route("https://zkqzdwxjthjdjchimmds.supabase.co/**", (route) => {
+      const url = route.request().url();
+      if (url.includes("/rest/v1/stores")) {
+        return route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify([BASE_STORE]),
+        });
+      }
+      return route.fulfill({ status: 200, contentType: "application/json", body: "[]" });
+    });
+
+    await page.goto("/admin/configuracion");
+    const banner = page.getByTestId("banner-clock-skew");
+    await expect(banner).toBeVisible();
+
+    // La usuaria corrige la hora (ahora coincide con el servidor)
+    serverNow = clientNow.getTime();
+    await banner.getByRole("button", { name: "Ya la corregí" }).click();
+
+    await expect(banner).toHaveCount(0);
+    await expect(page).toHaveURL(/\/admin\/configuracion/);
+  });
+
+  test("E13 carga masiva con 401 muestra mensaje en español (nunca inglés)", async ({ page }) => {
+    await seedSession(page, Math.floor(Date.now() / 1000) + 3600);
+
+    await page.route("**/api/time", (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ now: Date.now() }),
+      }),
+    );
+
+    await page.route("https://zkqzdwxjthjdjchimmds.supabase.co/**", (route) => {
+      const url = route.request().url();
+      const method = route.request().method();
+      if (url.includes("/auth/v1/token")) {
+        return route.fulfill({
+          status: 400,
+          contentType: "application/json",
+          body: JSON.stringify({ error: "invalid_grant" }),
+        });
+      }
+      if (url.includes("/rest/v1/stores") && method === "GET") {
+        return route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify([BASE_STORE]),
+        });
+      }
+      if (url.includes("/storage/v1/object/images/")) {
+        return route.fulfill({
+          status: 400,
+          contentType: "application/json",
+          body: JSON.stringify({
+            statusCode: "400",
+            error: "InvalidJWT",
+            message: "exp claim timestamp check failed",
+          }),
+        });
+      }
+      return route.fulfill({ status: 200, contentType: "application/json", body: "[]" });
+    });
+
+    await page.goto("/admin/productos");
+    await page.locator('input[type="file"][multiple]').first().setInputFiles({
+      name: "bulk-f64.png",
+      mimeType: "image/png",
+      buffer: TINY_PNG_BUF,
+    });
+    await page
+      .locator('[role="dialog"]')
+      .getByRole("button", { name: /Confirmar Importación/i })
+      .click();
+    await page
+      .locator('[role="dialog"]')
+      .getByRole("button", { name: /Guardar igual/i })
+      .click();
+
+    await expect(page.getByText("Tu sesión venció. Vuelve a entrar.").first()).toBeVisible();
+    await expect(page.getByText(/exp claim timestamp check failed/i)).toHaveCount(0);
   });
 });

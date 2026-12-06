@@ -812,10 +812,9 @@ function SingleProductDialog({
         }
         return;
       }
-      const isLimitError =
-        err?.code === "P0001" ||
-        err?.message?.toLowerCase().includes("límite de productos") ||
-        err?.message?.toLowerCase().includes("limite de productos");
+      const isLimitError = /límite de (tu plan|productos)|limite de (tu plan|productos)/i.test(
+        err?.message || "",
+      );
       if (isLimitError) {
         const limitNum = store ? getEffectiveProductLimit(store) : 20;
         toast.error(
@@ -2416,13 +2415,12 @@ function ProductsPage() {
       } catch (err: any) {
         console.error(err);
         draft.status = "error";
-        const isLimitError =
-          err?.code === "P0001" ||
-          err?.message?.toLowerCase().includes("límite de productos") ||
-          err?.message?.toLowerCase().includes("limite de productos");
+        const isLimitError = /límite de (tu plan|productos)|limite de (tu plan|productos)/i.test(
+          err?.message || "",
+        );
         draft.errorMessage = isLimitError
           ? `Llegaste al límite de tu plan (${effectiveLimit} productos). Oculta alguno o mejora tu plan.`
-          : (err?.message || "Error al subir");
+          : classifySaveError(err, { context: "product" }).message;
       }
 
       setDraftsProcessed((prev) => prev + 1);

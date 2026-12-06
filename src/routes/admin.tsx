@@ -59,7 +59,7 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { signOut } from "@/lib/auth";
-import { checkClockSkew, getClockSkewState, subscribeClockSkew } from "@/lib/clock-skew";
+import { CLOCK_SKEW_THRESHOLD_MS, checkClockSkew, getClockSkewState, subscribeClockSkew } from "@/lib/clock-skew";
 import { SAVE_ERROR_MESSAGES } from "@/lib/save-errors";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
@@ -192,13 +192,22 @@ function AdminLayout() {
               </div>
               <Button
                 onClick={async () => {
+                  if (isClockSkewActive) {
+                    const res = await checkClockSkew(fetch, CLOCK_SKEW_THRESHOLD_MS, true);
+                    setHasClockSkew(res.hasSkew);
+                    if (!res.hasSkew) {
+                      clearSessionError();
+                      await fetchData(true);
+                    }
+                    return;
+                  }
                   clearSessionError();
                   await signOut().catch(() => {});
                   router.navigate({ to: "/login" });
                 }}
                 className="mt-2 font-bold h-10 px-6"
               >
-                Entrar de nuevo
+                {isClockSkewActive ? "Ya la corregí" : "Entrar de nuevo"}
               </Button>
             </div>
           ) : fetchError ? (
@@ -292,13 +301,22 @@ function AdminLayout() {
                 size="sm"
                 variant="outline"
                 onClick={async () => {
+                  if (isClockSkewActive) {
+                    const res = await checkClockSkew(fetch, CLOCK_SKEW_THRESHOLD_MS, true);
+                    setHasClockSkew(res.hasSkew);
+                    if (!res.hasSkew) {
+                      clearSessionError();
+                      await fetchData(true);
+                    }
+                    return;
+                  }
                   clearSessionError();
                   await signOut().catch(() => {});
                   router.navigate({ to: "/login" });
                 }}
                 className="h-8 font-bold text-xs shrink-0 border-amber-400 bg-white hover:bg-amber-100 text-amber-950 self-start sm:self-center"
               >
-                Entrar de nuevo
+                {isClockSkewActive ? "Ya la corregí" : "Entrar de nuevo"}
               </Button>
             </div>
           )}

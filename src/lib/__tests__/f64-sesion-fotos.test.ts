@@ -58,6 +58,21 @@ describe("F64 · clock-skew.ts", () => {
     expect(res.checked).toBe(false);
     expect(res.hasSkew).toBe(false);
   });
+
+  it("checkClockSkew cachea el resultado en memoria durante 60 s salvo force=true", async () => {
+    const serverNow = Date.now();
+    const mockFetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ now: serverNow }),
+    } as Response);
+
+    await checkClockSkew(mockFetch as unknown as typeof fetch);
+    await checkClockSkew(mockFetch as unknown as typeof fetch);
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+
+    await checkClockSkew(mockFetch as unknown as typeof fetch, CLOCK_SKEW_THRESHOLD_MS, true);
+    expect(mockFetch).toHaveBeenCalledTimes(2);
+  });
 });
 
 describe("F64 · save-errors.ts", () => {
@@ -112,5 +127,19 @@ describe("F64 · save-errors.ts", () => {
     const res = classifySaveError(new Error("new row violates row-level security policy"));
     expect(res.kind).toBe("unknown");
     expect(res.message).toBe(SAVE_ERROR_MESSAGES.unknown);
+  });
+
+  it("no clasifica P0001 'columna protegida' como límite de plan", () => {
+    const res = classifySaveError({ code: "P0001", message: "columna protegida: plan" });
+    expect(res.kind).toBe("unknown");
+    expect(res.message).toBe(SAVE_ERROR_MESSAGES.unknown);
+  });
+
+  it("no clasifica 403 ni 'Unauthorized' a secas como sesión vencida", () => {
+    expect(isAuthOrJwtError({ status: 403, message: "Forbidden" })).toBe(false);
+    expect(isAuthOrJwtError({ message: "Unauthorized" })).toBe(false);
+    const res = classifySaveError({ status: 403, message: "Unauthorized" });
+    expect(res.kind).toBe("unknown");
+    expect(res.requiresLogin).toBe(false);
   });
 });

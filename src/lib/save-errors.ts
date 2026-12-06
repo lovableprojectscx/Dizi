@@ -94,9 +94,10 @@ export function isAuthOrJwtError(err: unknown): boolean {
     return true;
   }
 
-  // Storage devuelve 400 con InvalidJWT / exp claim timestamp check failed
+  // Storage devuelve 400 con InvalidJWT / exp claim timestamp check failed.
+  // No tratar 403 ni "Unauthorized" a secas como sesión vencida.
   if (
-    /jwt\s*expired|invalid\s*jwt|exp\s*claim|token.*expired|not\s*authenticated|unauthorized|session.*not\s*found|refresh_token_not_found|invalid_grant|invalid\s*refresh\s*token/i.test(
+    /jwt\s*expired|invalid\s*jwt|exp\s*claim|token.*expired|session.*not\s*found|refresh_token_not_found|invalid_grant|invalid\s*refresh\s*token/i.test(
       msg,
     )
   ) {
@@ -195,10 +196,7 @@ export function classifySaveError(
     };
   }
 
-  if (
-    e?.code === "P0001" ||
-    /límite de tu plan|limite de tu plan|límite de productos|limite de productos/i.test(msg)
-  ) {
+  if (/límite de (tu plan|productos)|limite de (tu plan|productos)/i.test(msg)) {
     return {
       kind: "plan_limit",
       message: "Llegaste al límite de productos de tu plan. Oculta alguno o mejora tu plan.",
