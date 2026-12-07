@@ -21,13 +21,13 @@ describe("C3: Sincronización de Límites de Productos entre TypeScript y SQL", 
   it("La función SQL 'effective_product_limit' en la migración Fase 1C replica exactamente los límites de PLANS y GRACE_DAYS", () => {
     const migrationPath = path.resolve(
       __dirname,
-      "../../../../supabase/migrations/20260929160000_fase1c_blindaje.sql"
+      "../../../../supabase/migrations/20260929160435_fase1c_blindaje.sql"
     );
 
     // Fallback relativo si la estructura de carpetas difiere
     const finalPath = fs.existsSync(migrationPath)
       ? migrationPath
-      : path.resolve(process.cwd(), "supabase/migrations/20260929160000_fase1c_blindaje.sql");
+      : path.resolve(process.cwd(), "supabase/migrations/20260929160435_fase1c_blindaje.sql");
 
     expect(fs.existsSync(finalPath)).toBe(true);
     const sqlContent = fs.readFileSync(finalPath, "utf-8");
