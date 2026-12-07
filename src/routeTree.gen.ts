@@ -40,6 +40,7 @@ import { Route as AdminDisenoRouteImport } from './routes/admin.diseno'
 import { Route as AdminDashboardRouteImport } from './routes/admin.dashboard'
 import { Route as AdminConfiguracionRouteImport } from './routes/admin.configuracion'
 import { Route as AdminCategoriasRouteImport } from './routes/admin.categorias'
+import { Route as AdminAyudaRouteImport } from './routes/admin.ayuda'
 import { Route as TSlugChar123CategoriaChar125RouteImport } from './routes/t.$slug.{-$categoria}'
 
 const TerminosRoute = TerminosRouteImport.update({
@@ -197,6 +198,11 @@ const AdminCategoriasRoute = AdminCategoriasRouteImport.update({
   path: '/categorias',
   getParentRoute: () => AdminRoute,
 } as any)
+const AdminAyudaRoute = AdminAyudaRouteImport.update({
+  id: '/ayuda',
+  path: '/ayuda',
+  getParentRoute: () => AdminRoute,
+} as any)
 const TSlugChar123CategoriaChar125Route =
   TSlugChar123CategoriaChar125RouteImport.update({
     id: '/t/$slug/{-$categoria}',
@@ -214,6 +220,7 @@ export interface FileRoutesByFullPath {
   '/register': typeof RegisterRoute
   '/super': typeof SuperRouteWithChildren
   '/terminos': typeof TerminosRoute
+  '/admin/ayuda': typeof AdminAyudaRoute
   '/admin/categorias': typeof AdminCategoriasRoute
   '/admin/configuracion': typeof AdminConfiguracionRoute
   '/admin/dashboard': typeof AdminDashboardRoute
@@ -246,6 +253,7 @@ export interface FileRoutesByTo {
   '/privacidad': typeof PrivacidadRoute
   '/register': typeof RegisterRoute
   '/terminos': typeof TerminosRoute
+  '/admin/ayuda': typeof AdminAyudaRoute
   '/admin/categorias': typeof AdminCategoriasRoute
   '/admin/configuracion': typeof AdminConfiguracionRoute
   '/admin/dashboard': typeof AdminDashboardRoute
@@ -281,6 +289,7 @@ export interface FileRoutesById {
   '/register': typeof RegisterRoute
   '/super': typeof SuperRouteWithChildren
   '/terminos': typeof TerminosRoute
+  '/admin/ayuda': typeof AdminAyudaRoute
   '/admin/categorias': typeof AdminCategoriasRoute
   '/admin/configuracion': typeof AdminConfiguracionRoute
   '/admin/dashboard': typeof AdminDashboardRoute
@@ -317,6 +326,7 @@ export interface FileRouteTypes {
     | '/register'
     | '/super'
     | '/terminos'
+    | '/admin/ayuda'
     | '/admin/categorias'
     | '/admin/configuracion'
     | '/admin/dashboard'
@@ -349,6 +359,7 @@ export interface FileRouteTypes {
     | '/privacidad'
     | '/register'
     | '/terminos'
+    | '/admin/ayuda'
     | '/admin/categorias'
     | '/admin/configuracion'
     | '/admin/dashboard'
@@ -383,6 +394,7 @@ export interface FileRouteTypes {
     | '/register'
     | '/super'
     | '/terminos'
+    | '/admin/ayuda'
     | '/admin/categorias'
     | '/admin/configuracion'
     | '/admin/dashboard'
@@ -642,6 +654,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminCategoriasRouteImport
       parentRoute: typeof AdminRoute
     }
+    '/admin/ayuda': {
+      id: '/admin/ayuda'
+      path: '/ayuda'
+      fullPath: '/admin/ayuda'
+      preLoaderRoute: typeof AdminAyudaRouteImport
+      parentRoute: typeof AdminRoute
+    }
     '/t/$slug/{-$categoria}': {
       id: '/t/$slug/{-$categoria}'
       path: '/t/$slug/{-$categoria}'
@@ -653,6 +672,7 @@ declare module '@tanstack/react-router' {
 }
 
 interface AdminRouteChildren {
+  AdminAyudaRoute: typeof AdminAyudaRoute
   AdminCategoriasRoute: typeof AdminCategoriasRoute
   AdminConfiguracionRoute: typeof AdminConfiguracionRoute
   AdminDashboardRoute: typeof AdminDashboardRoute
@@ -669,6 +689,7 @@ interface AdminRouteChildren {
 }
 
 const AdminRouteChildren: AdminRouteChildren = {
+  AdminAyudaRoute: AdminAyudaRoute,
   AdminCategoriasRoute: AdminCategoriasRoute,
   AdminConfiguracionRoute: AdminConfiguracionRoute,
   AdminDashboardRoute: AdminDashboardRoute,

@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useApp } from "@/lib/store";
-import { PLANS, type PlanId, daysUntilExpiry, formatDate } from "@/lib/types";
+import { PLANS, type PlanId, daysUntilExpiry, formatDate, getEffectiveProductLimit } from "@/lib/types";
 import { getStoreAccessState, hasPaidActivePlan, useAppConfig } from "@/lib/access-state";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -37,6 +37,7 @@ function PlanPage() {
   const showNoActivePlan = isCancelled || isPaused;
 
   const used = store.products.length;
+  const effectiveProductLimit = showNoActivePlan ? 0 : getEffectiveProductLimit(store);
   const days = daysUntilExpiry(store);
   const isPaid = store.plan !== "semilla";
   const isExpiringSoon = days !== null && days >= 0 && days <= 7;
@@ -191,9 +192,10 @@ function PlanPage() {
         <CardContent className="p-5 space-y-3">
           <div className="flex items-center justify-between text-sm">
             <span>Uso de productos</span>
-            <span className="font-semibold">
+            <span className="font-semibold" data-testid="plan-product-usage">
               {used} /{" "}
-              {PLANS[store.plan].productLimit === Infinity ? "∞" : PLANS[store.plan].productLimit}
+              {effectiveProductLimit === Infinity ? "∞" : effectiveProductLimit}
+              {showNoActivePlan ? " (en pausa)" : ""}
             </span>
           </div>
           <div className="h-2 rounded-full bg-secondary overflow-hidden">
@@ -201,9 +203,13 @@ function PlanPage() {
               className="h-full bg-primary transition-all"
               style={{
                 width: `${
-                  PLANS[store.plan].productLimit === Infinity
+                  effectiveProductLimit === Infinity
                     ? 25
-                    : Math.min(100, (used / PLANS[store.plan].productLimit) * 100)
+                    : effectiveProductLimit === 0
+                      ? used > 0
+                        ? 100
+                        : 0
+                      : Math.min(100, (used / effectiveProductLimit) * 100)
                 }%`,
               }}
             />

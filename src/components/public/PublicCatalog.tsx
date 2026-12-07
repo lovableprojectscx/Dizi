@@ -5306,12 +5306,12 @@ export function PublicCatalog({
                               : "SALE"}
                           </span>
                         )}
-                        <div className="absolute bottom-0 left-0 right-0 p-6 flex items-end justify-between">
-                          <div>
+                        <div className="absolute bottom-0 left-0 right-0 p-4 sm:p-6 flex items-end justify-between gap-2 sm:gap-4">
+                          <div className="min-w-0 flex-1">
                             <p className="text-white/40 text-[10px] uppercase tracking-[0.3em] mb-2">
                               Editorial
                             </p>
-                            <h3 className="text-white font-light text-2xl tracking-widest uppercase mb-1">
+                            <h3 className="text-white font-light text-lg sm:text-2xl tracking-wider sm:tracking-widest uppercase mb-1 break-words">
                               {p.name}
                             </h3>
                             <div className="flex flex-col">
@@ -5321,23 +5321,24 @@ export function PublicCatalog({
                               <WholesaleHint product={p} store={store} variant="overlay" className="mt-1 self-start" />
                             </div>
                           </div>
-                          <div className="flex gap-2">
+                          <div className="flex gap-1.5 sm:gap-2 shrink-0">
                             <button
                               onClick={(e) => {
                                 e.stopPropagation();
                                 consultProduct(p.name);
                               }}
-                              className="border border-white/40 text-white text-[10px] tracking-widest uppercase px-4 py-2 hover:bg-white/10 transition backdrop-blur-sm"
+                              className="border border-white/40 text-white text-[10px] tracking-widest uppercase px-3 sm:px-4 py-2 hover:bg-white/10 transition backdrop-blur-sm"
                             >
                               CONSULTAR
                             </button>
                             <button
                               onClick={(e) => handleAddToCart(p, e)}
+                              aria-label="Agregar al carrito"
                               style={{
                                 backgroundColor: "var(--primary)",
                                 color: "var(--primary-foreground)",
                               }}
-                              className="text-[10px] tracking-widest uppercase px-4 py-2 font-bold hover:opacity-90 transition"
+                              className="text-[10px] tracking-widest uppercase px-3 sm:px-4 py-2 font-bold hover:opacity-90 transition"
                             >
                               <Plus className="h-3 w-3 inline" />
                             </button>

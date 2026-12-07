@@ -85,6 +85,7 @@ function ReclamacionRow({ rec, onUpdate }: { rec: Reclamacion; onUpdate: () => v
   const [open, setOpen] = useState(false);
   const [estado, setEstado] = useState(rec.estado);
   const [respuesta, setRespuesta] = useState(rec.respuesta_proveedor ?? "");
+  const [respuestaError, setRespuestaError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const cfg = ESTADO_CONFIG[estado];
   const Icon = cfg.icon;
@@ -94,6 +95,12 @@ function ReclamacionRow({ rec, onUpdate }: { rec: Reclamacion; onUpdate: () => v
   const numFmt = `N° ${String(rec.numero_correlativo).padStart(4, "0")}-${año}`;
 
   const handleGuardar = async () => {
+    if (estado === "resuelto" && !respuesta.trim()) {
+      setRespuestaError("Escribe una respuesta al consumidor antes de marcar como Resuelto.");
+      toast.error("Escribe una respuesta al consumidor antes de marcar como Resuelto.");
+      return;
+    }
+    setRespuestaError(null);
     setSaving(true);
     try {
       const { error } = await supabase
@@ -249,7 +256,10 @@ function ReclamacionRow({ rec, onUpdate }: { rec: Reclamacion; onUpdate: () => v
               {(["pendiente", "en_revision", "resuelto"] as const).map((e) => (
                 <button
                   key={e}
-                  onClick={() => setEstado(e)}
+                  onClick={() => {
+                    setEstado(e);
+                    if (e !== "resuelto") setRespuestaError(null);
+                  }}
                   className={`text-xs font-semibold px-3 py-1.5 rounded-full border transition ${
                     estado === e
                       ? `${ESTADO_CONFIG[e].color} border-current`
@@ -262,11 +272,23 @@ function ReclamacionRow({ rec, onUpdate }: { rec: Reclamacion; onUpdate: () => v
             </div>
             <textarea
               value={respuesta}
-              onChange={(e) => setRespuesta(e.target.value)}
+              onChange={(e) => {
+                setRespuesta(e.target.value);
+                if (e.target.value.trim()) setRespuestaError(null);
+              }}
               placeholder="Escribe aquí la respuesta al consumidor (obligatoria al resolver)..."
               rows={3}
-              className="w-full rounded-xl border px-3 py-2.5 text-sm resize-none outline-none focus:ring-2 focus:ring-primary bg-background"
+              aria-invalid={Boolean(respuestaError)}
+              className={`w-full rounded-xl border px-3 py-2.5 text-sm resize-none outline-none focus:ring-2 focus:ring-primary bg-background ${
+                respuestaError ? "border-red-500 focus:ring-red-500" : ""
+              }`}
             />
+            {respuestaError && (
+              <p role="alert" className="text-xs font-medium text-red-600 flex items-center gap-1.5">
+                <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+                {respuestaError}
+              </p>
+            )}
             <div className="flex items-center gap-3">
               <Button size="sm" onClick={handleGuardar} disabled={saving} className="font-bold">
                 {saving ? (
@@ -296,6 +318,7 @@ function ReclamacionesPage() {
 
   const [reclamaciones, setReclamaciones] = useState<Reclamacion[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [filtroEstado, setFiltroEstado] = useState<
     "todos" | "pendiente" | "en_revision" | "resuelto"
   >("todos");
@@ -304,13 +327,27 @@ function ReclamacionesPage() {
   const fetchReclamaciones = useCallback(async () => {
     if (!id) return;
     setLoading(true);
-    const { data, error } = await supabase
-      .from("reclamaciones")
-      .select("*")
-      .eq("tenant_id", id)
-      .order("fecha", { ascending: false });
-    if (!error && data) setReclamaciones(data as Reclamacion[]);
-    setLoading(false);
+    setLoadError(null);
+    try {
+      const { data, error } = await supabase
+        .from("reclamaciones")
+        .select("*")
+        .eq("tenant_id", id)
+        .order("fecha", { ascending: false });
+      if (error) {
+        setLoadError(
+          "No se pudieron cargar las reclamaciones. Revisa tu conexión e inténtalo de nuevo.",
+        );
+      } else {
+        setReclamaciones((data ?? []) as Reclamacion[]);
+      }
+    } catch {
+      setLoadError(
+        "No se pudieron cargar las reclamaciones. Revisa tu conexión e inténtalo de nuevo.",
+      );
+    } finally {
+      setLoading(false);
+    }
   }, [id]);
 
   useEffect(() => {
@@ -371,6 +408,25 @@ function ReclamacionesPage() {
         </Button>
       </div>
 
+      {/* Estado de error de carga (nunca mostrar 0 reclamaciones si falló la consulta) */}
+      {!loading && loadError ? (
+        <div
+          role="alert"
+          data-testid="reclamaciones-load-error"
+          className="rounded-xl border border-red-200 bg-red-50 p-5 text-center space-y-3"
+        >
+          <AlertCircle className="h-8 w-8 mx-auto text-red-600" />
+          <div className="space-y-1">
+            <p className="text-sm font-bold text-red-800">Error al cargar el Libro de Reclamaciones</p>
+            <p className="text-xs text-red-700">{loadError}</p>
+          </div>
+          <Button variant="outline" size="sm" onClick={fetchReclamaciones} className="font-semibold">
+            <RefreshCw className="h-3.5 w-3.5 mr-1.5" />
+            Reintentar
+          </Button>
+        </div>
+      ) : (
+        <>
       {/* KPIs */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         {[
@@ -483,6 +539,8 @@ function ReclamacionesPage() {
           Los registros resueltos deben conservarse por mínimo 2 años conforme al Art. 9° del DS N°
           011-2011-PCM.
         </p>
+      )}
+        </>
       )}
     </div>
   );

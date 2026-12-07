@@ -35,6 +35,7 @@ import {
   countBulkWithoutPrice,
 } from "@/lib/product-form";
 import { ProductConflictError } from "@/lib/product-sync";
+import { resolveFilteredSwapIndices } from "@/lib/product-order";
 import { ImageUploadGuided } from "@/components/admin/ImageUploadGuided";
 import { Button } from "@/components/ui/button";
 import {
@@ -1936,6 +1937,8 @@ const ProductMobileCard = React.memo(function ProductMobileCard({
               size="icon"
               className="h-8 w-8 hover:bg-primary hover:text-white transition-colors duration-75 cursor-pointer"
               onClick={() => onEdit(p)}
+              title="Editar producto"
+              aria-label="Editar producto"
             >
               <Pencil className="h-3.5 w-3.5" />
             </Button>
@@ -1944,6 +1947,8 @@ const ProductMobileCard = React.memo(function ProductMobileCard({
               size="icon"
               className="h-8 w-8 hover:bg-destructive hover:text-white transition-colors duration-75 cursor-pointer"
               onClick={() => onDelete(p)}
+              title="Eliminar producto"
+              aria-label="Eliminar producto"
             >
               <Trash2 className="h-3.5 w-3.5 text-destructive hover:text-white" />
             </Button>
@@ -2101,8 +2106,10 @@ function ProductsPage() {
 
   const handleSwapOrder = useCallback((fromIdx: number, toIdx: number) => {
     if (!store) return;
-    swap(store.id, fromIdx, toIdx);
-  }, [swap, store?.id]);
+    const resolved = resolveFilteredSwapIndices(store.products, filteredProducts, fromIdx, toIdx);
+    if (!resolved) return;
+    swap(store.id, resolved[0], resolved[1]);
+  }, [swap, store, filteredProducts]);
 
   interface BulkDraft {
     id: string;
@@ -2983,7 +2990,7 @@ function ProductsPage() {
                           key={p.id}
                           p={p}
                           idx={idx}
-                          totalCount={store.products.length}
+                          totalCount={filteredProducts.length}
                           storeModel={store.model}
                           storeNiche={store.niche}
                           categoryLabel={catInfo.label}
@@ -3024,7 +3031,7 @@ function ProductsPage() {
                       key={p.id}
                       p={p}
                       idx={idx}
-                      totalCount={store.products.length}
+                      totalCount={filteredProducts.length}
                       storeModel={store.model}
                       storeNiche={store.niche}
                       categoryLabel={catInfo.label}
@@ -3562,7 +3569,9 @@ function ProductsPage() {
                   </p>
                 ) : (
                   <p className="text-sm text-muted-foreground">
-                    Tu catálogo ya se actualizó con los {bulkResult.succeeded} productos creados.
+                    {bulkResult.succeeded === 1
+                      ? "Tu catálogo ya se actualizó con 1 producto creado."
+                      : `Tu catálogo ya se actualizó con los ${bulkResult.succeeded} productos creados.`}
                   </p>
                 )}
               </div>

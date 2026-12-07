@@ -76,7 +76,7 @@ export function AdminSidebar() {
       ? [{ title: "Reclamaciones", url: "/admin/reclamaciones", icon: ClipboardList }]
       : []),
     { title: "Mi Plan", url: "/admin/plan", icon: Star },
-    { title: "Ayuda", url: "/ayuda", icon: LifeBuoy },
+    { title: "Ayuda", url: "/admin/ayuda", icon: LifeBuoy },
   ];
 
   return (
