@@ -1461,24 +1461,67 @@ export function PublicCatalog({
   const productsWithImages = allProducts;
 
   // RF-65.7: Si llega una versión fresca del catálogo mientras la ficha está abierta,
-  // actualizar la ficha con el producto vigente o cerrarla con aviso si ya no está visible.
+  // actualizar la ficha con el producto vigente. Si no está en los primeros 36, no cerrar de inmediato:
+  // consultar por id y solo cerrar si se confirma que ya no está visible.
   useEffect(() => {
     if (!viewingProduct) return;
     const fresh = productsWithImages.find((p) => p.id === viewingProduct.id);
-    if (!fresh) {
-      setViewingProduct(null);
-      toast.error("Este producto ya no está disponible");
+    if (fresh) {
+      if (fresh !== viewingProduct) {
+        setViewingProduct(fresh);
+        if (
+          selectedVariation &&
+          !fresh.variations?.some((v) => v.id === selectedVariation.id)
+        ) {
+          setSelectedVariation(undefined);
+        }
+      }
       return;
     }
-    if (fresh !== viewingProduct) {
-      setViewingProduct(fresh);
-      if (
-        selectedVariation &&
-        !fresh.variations?.some((v) => v.id === selectedVariation.id)
-      ) {
+
+    let cancelled = false;
+    void publicSelectProducts<any[]>({
+      select:
+        "id,name,price,category_id,image,card_image_ext,description,is_on_sale,original_price,visible,is_sample,sort_order,variations,wholesale_tiers,created_at",
+      id: `eq.${viewingProduct.id}`,
+      store_id: `eq.${store.id}`,
+      visible: "eq.true",
+      limit: "1",
+    }).then(({ data: rows, error }) => {
+      if (cancelled || error || !Array.isArray(rows)) return;
+      const row = rows[0] ?? null;
+      if (!row || row.is_sample) {
+        setViewingProduct(null);
+        toast.error("Este producto ya no está disponible");
+        return;
+      }
+      const mapped: Product = {
+        id: row.id,
+        name: row.name,
+        price: Number(row.price),
+        categoryId: row.category_id,
+        image: row.image || "",
+        cardImageExt: row.card_image_ext ?? null,
+        description: row.description,
+        isOnSale: row.is_on_sale,
+        originalPrice: row.original_price ? Number(row.original_price) : undefined,
+        visible: row.visible,
+        isSample: row.is_sample,
+        sortOrder:
+          row.sort_order !== null && row.sort_order !== undefined ? Number(row.sort_order) : 0,
+        variations: Array.isArray(row.variations) ? row.variations : [],
+        wholesaleTiers: Array.isArray(row.wholesale_tiers) ? row.wholesale_tiers : [],
+        createdAt: row.created_at,
+      };
+      setViewingProduct(mapped);
+      if (selectedVariation && !mapped.variations?.some((v) => v.id === selectedVariation.id)) {
         setSelectedVariation(undefined);
       }
-    }
+    });
+
+    return () => {
+      cancelled = true;
+    };
   }, [productsWithImages]);
 
   const cart = useCart((s) => s.carts[store.id] ?? EMPTY_CART);

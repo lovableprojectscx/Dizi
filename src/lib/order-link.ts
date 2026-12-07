@@ -198,10 +198,16 @@ export async function createPublicOrder(params: {
   if (error) {
     const errCode = String((error as any).code || "");
     const errMsg = String((error as any).message || "");
-    if (errCode === "22023" || /ya no está disponible/i.test(errMsg)) {
+    if (/ya no está disponible/i.test(errMsg)) {
       throw new OrderValidationError(
-        errMsg || "Una opción de tu pedido ya no está disponible.",
+        "Una opción de tu pedido ya no está disponible.",
         errCode || "22023",
+      );
+    }
+    if (errCode === "22023") {
+      throw new OrderValidationError(
+        "No se pudo crear el link de pedido. Intenta de nuevo.",
+        "22023",
       );
     }
     console.warn("[createPublicOrder] No se pudo generar el link de pedido:", error);

@@ -592,4 +592,70 @@ test.describe("F65 · Variantes borradas y barras de categorías", () => {
     // Solo el window.open("", "_blank") previo, nunca una URL wa.me
     expect(urls.filter((u) => u.includes("wa.me"))).toHaveLength(0);
   });
+
+  test("E9 ficha de un producto fuera de los primeros 36 no se cierra al llegar la versión nueva", async ({
+    page,
+  }) => {
+    let releaseFresh!: () => void;
+    const freshGate = new Promise<void>((resolve) => {
+      releaseFresh = resolve;
+    });
+
+    await page.route("**/rest/v1/rpc/get_public_store*", async (route) => {
+      await freshGate;
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(buildMockStorePayload({ plan: "pro", total_products_count: 60 })),
+      });
+    });
+
+    await page.route("**/rest/v1/products*", async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify([
+          {
+            id: "prod-50",
+            name: "Producto 50 Fuera de 36",
+            price: 75,
+            category_id: "cat-polos",
+            image: "",
+            card_image_ext: null,
+            description: "Cargado bajo demanda",
+            is_on_sale: false,
+            original_price: null,
+            visible: true,
+            is_sample: false,
+            sort_order: 50,
+            variations: [{ id: "var-50-a", name: "Único", price: 75, image: null }],
+            wholesale_tiers: [],
+            created_at: "2026-12-01T00:00:00Z",
+          },
+        ]),
+      });
+    });
+
+    const cached = buildCachedStoreObject({ plan: "pro" });
+    await page.addInitScript((storeObj) => {
+      localStorage.setItem(
+        "dizi_store_cache_zz-audit-f65",
+        JSON.stringify({ store: storeObj, ts: Date.now(), verifiedAt: Date.now() }),
+      );
+    }, cached);
+
+    await page.goto("/t/zz-audit-f65?p=prod-50");
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toBeVisible({ timeout: 10000 });
+    await expect(dialog).toContainText("Producto 50 Fuera de 36");
+
+    // Llega la versión fresca (solo primeros 36, sin prod-50 en productsWithImages)
+    releaseFresh();
+    await page.waitForTimeout(500);
+
+    // La ficha debe permanecer abierta tras confirmar con publicSelectProducts que prod-50 sigue visible
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toContainText("Producto 50 Fuera de 36");
+    await expect(page.getByText("Este producto ya no está disponible")).toHaveCount(0);
+  });
 });
