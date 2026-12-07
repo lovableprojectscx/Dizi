@@ -44,6 +44,9 @@
 .PARAMETER DbUrlSecure
     Opcional. Cadena de conexion como SecureString para ejecucion automatizada en memoria (nunca texto plano).
 
+.PARAMETER PostgresBinDir
+    Opcional. Ruta explicita a la carpeta bin de PostgreSQL (por defecto elige la version mas alta instalada).
+
 .EXAMPLE
     powershell -ExecutionPolicy Bypass -File .\scripts\respaldo\respaldo-dizi.ps1
 #>
@@ -60,7 +63,8 @@ param(
     [switch]$SoloBase,
     [switch]$SoloFotos,
     [string]$StoragePublicBaseUrl = "",
-    [System.Security.SecureString]$DbUrlSecure = $null
+    [System.Security.SecureString]$DbUrlSecure = $null,
+    [string]$PostgresBinDir = ""
 )
 
 Set-StrictMode -Version Latest
@@ -191,36 +195,123 @@ function Parse-PostgresUri {
     }
 }
 
-function Find-PostgresBinDir {
-    $cmd = Get-Command "pg_dump.exe" -ErrorAction SilentlyContinue
-    if (-not $cmd) {
-        $cmd = Get-Command "pg_dump" -ErrorAction SilentlyContinue
+function Get-PgDumpVersionInfo {
+    param([Parameter(Mandatory = $true)][string]$BinDir)
+
+    $pgDumpExe = Join-Path $BinDir "pg_dump.exe"
+    if (-not (Test-Path $pgDumpExe)) {
+        $pgDumpExe = Join-Path $BinDir "pg_dump"
     }
-    if ($cmd) {
-        return Split-Path -Parent $cmd.Source
+    if (-not (Test-Path $pgDumpExe)) {
+        return $null
     }
 
-    $candidatos = @()
-    foreach ($baseDir in @("C:\Program Files\PostgreSQL", "C:\Program Files (x86)\PostgreSQL")) {
-        if (Test-Path $baseDir) {
-            $encontrados = Get-ChildItem -Path $baseDir -Directory -ErrorAction SilentlyContinue |
-                Sort-Object {
-                    $num = 0
-                    if ([int]::TryParse($_.Name, [ref]$num)) { $num } else { 0 }
-                } -Descending
-            foreach ($dir in $encontrados) {
-                $bin = Join-Path $dir.FullName "bin"
-                if (Test-Path (Join-Path $bin "pg_dump.exe")) {
-                    $candidatos += $bin
-                }
+    try {
+        $salida = & $pgDumpExe --version 2>$null
+        if ($LASTEXITCODE -ne 0 -or -not $salida) {
+            return $null
+        }
+        $raw = (($salida | Select-Object -First 1) -as [string]).Trim()
+        if ($raw -match '(\d+)(?:\.(\d+))?(?:\.(\d+))?') {
+            $major = [int]$Matches[1]
+            $minor = if ($Matches.ContainsKey(2) -and $Matches[2]) { [int]$Matches[2] } else { 0 }
+            $patch = if ($Matches.ContainsKey(3) -and $Matches[3]) { [int]$Matches[3] } else { 0 }
+            $versionText = if ($Matches.ContainsKey(3) -and $Matches[3]) {
+                "$major.$minor.$patch"
+            } elseif ($Matches.ContainsKey(2) -and $Matches[2]) {
+                "$major.$minor"
+            } else {
+                "$major"
+            }
+            $sortScore = ([long]$major * 100000000L) + ([long]$minor * 10000L) + [long]$patch
+
+            return @{
+                BinDir      = $BinDir
+                Raw         = $raw
+                Major       = $major
+                Minor       = $minor
+                Patch       = $patch
+                VersionText = $versionText
+                SortScore   = $sortScore
+            }
+        }
+    } catch {
+        return $null
+    }
+    return $null
+}
+
+function Find-PostgresBinDir {
+    $rutasBrutas = New-Object System.Collections.Generic.List[string]
+
+    foreach ($cmdName in @("pg_dump.exe", "pg_dump")) {
+        $cmds = @(Get-Command $cmdName -All -ErrorAction SilentlyContinue)
+        foreach ($cmd in $cmds) {
+            if ($cmd.PSObject.Properties['Source'] -and $cmd.Source) {
+                $rutasBrutas.Add((Split-Path -Parent $cmd.Source))
             }
         }
     }
 
-    if ($candidatos.Count -gt 0) {
-        return $candidatos[0]
+    $baseDirs = New-Object System.Collections.Generic.List[string]
+    $baseDirs.Add("C:\Program Files\PostgreSQL")
+    $baseDirs.Add("C:\Program Files (x86)\PostgreSQL")
+    if (-not [string]::IsNullOrWhiteSpace($env:LOCALAPPDATA)) {
+        $baseDirs.Add((Join-Path $env:LOCALAPPDATA "Programs\PostgreSQL"))
     }
-    return $null
+    $baseDirs.Add("C:\PostgreSQL")
+
+    foreach ($baseDir in $baseDirs) {
+        if (Test-Path $baseDir) {
+            $subDirs = @(Get-ChildItem -Path $baseDir -Directory -ErrorAction SilentlyContinue)
+            foreach ($dir in $subDirs) {
+                $rutasBrutas.Add((Join-Path $dir.FullName "bin"))
+                $rutasBrutas.Add($dir.FullName)
+            }
+        }
+    }
+
+    $vistas = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+    $candidatos = New-Object System.Collections.Generic.List[hashtable]
+
+    foreach ($ruta in $rutasBrutas) {
+        if ([string]::IsNullOrWhiteSpace($ruta) -or -not (Test-Path $ruta)) { continue }
+        $fullDir = [System.IO.Path]::GetFullPath($ruta).TrimEnd('\')
+        if (-not $vistas.Add($fullDir)) { continue }
+
+        $info = Get-PgDumpVersionInfo -BinDir $fullDir
+        if ($null -ne $info) {
+            $candidatos.Add($info)
+        }
+    }
+
+    if ($candidatos.Count -eq 0) {
+        return $null
+    }
+
+    $ganador = $candidatos |
+        Sort-Object -Property @{ Expression = { $_.SortScore }; Descending = $true }, @{ Expression = { $_.BinDir }; Descending = $false } |
+        Select-Object -First 1
+
+    return $ganador.BinDir
+}
+
+function Resolve-ActivePostgresBinDir {
+    param([string]$ExplicitBinDir = "")
+
+    if (-not [string]::IsNullOrWhiteSpace($ExplicitBinDir)) {
+        if (-not (Test-Path $ExplicitBinDir)) {
+            throw "La carpeta -PostgresBinDir no existe: $ExplicitBinDir"
+        }
+        $fullDir = [System.IO.Path]::GetFullPath($ExplicitBinDir).TrimEnd('\')
+        $info = Get-PgDumpVersionInfo -BinDir $fullDir
+        if ($null -eq $info) {
+            throw "No se encontro un pg_dump ejecutable valido en -PostgresBinDir: $fullDir"
+        }
+        return $fullDir
+    }
+
+    return (Find-PostgresBinDir)
 }
 
 function Test-DockerDisponible {
@@ -277,24 +368,15 @@ function Set-PgEnvFromParsed {
 
 #region Respaldo de base de datos
 
-function Invoke-DatabaseBackup {
+function Resolve-DatabaseBackupMotor {
     param(
-        [string]$DbDir,
         [string]$MotorSolicitado,
-        [string]$DbUrlPlain
+        [string]$PgBinDir
     )
-
-    New-Item -ItemType Directory -Path $DbDir -Force | Out-Null
-
-    $rolesFile  = Join-Path $DbDir "01_roles.sql"
-    $schemaFile = Join-Path $DbDir "02_esquema.sql"
-    $dataFile   = Join-Path $DbDir "03_datos.sql"
 
     $supabaseCli = Find-SupabaseCli
     $dockerOk    = Test-DockerDisponible
-    $pgBinDir    = Find-PostgresBinDir
 
-    $motorElegido = ""
     if ($MotorSolicitado -eq "supabase") {
         if (-not $supabaseCli) {
             throw "Se solicito -MotorDb supabase pero no se encontro Supabase CLI. Instalala con: npm install -g supabase (o usa -MotorDb pg_dump)."
@@ -302,29 +384,125 @@ function Invoke-DatabaseBackup {
         if (-not $dockerOk) {
             throw "supabase db dump requiere Docker Desktop encendido. Abre Docker Desktop o usa -MotorDb pg_dump."
         }
-        $motorElegido = "supabase"
-    } elseif ($MotorSolicitado -eq "pg_dump") {
-        if (-not $pgBinDir) {
-            throw "Se solicito -MotorDb pg_dump pero no se encontro pg_dump.exe. Instalalo con: winget install PostgreSQL.PostgreSQL.16"
+        return @{
+            Motor       = "supabase"
+            SupabaseCli = $supabaseCli
         }
-        $motorElegido = "pg_dump"
+    } elseif ($MotorSolicitado -eq "pg_dump") {
+        if (-not $PgBinDir) {
+            throw "Se solicito -MotorDb pg_dump pero no se encontro pg_dump.exe. Instalalo con: winget install PostgreSQL.PostgreSQL.17"
+        }
+        return @{
+            Motor       = "pg_dump"
+            SupabaseCli = $supabaseCli
+        }
     } else {
         # Modo auto: usa supabase db dump si CLI + Docker estan listos; si no, pg_dump nativo (sin Docker)
         if ($supabaseCli -and $dockerOk) {
-            $motorElegido = "supabase"
-        } elseif ($pgBinDir) {
-            $motorElegido = "pg_dump"
+            return @{
+                Motor       = "supabase"
+                SupabaseCli = $supabaseCli
+            }
+        } elseif ($PgBinDir) {
+            return @{
+                Motor       = "pg_dump"
+                SupabaseCli = $supabaseCli
+            }
         } else {
             throw @"
 No se encontro ninguna herramienta lista para respaldar la base de datos.
 Instala UNA de estas dos opciones y vuelve a correr el script:
   Opcion 1 (recomendada, no requiere Docker):
-    winget install PostgreSQL.PostgreSQL.16
+    winget install PostgreSQL.PostgreSQL.17
   Opcion 2 (Supabase CLI + Docker Desktop abierto):
     npm install -g supabase
 "@
         }
     }
+}
+
+function Assert-PgClientCompatibleWithServer {
+    param(
+        [Parameter(Mandatory = $true)][string]$PgBinDir,
+        [Parameter(Mandatory = $true)][string]$DbUrlPlain
+    )
+
+    $pgInfo = Get-PgDumpVersionInfo -BinDir $PgBinDir
+    if ($null -eq $pgInfo) {
+        throw "No se pudo verificar la version de pg_dump en $PgBinDir."
+    }
+
+    $psqlExe = Join-Path $PgBinDir "psql.exe"
+    if (-not (Test-Path $psqlExe)) {
+        $psqlExe = Join-Path $PgBinDir "psql"
+    }
+    if (-not (Test-Path $psqlExe)) {
+        throw "No se encontro psql.exe en $PgBinDir para verificar la version del servidor."
+    }
+
+    $parsed = Parse-PostgresUri -UriString $DbUrlPlain
+    try {
+        Set-PgEnvFromParsed -Parsed $parsed
+        $salida = & $psqlExe -t -A -c "SHOW server_version_num;" 2>&1
+        $exitCode = $LASTEXITCODE
+    } finally {
+        Clear-PgEnv
+        $parsed.Password = $null
+    }
+
+    $lineas = @($salida | ForEach-Object { ($_ -as [string]).Trim() } | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+    if ($exitCode -ne 0) {
+        $detalle = ($lineas -join " ")
+        throw "No se pudo conectar o consultar la version del servidor PostgreSQL (codigo $exitCode): $detalle"
+    }
+
+    $versionNumLinea = $lineas | Where-Object { $_ -match '^\d+$' } | Select-Object -First 1
+    if (-not $versionNumLinea) {
+        throw "El servidor no devolvio un valor valido para SHOW server_version_num: $($lineas -join ' ')"
+    }
+
+    $serverVersionNum = [int]$versionNumLinea
+    $serverMajor = [int][math]::Floor($serverVersionNum / 10000)
+
+    Write-Host "[BD] Cliente pg_dump: $($pgInfo.VersionText) | Servidor PostgreSQL: $serverMajor (server_version_num=$serverVersionNum)" -ForegroundColor Cyan
+
+    if ($pgInfo.Major -lt $serverMajor) {
+        throw "Tu pg_dump es $($pgInfo.Major) y la base es $serverMajor. Instala PostgreSQL ${serverMajor}: winget install PostgreSQL.PostgreSQL.${serverMajor} (o desde https://www.postgresql.org/download/windows/)."
+    }
+
+    return @{
+        ClientInfo       = $pgInfo
+        ServerVersionNum = $serverVersionNum
+        ServerMajor      = $serverMajor
+    }
+}
+
+function Invoke-DatabaseBackup {
+    param(
+        [string]$DbDir,
+        [string]$MotorSolicitado,
+        [string]$DbUrlPlain,
+        [string]$PgBinDir = "",
+        [switch]$SkipVersionCheck
+    )
+
+    if ([string]::IsNullOrWhiteSpace($PgBinDir)) {
+        $PgBinDir = Find-PostgresBinDir
+    }
+
+    $resolucionMotor = Resolve-DatabaseBackupMotor -MotorSolicitado $MotorSolicitado -PgBinDir $PgBinDir
+    $motorElegido = $resolucionMotor.Motor
+    $supabaseCli  = $resolucionMotor.SupabaseCli
+
+    if (($motorElegido -eq "pg_dump") -and (-not $SkipVersionCheck)) {
+        $null = Assert-PgClientCompatibleWithServer -PgBinDir $PgBinDir -DbUrlPlain $DbUrlPlain
+    }
+
+    New-Item -ItemType Directory -Path $DbDir -Force | Out-Null
+
+    $rolesFile  = Join-Path $DbDir "01_roles.sql"
+    $schemaFile = Join-Path $DbDir "02_esquema.sql"
+    $dataFile   = Join-Path $DbDir "03_datos.sql"
 
     Write-Host "[BD] Motor seleccionado: $motorElegido" -ForegroundColor Cyan
 
@@ -353,9 +531,9 @@ Instala UNA de estas dos opciones y vuelve a correr el script:
             throw "Fallo la exportacion de datos con supabase db dump (codigo $LASTEXITCODE)."
         }
     } else {
-        $pgDump    = Join-Path $pgBinDir "pg_dump.exe"
-        $pgDumpAll = Join-Path $pgBinDir "pg_dumpall.exe"
-        $psqlExe   = Join-Path $pgBinDir "psql.exe"
+        $pgDump    = Join-Path $PgBinDir "pg_dump.exe"
+        $pgDumpAll = Join-Path $PgBinDir "pg_dumpall.exe"
+        $psqlExe   = Join-Path $PgBinDir "psql.exe"
 
         $parsed = Parse-PostgresUri -UriString $DbUrlPlain
         try {
@@ -450,16 +628,19 @@ Instala UNA de estas dos opciones y vuelve a correr el script:
 function Get-StorageObjectsFromDb {
     param(
         [string]$DbUrlPlain,
-        [string]$BucketName
+        [string]$BucketName,
+        [string]$PgBinDir = ""
     )
 
-    $pgBinDir = Find-PostgresBinDir
-    if (-not $pgBinDir) {
-        throw "No se encontro psql.exe para listar storage.objects. Instalalo con: winget install PostgreSQL.PostgreSQL.16"
+    if ([string]::IsNullOrWhiteSpace($PgBinDir)) {
+        $PgBinDir = Find-PostgresBinDir
     }
-    $psqlExe = Join-Path $pgBinDir "psql.exe"
+    if (-not $PgBinDir) {
+        throw "No se encontro psql.exe para listar storage.objects. Instalalo con: winget install PostgreSQL.PostgreSQL.17"
+    }
+    $psqlExe = Join-Path $PgBinDir "psql.exe"
     if (-not (Test-Path $psqlExe)) {
-        throw "No se encontro psql.exe en $pgBinDir."
+        throw "No se encontro psql.exe en $PgBinDir."
     }
 
     $parsed = Parse-PostgresUri -UriString $DbUrlPlain
@@ -532,14 +713,15 @@ function Invoke-PhotosBackup {
         [string]$DbUrlPlain,
         [string]$PublicBaseUrl,
         [string]$CdnUrl,
-        [string]$BucketName
+        [string]$BucketName,
+        [string]$PgBinDir = ""
     )
 
     $bucketDir = Join-Path $FotosDir $BucketName
     New-Item -ItemType Directory -Path $bucketDir -Force | Out-Null
 
     Write-Host "[FOTOS] Listando archivos desde storage.objects (bucket '$BucketName')..." -ForegroundColor Cyan
-    $rutas = @(Get-StorageObjectsFromDb -DbUrlPlain $DbUrlPlain -BucketName $BucketName)
+    $rutas = @(Get-StorageObjectsFromDb -DbUrlPlain $DbUrlPlain -BucketName $BucketName -PgBinDir $PgBinDir)
     $totalListados = $rutas.Count
     Write-Host "[FOTOS] Encontrados: $totalListados archivo(s)." -ForegroundColor Cyan
 
@@ -682,9 +864,17 @@ $ahora = Get-Date
 $nombreCarpeta = $ahora.ToString("yyyy-MM-dd_HHmm")
 $carpetaRespaldo = Join-Path $DestinoBase $nombreCarpeta
 
+$pgBinDirActivo = Resolve-ActivePostgresBinDir -ExplicitBinDir $PostgresBinDir
+$pgInfoActivo = if ($pgBinDirActivo) { Get-PgDumpVersionInfo -BinDir $pgBinDirActivo } else { $null }
+
 Write-Host "=====================================================" -ForegroundColor Cyan
 Write-Host "  RESPALDO LOCAL DE DIZI" -ForegroundColor Cyan
 Write-Host "  Destino: $carpetaRespaldo" -ForegroundColor Cyan
+if ($null -ne $pgInfoActivo) {
+    Write-Host "  pg_dump: $($pgInfoActivo.Raw) ($pgBinDirActivo)" -ForegroundColor Cyan
+} else {
+    Write-Host "  pg_dump: no encontrado (requiere PostgreSQL 17)" -ForegroundColor Yellow
+}
 Write-Host "=====================================================" -ForegroundColor Cyan
 
 # Pedir UN SOLO DATO (cadena de PostgreSQL) con entrada oculta antes de crear carpetas
@@ -702,7 +892,15 @@ try {
         throw "No se ingreso la cadena de conexion de PostgreSQL."
     }
 
-    # Crear carpeta de respaldo
+    # Verificar compatibilidad de version antes de crear carpetas de respaldo
+    if (-not $SoloFotos) {
+        $resolucionPrevia = Resolve-DatabaseBackupMotor -MotorSolicitado $MotorDb -PgBinDir $pgBinDirActivo
+        if ($resolucionPrevia.Motor -eq "pg_dump") {
+            $null = Assert-PgClientCompatibleWithServer -PgBinDir $pgBinDirActivo -DbUrlPlain $dbUrlPlain
+        }
+    }
+
+    # Crear carpeta de respaldo solo despues de validar conexion y version
     New-Item -ItemType Directory -Path $carpetaRespaldo -Force | Out-Null
 
     $resBd = $null
@@ -710,7 +908,7 @@ try {
 
     if (-not $SoloFotos) {
         $dbDir = Join-Path $carpetaRespaldo "db"
-        $resBd = Invoke-DatabaseBackup -DbDir $dbDir -MotorSolicitado $MotorDb -DbUrlPlain $dbUrlPlain
+        $resBd = Invoke-DatabaseBackup -DbDir $dbDir -MotorSolicitado $MotorDb -DbUrlPlain $dbUrlPlain -PgBinDir $pgBinDirActivo -SkipVersionCheck
     }
 
     if (-not $SoloBase) {
@@ -726,7 +924,8 @@ try {
             -DbUrlPlain $dbUrlPlain `
             -PublicBaseUrl $pubBase `
             -CdnUrl $CdnBaseUrl `
-            -BucketName $Bucket
+            -BucketName $Bucket `
+            -PgBinDir $pgBinDirActivo
     }
 
     Write-Host ""
