@@ -165,7 +165,7 @@ Compara esos números con los que ves en `/super/tiendas` o en el último regist
 
 ## 6. Verificar las fotos respaldadas
 
-Comprueba que la carpeta `fotos\images` tiene las carpetas de las tiendas (`s_*`) y que una foto cualquiera abre correctamente:
+Las fotos se listan desde `storage.objects` y se descargan por su URL pública (sin clave de Storage). Comprueba que la carpeta `fotos\images` tiene las carpetas de las tiendas (`s_*`), que `RESUMEN.txt` no reporta fallidas pendientes y que una foto cualquiera abre correctamente:
 
 ```powershell
 $carpeta = "D:\DIZI-Respaldos\2026-12-07_2300"
