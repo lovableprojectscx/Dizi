@@ -25,13 +25,15 @@ describe("Verificación de imágenes de diseños en public/", () => {
     }
   });
 
-  it("cada previewImage que referencia DESIGN_SPECS existe en public/", () => {
+  it("cada diseño en DESIGN_SPECS tiene estructura en DESIGN_STRUCTURES con previewImage existente en public/", () => {
     const specs = Object.values(DESIGN_SPECS);
     expect(specs.length).toBeGreaterThanOrEqual(9);
 
     for (const spec of specs) {
-      if (spec.previewImage) {
-        const relativePath = spec.previewImage.replace(/^\//, "");
+      const struct = DESIGN_STRUCTURES.find((s) => s.id === spec.id);
+      expect(struct, `Falta DESIGN_STRUCTURES para ${spec.id}`).toBeDefined();
+      if (struct?.previewImage) {
+        const relativePath = struct.previewImage.replace(/^\//, "");
         const fullPath = path.join(publicDir, relativePath);
 
         expect(

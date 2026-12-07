@@ -45,6 +45,8 @@ describe("Parte 1: Catálogo de Productos y Carga Masiva", () => {
         originalPrice: 200,
         isOnSale: true,
         visible: true,
+        categoryId: "cat-1",
+        image: "",
       };
 
       const hasValidDiscount =
@@ -98,9 +100,9 @@ describe("Parte 1: Catálogo de Productos y Carga Masiva", () => {
 
   describe("3. Filtrado y Búsqueda de Productos", () => {
     const products: Product[] = [
-      { id: "p1", name: "iPhone 15 Pro", price: 4500, categoryId: "cat-tech", visible: true, description: "Celular Apple" },
-      { id: "p2", name: "Samsung Galaxy S24", price: 3900, categoryId: "cat-tech", visible: true, description: "Smartphone #destacado" },
-      { id: "p3", name: "Café Orgánico 250g", price: 28, categoryId: "cat-food", visible: false, description: "Grano entero" },
+      { id: "p1", name: "iPhone 15 Pro", price: 4500, categoryId: "cat-tech", image: "", visible: true, description: "Celular Apple" },
+      { id: "p2", name: "Samsung Galaxy S24", price: 3900, categoryId: "cat-tech", image: "", visible: true, description: "Smartphone #destacado" },
+      { id: "p3", name: "Café Orgánico 250g", price: 28, categoryId: "cat-food", image: "", visible: false, description: "Grano entero" },
     ];
 
     it("filtra productos por texto de búsqueda (nombre y descripción)", () => {
@@ -202,13 +204,13 @@ describe("Parte 1: Catálogo de Productos y Carga Masiva", () => {
       const hasNoProducts = storeProducts.length === 0;
       expect(hasNoProducts).toBe(true);
 
-      const hasReachedLimit = storeProducts.length >= PLANS.semilla.maxProducts;
+      const hasReachedLimit = storeProducts.length >= PLANS.semilla.productLimit;
       expect(hasReachedLimit).toBe(false);
     });
 
     it("diferencia catálogo vacío de búsqueda sin resultados", () => {
       const allProducts: Product[] = [
-        { id: "1", name: "Polo Azul", price: 50, visible: true },
+        { id: "1", name: "Polo Azul", price: 50, categoryId: "cat-1", image: "", visible: true },
       ];
       const query = "Zapatos";
       const filtered = allProducts.filter((p) => p.name.toLowerCase().includes(query.toLowerCase()));

@@ -54,10 +54,10 @@ describe("C3: Sincronización de Límites de Productos entre TypeScript y SQL", 
       plan: "pro",
       planExpiresAt: new Date(now - 1 * 24 * 60 * 60 * 1000).toISOString(), // Venció hace 1 día (dentro de gracia <= 3)
       subscriptionStatus: "active",
-      customPrice: null,
+      customPrice: undefined,
       planDurationMonths: 1,
-      cancelledAt: null,
-      cancelReason: null,
+      cancelledAt: undefined,
+      cancelReason: undefined,
       views: 0,
       whatsappClicks: 0,
       showDiziBranding: true,
@@ -70,7 +70,6 @@ describe("C3: Sincronización de Límites de Productos entre TypeScript y SQL", 
       products: [],
       ownerId: "11111111-1111-1111-1111-111111111111",
       createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
     };
 
     // Dentro de periodo de gracia: conserva 'pro' y 300 productos

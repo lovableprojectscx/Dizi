@@ -50,7 +50,7 @@ describe("Pruebas Unitarias del Flujo de Restablecimiento de Contraseña (Auth)"
 
   it("debe lanzar un error si la nueva contraseña no cumple con los requisitos del servidor", async () => {
     vi.spyOn(supabase.auth, "updateUser").mockResolvedValue({
-      data: null,
+      data: { user: null },
       error: { message: "Password should be at least 6 characters" } as any,
     });
 

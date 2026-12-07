@@ -56,7 +56,7 @@ describe("Parte 5: Configuración, Planes y Libro de Reclamaciones", () => {
 
     it("detecta reclamaciones vencidas cuando superan los 15 días hábiles legales", () => {
       const diasTranscurridos = 16;
-      const estado = "pendiente";
+      const estado = "pendiente" as "pendiente" | "resuelto";
       const vencido = diasTranscurridos > 15 && estado !== "resuelto";
       expect(vencido).toBe(true);
     });

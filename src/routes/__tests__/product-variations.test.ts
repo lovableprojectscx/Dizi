@@ -104,6 +104,7 @@ describe("Módulo de Variaciones de Producto con Imagen y Precios Dinámicos", (
       name: "Taza Personalizada",
       price: 25.0,
       categoryId: "cat-1",
+      image: "",
       visible: true,
     };
 
