@@ -1937,6 +1937,8 @@ const ProductMobileCard = React.memo(function ProductMobileCard({
               size="icon"
               className="h-8 w-8 hover:bg-primary hover:text-white transition-colors duration-75 cursor-pointer"
               onClick={() => onEdit(p)}
+              title="Editar producto"
+              aria-label="Editar producto"
             >
               <Pencil className="h-3.5 w-3.5" />
             </Button>
@@ -1945,6 +1947,8 @@ const ProductMobileCard = React.memo(function ProductMobileCard({
               size="icon"
               className="h-8 w-8 hover:bg-destructive hover:text-white transition-colors duration-75 cursor-pointer"
               onClick={() => onDelete(p)}
+              title="Eliminar producto"
+              aria-label="Eliminar producto"
             >
               <Trash2 className="h-3.5 w-3.5 text-destructive hover:text-white" />
             </Button>
@@ -3565,7 +3569,9 @@ function ProductsPage() {
                   </p>
                 ) : (
                   <p className="text-sm text-muted-foreground">
-                    Tu catálogo ya se actualizó con los {bulkResult.succeeded} productos creados.
+                    {bulkResult.succeeded === 1
+                      ? "Tu catálogo ya se actualizó con 1 producto creado."
+                      : `Tu catálogo ya se actualizó con los ${bulkResult.succeeded} productos creados.`}
                   </p>
                 )}
               </div>
