@@ -27,7 +27,7 @@ describe("G9/Registro: plan vs requestedPlan en creación de tienda", () => {
 
   it("Registro con ?plan=pro (sin invitación): el panel muestra Semilla de inmediato sin recargar", async () => {
     const invitePlan: PlanId | null = null;
-    const requestedPlan: PlanId = "pro";
+    const requestedPlan = "pro" as PlanId;
 
     // Simula la llamada en register.tsx:1028-1038
     await useApp.getState().addStore({
@@ -59,7 +59,7 @@ describe("G9/Registro: plan vs requestedPlan en creación de tienda", () => {
 
   it("Registro con ?invite=(emprendedor) + ?plan=pro: el panel muestra Emprendedor", async () => {
     const invitePlan: PlanId | null = "emprendedor";
-    const requestedPlan: PlanId = "pro";
+    const requestedPlan = "pro" as PlanId;
 
     // Simula la llamada en register.tsx:1028-1038
     await useApp.getState().addStore({

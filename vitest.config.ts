@@ -7,5 +7,11 @@ export default defineConfig({
     environment: "node",
     globals: true,
     exclude: ["**/node_modules/**", "**/dist/**", "**/tests/e2e/**"],
+    env: {
+      VITE_SUPABASE_URL:
+        process.env.VITE_SUPABASE_URL || "https://example.supabase.co",
+      VITE_SUPABASE_ANON_KEY:
+        process.env.VITE_SUPABASE_ANON_KEY || "vitest-placeholder-anon-key",
+    },
   },
 });

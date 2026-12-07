@@ -32,22 +32,16 @@ import type { Store, Product, Category } from "@/lib/types";
 
 const MOCK_CATEGORY: Category = {
   id: "cat-1",
-  storeId: "store-f50v2",
   name: "Vestidos",
-  order: 0,
-  createdAt: "2026-01-01T00:00:00Z",
 };
 
 const MOCK_PRODUCT: Product = {
   id: "prod-1",
-  storeId: "store-f50v2",
   categoryId: "cat-1",
   name: "Vestido Midi Floral",
   price: 129,
-  images: ["https://example.com/vestido.jpg"],
-  active: true,
+  image: "https://example.com/vestido.jpg",
   visible: true,
-  createdAt: "2026-01-01T00:00:00Z",
 };
 
 const BASE_STORE: Store = {

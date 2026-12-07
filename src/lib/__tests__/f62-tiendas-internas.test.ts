@@ -137,7 +137,7 @@ describe("F62 — Tiendas internas (RF-62.1 a RF-62.5 y matriz única)", () => {
   });
 
   it("RF-62.1 & RF-62.2 Migración SQL contiene las 13 tiendas, protección en trigger, store_access_state y semilla_sunset_targets sin tocar get_public_store", () => {
-    const migPath = path.resolve(process.cwd(), "supabase/migrations/20261204100000_f62_es_interna.sql");
+    const migPath = path.resolve(process.cwd(), "supabase/migrations/20261206144022_f62_es_interna.sql");
     const sql = fs.readFileSync(migPath, "utf-8");
 
     expect(sql).toContain("ADD COLUMN IF NOT EXISTS es_interna boolean NOT NULL DEFAULT false");

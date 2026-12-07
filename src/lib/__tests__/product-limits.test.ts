@@ -21,13 +21,13 @@ describe("C3: Sincronización de Límites de Productos entre TypeScript y SQL", 
   it("La función SQL 'effective_product_limit' en la migración Fase 1C replica exactamente los límites de PLANS y GRACE_DAYS", () => {
     const migrationPath = path.resolve(
       __dirname,
-      "../../../../supabase/migrations/20260929160000_fase1c_blindaje.sql"
+      "../../../../supabase/migrations/20260929160435_fase1c_blindaje.sql"
     );
 
     // Fallback relativo si la estructura de carpetas difiere
     const finalPath = fs.existsSync(migrationPath)
       ? migrationPath
-      : path.resolve(process.cwd(), "supabase/migrations/20260929160000_fase1c_blindaje.sql");
+      : path.resolve(process.cwd(), "supabase/migrations/20260929160435_fase1c_blindaje.sql");
 
     expect(fs.existsSync(finalPath)).toBe(true);
     const sqlContent = fs.readFileSync(finalPath, "utf-8");
@@ -54,10 +54,10 @@ describe("C3: Sincronización de Límites de Productos entre TypeScript y SQL", 
       plan: "pro",
       planExpiresAt: new Date(now - 1 * 24 * 60 * 60 * 1000).toISOString(), // Venció hace 1 día (dentro de gracia <= 3)
       subscriptionStatus: "active",
-      customPrice: null,
+      customPrice: undefined,
       planDurationMonths: 1,
-      cancelledAt: null,
-      cancelReason: null,
+      cancelledAt: undefined,
+      cancelReason: undefined,
       views: 0,
       whatsappClicks: 0,
       showDiziBranding: true,
@@ -70,7 +70,6 @@ describe("C3: Sincronización de Límites de Productos entre TypeScript y SQL", 
       products: [],
       ownerId: "11111111-1111-1111-1111-111111111111",
       createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
     };
 
     // Dentro de periodo de gracia: conserva 'pro' y 300 productos

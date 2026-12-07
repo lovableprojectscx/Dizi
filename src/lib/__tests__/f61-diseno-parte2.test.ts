@@ -134,7 +134,7 @@ describe("F61 — Diseño parte 2 (lógica pura y migración)", () => {
   it("RF-61.5 Migración SQL contiene columna, backfill de las 4 tiendas, protección en trigger y get_public_store", () => {
     const migPath = path.resolve(
       process.cwd(),
-      "supabase/migrations/20261203100000_f61_estilo_anterior.sql"
+      "supabase/migrations/20261203202301_f61_estilo_anterior.sql"
     );
     const sql = fs.readFileSync(migPath, "utf-8");
 
