@@ -37,10 +37,10 @@ export function isCartLineAvailable(line: ValidatedCartLine): boolean {
 function makeFallbackProduct(item: CartItem): Product {
   return {
     id: item.productId,
-    name: "Producto",
+    name: item.productName?.trim() || "Un producto de tu pedido",
     price: item.variationPrice ?? null,
     categoryId: "",
-    image: item.variationImage || "",
+    image: item.variationImage || item.productImage || "",
     visible: false,
   };
 }

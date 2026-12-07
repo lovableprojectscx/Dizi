@@ -2694,7 +2694,7 @@ export function PublicCatalog({
       setViewingProduct(product);
       return false;
     }
-    cartAdd(store.id, product.id);
+    cartAdd(store.id, product.id, null, { name: product.name, image: product.image });
     return true;
   };
 
@@ -9138,9 +9138,19 @@ export function PublicCatalog({
             {cartVerifyError && (
               <div
                 data-testid="cart-verify-error"
-                className="text-xs text-amber-800 bg-amber-50 border border-amber-200 px-3 py-2.5 rounded-xl"
+                className="flex items-center justify-between gap-2 text-xs text-amber-800 bg-amber-50 border border-amber-200 px-3 py-2.5 rounded-xl"
               >
-                No pudimos verificar tu pedido. Revisa tu conexión.
+                <span>No pudimos verificar tu pedido. Revisa tu conexión.</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCartVerifyError(false);
+                    setUnverifiedProductIds(new Set());
+                  }}
+                  className="shrink-0 font-bold underline underline-offset-2 text-amber-900 hover:opacity-80"
+                >
+                  Reintentar
+                </button>
               </div>
             )}
             {isCartLoading && (
@@ -9845,7 +9855,10 @@ export function PublicCatalog({
                         setTimeout(() => setOptionsHighlighted(false), 2000);
                         return;
                       }
-                      cartAdd(store.id, viewingProduct.id, selectedVariation || undefined);
+                      cartAdd(store.id, viewingProduct.id, selectedVariation || undefined, {
+                        name: viewingProduct.name,
+                        image: viewingProduct.image,
+                      });
                       setViewingProduct(null);
                       setSelectedVariation(undefined);
                       setOptionsHighlighted(false);

@@ -881,4 +881,208 @@ test.describe("F65 · Variantes borradas y barras de categorías", () => {
     // 2 unidades no disponibles (Rojo) + 1 disponible (Azul) => badge debe mostrar 1
     await expect(page.getByTestId("cart-badge-count")).toHaveText("1");
   });
+
+  test("E13 línea no disponible muestra el nombre guardado en el carrito", async ({ page }) => {
+    await page.route("**/rest/v1/rpc/get_public_store*", async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(buildMockStorePayload({ plan: "pro", total_products_count: 60 })),
+      });
+    });
+
+    await page.route("**/rest/v1/products*", async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify([]),
+      });
+    });
+
+    await page.addInitScript(() => {
+      localStorage.setItem(
+        "dizi-carts-v1",
+        JSON.stringify({
+          state: {
+            carts: {
+              "store-audit-f65": [
+                {
+                  productId: "prod-oculto-50",
+                  qty: 1,
+                  variationId: null,
+                  variationName: null,
+                  variationPrice: 80,
+                  variationImage: null,
+                  productName: "Casaca Negra",
+                  productImage: "/images/sin-foto.svg",
+                },
+              ],
+            },
+          },
+          version: 0,
+        }),
+      );
+    });
+
+    await page.goto("/t/zz-audit-f65", { waitUntil: "networkidle" });
+    await page.locator('button[aria-label="Ver carrito"]').click({ force: true });
+
+    const unavailable = page.getByTestId("cart-line-unavailable");
+    await expect(unavailable).toBeVisible();
+    await expect(unavailable).toContainText("Casaca Negra");
+    await expect(unavailable).toContainText("Ya no disponible");
+  });
+
+  test("E14 carrito viejo sin productName muestra Un producto de tu pedido", async ({ page }) => {
+    await page.route("**/rest/v1/rpc/get_public_store*", async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(buildMockStorePayload({ plan: "pro", total_products_count: 60 })),
+      });
+    });
+
+    await page.route("**/rest/v1/products*", async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify([]),
+      });
+    });
+
+    await page.addInitScript(() => {
+      localStorage.setItem(
+        "dizi-carts-v1",
+        JSON.stringify({
+          state: {
+            carts: {
+              "store-audit-f65": [
+                {
+                  productId: "prod-viejo-sin-nombre",
+                  qty: 1,
+                  variationId: null,
+                  variationName: null,
+                  variationPrice: 60,
+                  variationImage: null,
+                },
+              ],
+            },
+          },
+          version: 0,
+        }),
+      );
+    });
+
+    await page.goto("/t/zz-audit-f65", { waitUntil: "networkidle" });
+    await page.locator('button[aria-label="Ver carrito"]').click({ force: true });
+
+    const unavailable = page.getByTestId("cart-line-unavailable");
+    await expect(unavailable).toBeVisible();
+    await expect(unavailable).toContainText("Un producto de tu pedido");
+    await expect(unavailable).toContainText("Ya no disponible");
+  });
+
+  test("E15 falla la red al verificar carrito y al pulsar Reintentar aparece el producto", async ({
+    page,
+  }) => {
+    const first36 = Array.from({ length: 36 }, (_, i) => ({
+      id: `prod-${i + 1}`,
+      name: `Producto ${i + 1}`,
+      price: 10 + i,
+      category_id: "cat-polos",
+      visible: true,
+      is_sample: false,
+      image: "/images/sin-foto.svg",
+      variations: [],
+    }));
+
+    await page.route("**/rest/v1/rpc/get_public_store*", async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(
+          buildMockStorePayload({
+            plan: "pro",
+            products: first36,
+            total_products_count: 60,
+          }),
+        ),
+      });
+    });
+
+    let shouldFail = true;
+    await page.route("**/rest/v1/products*", async (route) => {
+      if (shouldFail) {
+        await route.fulfill({
+          status: 500,
+          contentType: "application/json",
+          body: JSON.stringify({ message: "Internal Server Error" }),
+        });
+        return;
+      }
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify([
+          {
+            id: "prod-50",
+            name: "Producto 50 Recuperado",
+            price: 59,
+            category_id: "cat-polos",
+            image: "/images/sin-foto.svg",
+            card_image_ext: null,
+            description: null,
+            is_on_sale: false,
+            original_price: null,
+            visible: true,
+            is_sample: false,
+            sort_order: 50,
+            variations: [],
+            wholesale_tiers: [],
+            created_at: "2026-12-01T00:00:00Z",
+          },
+        ]),
+      });
+    });
+
+    await page.addInitScript(() => {
+      localStorage.setItem(
+        "dizi-carts-v1",
+        JSON.stringify({
+          state: {
+            carts: {
+              "store-audit-f65": [
+                {
+                  productId: "prod-50",
+                  qty: 1,
+                  variationId: null,
+                  variationName: null,
+                  variationPrice: 59,
+                  variationImage: null,
+                  productName: "Producto 50 Recuperado",
+                },
+              ],
+            },
+          },
+          version: 0,
+        }),
+      );
+    });
+
+    await page.goto("/t/zz-audit-f65", { waitUntil: "networkidle" });
+    await page.locator('button[aria-label="Ver carrito"]').click({ force: true });
+
+    const errorBanner = page.getByTestId("cart-verify-error");
+    await expect(errorBanner).toBeVisible();
+    await expect(errorBanner).toContainText("No pudimos verificar tu pedido. Revisa tu conexión.");
+    await expect(page.getByTestId("cart-line")).toContainText("Producto 50 Recuperado");
+
+    // Restablecer red y pulsar Reintentar
+    shouldFail = false;
+    await errorBanner.getByRole("button", { name: "Reintentar" }).click();
+
+    await expect(errorBanner).toBeHidden({ timeout: 10000 });
+    await expect(page.getByTestId("cart-line")).toContainText("Producto 50 Recuperado");
+    await expect(page.getByTestId("cart-line")).toContainText("S/ 59.00");
+  });
 });

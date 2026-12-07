@@ -115,8 +115,18 @@ describe("F65 · validateCartLines", () => {
     });
     expect(confirmed).toHaveLength(1);
     expect(confirmed[0].status).toBe("producto_no_disponible");
+    expect(confirmed[0].product.name).toBe("Un producto de tu pedido");
     expect(confirmed[0].effectivePrice).toBeNull();
     expect(isCartLineAvailable(confirmed[0])).toBe(false);
+
+    const confirmedWithName = validateCartLines(
+      [{ ...cart[0], productName: "Casaca Negra", productImage: "casaca.webp" }],
+      [baseProduct],
+      null,
+      { confirmedUnavailableIds: new Set(["prod-inexistente"]) },
+    );
+    expect(confirmedWithName[0].product.name).toBe("Casaca Negra");
+    expect(confirmedWithName[0].product.image).toBe("casaca.webp");
 
     const unverified = validateCartLines(cart, [baseProduct], null, {
       unverifiedIds: new Set(["prod-inexistente"]),
