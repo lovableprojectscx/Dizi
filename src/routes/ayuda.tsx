@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DIZI_SUPPORT_PHONE, buildWaUrl } from "@/lib/whatsapp";
+import { useAuth } from "@/lib/auth";
 
 export const Route = createFileRoute("/ayuda")({
   head: () => ({
@@ -131,27 +132,41 @@ const CHAPTERS = [
   { id: "problemas", icon: Wrench, title: "9. Si algo no funciona", subtitle: "Los cinco problemas más comunes" },
 ];
 
-function AyudaPage() {
+export function AyudaContent({ inAdminPanel = false }: { inAdminPanel?: boolean }) {
   const [open, setOpen] = useState<string | null>("empezar");
+  const { user } = useAuth();
+  const hasSession = inAdminPanel || Boolean(user);
   const toggle = (id: string) => setOpen((cur) => (cur === id ? null : id));
 
   return (
-    <div className="min-h-screen bg-muted/30">
+    <div className={inAdminPanel ? "space-y-4" : "min-h-screen bg-muted/30"}>
       {/* Header */}
-      <div className="bg-background border-b">
-        <div className="max-w-3xl mx-auto px-4 py-4 flex items-center justify-between">
-          <Button variant="ghost" asChild className="gap-2">
-            <Link to="/">
-              <ArrowLeft className="w-4 h-4" /> Volver al inicio
-            </Link>
-          </Button>
-          <img src="/images/icono-96.webp" alt="Dizi" width="32" height="32" className="h-8 w-8 object-contain" />
+      {!inAdminPanel && (
+        <div className="bg-background border-b">
+          <div className="max-w-3xl mx-auto px-4 py-4 flex items-center justify-between">
+            <Button variant="ghost" asChild className="gap-2">
+              <Link to={hasSession ? "/admin/dashboard" : "/"}>
+                <ArrowLeft className="w-4 h-4" />{" "}
+                {hasSession ? "Volver al panel" : "Volver al inicio"}
+              </Link>
+            </Button>
+            <img src="/images/icono-96.webp" alt="Dizi" width="32" height="32" className="h-8 w-8 object-contain" />
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Hero */}
-      <div className="bg-background border-b">
-        <div className="max-w-3xl mx-auto px-4 py-10">
+      <div className={inAdminPanel ? "bg-background rounded-2xl border p-5 sm:p-6" : "bg-background border-b"}>
+        <div className={inAdminPanel ? "" : "max-w-3xl mx-auto px-4 py-10"}>
+          {inAdminPanel && (
+            <div className="mb-4">
+              <Button variant="ghost" size="sm" asChild className="gap-1.5 -ml-2 text-muted-foreground hover:text-foreground">
+                <Link to="/admin/dashboard">
+                  <ArrowLeft className="w-4 h-4" /> Volver al panel
+                </Link>
+              </Button>
+            </div>
+          )}
           <div className="flex items-center gap-3 mb-4">
             <div className="w-12 h-12 rounded-2xl bg-primary/10 flex items-center justify-center">
               <LifeBuoy className="w-6 h-6 text-primary" />
@@ -626,12 +641,18 @@ function AyudaPage() {
       </div>
 
       {/* Footer */}
-      <div className="text-center py-6 text-xs text-muted-foreground border-t bg-background">
-        &copy; {new Date().getFullYear()} Dizi &mdash; Idenza &middot; dizi.idenza.site &middot;{" "}
-        <Link to="/" className="hover:underline text-primary">
-          Volver al inicio
-        </Link>
-      </div>
+      {!inAdminPanel && (
+        <div className="text-center py-6 text-xs text-muted-foreground border-t bg-background">
+          &copy; {new Date().getFullYear()} Dizi &mdash; Idenza &middot; dizi.idenza.site &middot;{" "}
+          <Link to={hasSession ? "/admin/dashboard" : "/"} className="hover:underline text-primary">
+            {hasSession ? "Volver al panel" : "Volver al inicio"}
+          </Link>
+        </div>
+      )}
     </div>
   );
+}
+
+function AyudaPage() {
+  return <AyudaContent />;
 }

@@ -120,7 +120,7 @@ function AdminLayout() {
     pathname === "/admin/vendedores" ||
     pathname === "/admin/plan" ||
     pathname === "/admin/reclamaciones" ||
-    pathname.startsWith("/ayuda");
+    pathname.startsWith("/admin/ayuda");
 
   const isValidating = useApp((s) => s.isValidating);
 
@@ -669,7 +669,7 @@ function AdminLayout() {
                 )}
 
                 <Link
-                  to="/ayuda"
+                  to="/admin/ayuda"
                   onClick={() => setIsMoreOpen(false)}
                   className="flex items-center justify-between p-3 rounded-2xl hover:bg-muted/70 active:bg-muted transition-all border border-transparent hover:border-border"
                 >
