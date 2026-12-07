@@ -158,11 +158,10 @@ export const Route = createFileRoute("/t/$slug/{-$categoria}")({
 /**
  * Carga los datos de una tienda por su slug desde la base de datos de Supabase.
  *
- * Implementa una estrategia de ahorro de transferencia (Zero-Egress):
- * 1. Revisa si existe una copia previa en `localStorage` o `sessionStorage`.
- * 2. Si existe, realiza una micro-consulta de solo `updated_at` a Supabase (~100 bytes).
- * 3. Si la fecha coincide, reutiliza inmediatamente los datos en caché sin descargar el catálogo completo.
- * 4. Si la fecha difiere o no hay caché, ejecuta el RPC `get_public_store` con un timeout de 18 segundos.
+ * El renderizado instantáneo desde caché local (`dizi_store_cache_<slug>`) lo maneja el
+ * `loader` de la ruta mediante `getLocalStoreCache`, y `StorePublic` ejecuta esta función
+ * en segundo plano para traer la versión fresca vía RPC `get_public_store` (con reintentos
+ * y fallback puntual a `publicSelectProducts` si faltan imágenes).
  *
  * @param slug Identificador URL único de la tienda.
  * @param pageLimit Cantidad inicial de productos a cargar (por defecto 36).

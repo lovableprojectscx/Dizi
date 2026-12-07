@@ -132,6 +132,7 @@ import {
 } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
 import { useCart } from "@/lib/cart-store";
+import { validateCartLines, isCartLineAvailable } from "@/lib/cart-validation";
 import { buildWaUrl, formatPrice, buildSellerMessage } from "@/lib/whatsapp";
 import { toast } from "sonner";
 import type { Store, Product, ProductVariation } from "@/lib/types";
@@ -178,6 +179,7 @@ import {
   appendOrderLinkToMessage,
   buildCreateOrderItemsPayload,
   createPublicOrder,
+  OrderValidationError,
 } from "@/lib/order-link";
 import {
   cleanCategoryName,
@@ -1302,12 +1304,17 @@ export function PublicCatalog({
     }
 
     if (isSendingOrder) return;
+    const itemsPayload = buildCreateOrderItemsPayload(availableCartLines);
+    if (itemsPayload.length === 0) {
+      toast.error("Los productos de tu carrito ya no están disponibles");
+      return;
+    }
+
     setIsSendingOrder(true);
     // Pre-abrir pestaña de forma síncrona durante el clic para evitar bloqueo de popups en móvil
     const preOpenedWin = !isInAppBrowser() ? window.open("", "_blank") : null;
 
     try {
-      const itemsPayload = buildCreateOrderItemsPayload(cartLines);
       const created = await createPublicOrder({
         storeId: store.id,
         items: itemsPayload,
@@ -1342,6 +1349,15 @@ export function PublicCatalog({
         setViewingProduct(null);
         setShowSuccessModal(true);
       }
+    } catch (err) {
+      if (preOpenedWin && !preOpenedWin.closed) {
+        preOpenedWin.close();
+      }
+      if (err instanceof OrderValidationError) {
+        toast.error(err.message);
+        return;
+      }
+      throw err;
     } finally {
       setIsSendingOrder(false);
     }
@@ -1443,6 +1459,70 @@ export function PublicCatalog({
   }, [store.products]);
 
   const productsWithImages = allProducts;
+
+  // RF-65.7: Si llega una versión fresca del catálogo mientras la ficha está abierta,
+  // actualizar la ficha con el producto vigente. Si no está en los primeros 36, no cerrar de inmediato:
+  // consultar por id y solo cerrar si se confirma que ya no está visible.
+  useEffect(() => {
+    if (!viewingProduct) return;
+    const fresh = productsWithImages.find((p) => p.id === viewingProduct.id);
+    if (fresh) {
+      if (fresh !== viewingProduct) {
+        setViewingProduct(fresh);
+        if (
+          selectedVariation &&
+          !fresh.variations?.some((v) => v.id === selectedVariation.id)
+        ) {
+          setSelectedVariation(undefined);
+        }
+      }
+      return;
+    }
+
+    let cancelled = false;
+    void publicSelectProducts<any[]>({
+      select:
+        "id,name,price,category_id,image,card_image_ext,description,is_on_sale,original_price,visible,is_sample,sort_order,variations,wholesale_tiers,created_at",
+      id: `eq.${viewingProduct.id}`,
+      store_id: `eq.${store.id}`,
+      visible: "eq.true",
+      limit: "1",
+    }).then(({ data: rows, error }) => {
+      if (cancelled || error || !Array.isArray(rows)) return;
+      const row = rows[0] ?? null;
+      if (!row || row.is_sample) {
+        setViewingProduct(null);
+        toast.error("Este producto ya no está disponible");
+        return;
+      }
+      const mapped: Product = {
+        id: row.id,
+        name: row.name,
+        price: Number(row.price),
+        categoryId: row.category_id,
+        image: row.image || "",
+        cardImageExt: row.card_image_ext ?? null,
+        description: row.description,
+        isOnSale: row.is_on_sale,
+        originalPrice: row.original_price ? Number(row.original_price) : undefined,
+        visible: row.visible,
+        isSample: row.is_sample,
+        sortOrder:
+          row.sort_order !== null && row.sort_order !== undefined ? Number(row.sort_order) : 0,
+        variations: Array.isArray(row.variations) ? row.variations : [],
+        wholesaleTiers: Array.isArray(row.wholesale_tiers) ? row.wholesale_tiers : [],
+        createdAt: row.created_at,
+      };
+      setViewingProduct(mapped);
+      if (selectedVariation && !mapped.variations?.some((v) => v.id === selectedVariation.id)) {
+        setSelectedVariation(undefined);
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [productsWithImages]);
 
   const cart = useCart((s) => s.carts[store.id] ?? EMPTY_CART);
   const cartAdd = useCart((s) => s.add);
@@ -2432,48 +2512,167 @@ export function PublicCatalog({
     effectiveProductLimit,
   ]);
 
-  const cartCount = cart.reduce((a, c) => a + c.qty, 0);
+  // Hidratación de productos del carrito fuera de los primeros 36 (sin mezclarlos en la grilla del catálogo)
+  const [extraCartProducts, setExtraCartProducts] = useState<Record<string, Product>>({});
+  const [confirmedUnavailableProductIds, setConfirmedUnavailableProductIds] = useState<Set<string>>(
+    () => new Set(),
+  );
+  const [unverifiedProductIds, setUnverifiedProductIds] = useState<Set<string>>(() => new Set());
+  const [isHydratingCart, setIsHydratingCart] = useState(false);
+  const [cartVerifyError, setCartVerifyError] = useState(false);
+
+  useEffect(() => {
+    setExtraCartProducts({});
+    setConfirmedUnavailableProductIds(new Set());
+    setUnverifiedProductIds(new Set());
+    setIsHydratingCart(false);
+    setCartVerifyError(false);
+  }, [store.id]);
+
+  const missingCartProductIds = useMemo(() => {
+    if (isMockup || cart.length === 0) return [];
+    const loadedIds = new Set(productsWithImages.map((p) => p.id));
+    const missing = new Set<string>();
+    for (const c of cart) {
+      if (
+        !loadedIds.has(c.productId) &&
+        !extraCartProducts[c.productId] &&
+        !confirmedUnavailableProductIds.has(c.productId) &&
+        !unverifiedProductIds.has(c.productId)
+      ) {
+        missing.add(c.productId);
+      }
+    }
+    return Array.from(missing);
+  }, [
+    isMockup,
+    cart,
+    productsWithImages,
+    extraCartProducts,
+    confirmedUnavailableProductIds,
+    unverifiedProductIds,
+  ]);
+
+  const missingCartIdsKey = missingCartProductIds.join(",");
+
+  useEffect(() => {
+    if (isMockup || !missingCartIdsKey) {
+      setIsHydratingCart(false);
+      return;
+    }
+    const idsToFetch = missingCartIdsKey.split(",").filter(Boolean);
+    if (idsToFetch.length === 0) return;
+
+    let cancelled = false;
+    setIsHydratingCart(true);
+    setCartVerifyError(false);
+
+    void publicSelectProducts<any[]>({
+      select:
+        "id,name,price,category_id,image,card_image_ext,description,is_on_sale,original_price,visible,is_sample,sort_order,variations,wholesale_tiers,created_at",
+      id: `in.(${idsToFetch.join(",")})`,
+      store_id: `eq.${store.id}`,
+      visible: "eq.true",
+    })
+      .then(({ data: rows, error }) => {
+        if (cancelled) return;
+        if (error || !Array.isArray(rows)) {
+          setCartVerifyError(true);
+          setUnverifiedProductIds((prev) => {
+            const next = new Set(prev);
+            for (const id of idsToFetch) next.add(id);
+            return next;
+          });
+          return;
+        }
+
+        const foundMap: Record<string, Product> = {};
+        for (const row of rows) {
+          if (!row?.id || row.is_sample) continue;
+          foundMap[row.id] = {
+            id: row.id,
+            name: row.name,
+            price: row.price !== null && row.price !== undefined ? Number(row.price) : null,
+            categoryId: row.category_id,
+            image: row.image || "",
+            cardImageExt: row.card_image_ext ?? null,
+            description: row.description,
+            isOnSale: row.is_on_sale,
+            originalPrice: row.original_price ? Number(row.original_price) : undefined,
+            visible: row.visible,
+            isSample: row.is_sample,
+            sortOrder:
+              row.sort_order !== null && row.sort_order !== undefined
+                ? Number(row.sort_order)
+                : 0,
+            variations: Array.isArray(row.variations) ? row.variations : [],
+            wholesaleTiers: Array.isArray(row.wholesale_tiers) ? row.wholesale_tiers : [],
+            createdAt: row.created_at,
+          };
+        }
+
+        if (Object.keys(foundMap).length > 0) {
+          setExtraCartProducts((prev) => ({ ...prev, ...foundMap }));
+        }
+
+        const unavailable = idsToFetch.filter((id) => !foundMap[id]);
+        if (unavailable.length > 0) {
+          setConfirmedUnavailableProductIds((prev) => {
+            const next = new Set(prev);
+            for (const id of unavailable) next.add(id);
+            return next;
+          });
+        }
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setCartVerifyError(true);
+        setUnverifiedProductIds((prev) => {
+          const next = new Set(prev);
+          for (const id of idsToFetch) next.add(id);
+          return next;
+        });
+      })
+      .finally(() => {
+        if (!cancelled) setIsHydratingCart(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isMockup, missingCartIdsKey, store.id]);
+
+  const isCartLoading = isHydratingCart || missingCartProductIds.length > 0;
+
+  const productsForCart = useMemo(() => {
+    const extras = Object.values(extraCartProducts);
+    if (extras.length === 0) return productsWithImages;
+    const loadedIds = new Set(productsWithImages.map((p) => p.id));
+    const uniqueExtras = extras.filter((p) => !loadedIds.has(p.id));
+    return uniqueExtras.length > 0 ? [...productsWithImages, ...uniqueExtras] : productsWithImages;
+  }, [productsWithImages, extraCartProducts]);
 
   // Cantidad total acumulada por producto (las variaciones suman juntas para el precio mayorista, RF-42.6)
-  const productQuantities = useMemo(() => {
-    const map = new Map<string, number>();
-    for (const c of cart) {
-      map.set(c.productId, (map.get(c.productId) || 0) + c.qty);
-    }
-    return map;
-  }, [cart]);
+  const cartLines = useMemo(
+    () =>
+      validateCartLines(cart, productsForCart, store, {
+        confirmedUnavailableIds: confirmedUnavailableProductIds,
+        unverifiedIds: unverifiedProductIds,
+      }),
+    [cart, productsForCart, store, confirmedUnavailableProductIds, unverifiedProductIds],
+  );
 
-  const cartLines = useMemo(() => {
-    return cart
-      .map((c) => {
-        const product = productsWithImages.find((p) => p.id === c.productId);
-        if (!product) return null;
-        const basePrice =
-          c.variationPrice !== null && c.variationPrice !== undefined
-            ? c.variationPrice
-            : product.price;
+  const availableCartLines = useMemo(
+    () => cartLines.filter(isCartLineAvailable),
+    [cartLines],
+  );
 
-        const totalProductQty = productQuantities.get(c.productId) || c.qty;
-        const calc = getUnitPrice(product, totalProductQty, store);
+  // El número del ícono del carrito cuenta solo las líneas disponibles
+  const cartCount = availableCartLines.reduce((a, l) => a + l.qty, 0);
+  const hasCartItems = cartCount > 0 || cartLines.length > 0 || isCartLoading;
 
-        // Si aplica precio por mayor, usamos el precio unitario del nivel alcanzado
-        const isWholesaleApplied = calc.isWholesaleApplied;
-        const effectivePrice = isWholesaleApplied ? calc.unitPrice : basePrice;
-
-        return {
-          ...c,
-          product,
-          basePrice,
-          effectivePrice,
-          totalProductQty,
-          isWholesaleApplied,
-        };
-      })
-      .filter((l): l is NonNullable<typeof l> => l !== null);
-  }, [cart, productsWithImages, productQuantities, store]);
-
-  const total = cartLines.reduce((a, l) => a + (l.effectivePrice || 0) * l.qty, 0);
-  const regularTotal = cartLines.reduce((a, l) => a + (l.basePrice || 0) * l.qty, 0);
+  const total = availableCartLines.reduce((a, l) => a + (l.effectivePrice || 0) * l.qty, 0);
+  const regularTotal = availableCartLines.reduce((a, l) => a + (l.basePrice || 0) * l.qty, 0);
   const totalSavings = Math.max(0, regularTotal - total);
 
   const appendDiziSignature = (text: string) => {
@@ -2495,13 +2694,17 @@ export function PublicCatalog({
       setViewingProduct(product);
       return false;
     }
-    cartAdd(store.id, product.id);
+    cartAdd(store.id, product.id, null, { name: product.name, image: product.image });
     return true;
   };
 
   const sendOrder = () => {
-    const hasQuoteItems = cartLines.some((l) => !l.effectivePrice);
-    const lines = cartLines
+    if (availableCartLines.length === 0) {
+      toast.error("Los productos de tu carrito ya no están disponibles");
+      return;
+    }
+    const hasQuoteItems = availableCartLines.some((l) => !l.effectivePrice);
+    const lines = availableCartLines
       .map((l) => {
         const itemPrice = l.effectivePrice ? l.effectivePrice * l.qty : null;
         const varSuffix = l.variationName ? ` (Opción: ${l.variationName})` : "";
@@ -6197,7 +6400,7 @@ export function PublicCatalog({
                           </button>
                         )}
 
-                        {showCategoryBar && store.categories.map((c) => {
+                        {showCategoryBar && visibleCategories.map((c) => {
                           const { label, iconKey } = parseCategoryName(c.name, c.icon);
                           const active = activeCat === c.id;
                           return (
@@ -7030,7 +7233,7 @@ export function PublicCatalog({
                               </button>
                             )}
 
-                            {showCategoryBar && store.categories.map((c) => {
+                            {showCategoryBar && visibleCategories.map((c) => {
                               const { label, iconKey } = parseCategoryName(c.name, c.icon);
                               const active = activeCat === c.id;
                               return (
@@ -8840,16 +9043,16 @@ export function PublicCatalog({
       )}
 
       {/* ── FAB ──────────────────────────────────────── */}
-      {(!isMockup || cartCount > 0) && (
+      {(!isMockup || hasCartItems) && (
         <button
           onClick={() => {
             if (isMockup) {
-              if (cartCount > 0) {
+              if (hasCartItems) {
                 setCartOpen(true);
               }
               return;
             }
-            if (cartCount > 0) {
+            if (hasCartItems) {
               setCartOpen(true);
             } else {
               supportClick();
@@ -8868,17 +9071,20 @@ export function PublicCatalog({
             color: "var(--primary-foreground)",
             boxShadow: "0 10px 25px -5px rgba(0, 0, 0, 0.3)",
           }}
-          aria-label={cartCount > 0 ? "Ver carrito" : "Soporte WhatsApp"}
+          aria-label={hasCartItems ? "Ver carrito" : "Soporte WhatsApp"}
         >
-          {cartCount > 0 ? (
+          {hasCartItems ? (
             <>
               <ShoppingBag className="h-6 w-6" />
-              <span
-                className="absolute -top-1 -right-1 min-w-[20px] h-5 px-1 rounded-full bg-red-500 text-white text-[11px] font-bold flex items-center justify-center border-2"
-                style={{ borderColor: "var(--primary)" }}
-              >
-                {cartCount}
-              </span>
+              {cartCount > 0 && (
+                <span
+                  data-testid="cart-badge-count"
+                  className="absolute -top-1 -right-1 min-w-[20px] h-5 px-1 rounded-full bg-red-500 text-white text-[11px] font-bold flex items-center justify-center border-2"
+                  style={{ borderColor: "var(--primary)" }}
+                >
+                  {cartCount}
+                </span>
+              )}
             </>
           ) : (
             <MessageCircle className="h-6 w-6 opacity-70" />
@@ -8929,7 +9135,35 @@ export function PublicCatalog({
 
           {/* Items */}
           <div className="flex-1 overflow-y-auto px-5 py-4 space-y-3">
-            {cartLines.length === 0 && (
+            {cartVerifyError && (
+              <div
+                data-testid="cart-verify-error"
+                className="flex items-center justify-between gap-2 text-xs text-amber-800 bg-amber-50 border border-amber-200 px-3 py-2.5 rounded-xl"
+              >
+                <span>No pudimos verificar tu pedido. Revisa tu conexión.</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCartVerifyError(false);
+                    setUnverifiedProductIds(new Set());
+                  }}
+                  className="shrink-0 font-bold underline underline-offset-2 text-amber-900 hover:opacity-80"
+                >
+                  Reintentar
+                </button>
+              </div>
+            )}
+            {isCartLoading && (
+              <div
+                data-testid="cart-loading"
+                className="py-10 flex items-center justify-center gap-2 text-sm"
+                style={{ color: "var(--muted-foreground)" }}
+              >
+                <Loader2 className="h-4 w-4 animate-spin" />
+                <span>Cargando tu pedido...</span>
+              </div>
+            )}
+            {!isCartLoading && cartLines.length === 0 && (
               <div
                 className="py-16 text-center text-sm"
                 style={{ color: "var(--muted-foreground)" }}
@@ -8940,10 +9174,13 @@ export function PublicCatalog({
             {cartLines.map((l) => {
               const itemImg = l.variationImage || getCardImageUrl(l.product.image, l.product.cardImageExt) || l.product.image;
               const lineKey = l.variationId ? `${l.productId}_${l.variationId}` : l.productId;
+              const isUnavailable =
+                l.status === "variante_no_disponible" || l.status === "producto_no_disponible";
               return (
                 <div
                   key={lineKey}
-                  className="p-3 space-y-2.5 transition-colors"
+                  data-testid={isUnavailable ? "cart-line-unavailable" : "cart-line"}
+                  className={cn("p-3 space-y-2.5 transition-colors", isUnavailable && "opacity-60")}
                   style={{
                     backgroundColor: "var(--card)",
                     border: `1px solid var(--border)`,
@@ -8970,21 +9207,30 @@ export function PublicCatalog({
                       >
                         {l.product.name}
                       </p>
-                      {l.variationName && (
-                        <span className="inline-flex items-center text-[10px] font-bold text-primary bg-primary/10 px-1.5 py-0.5 rounded-md mt-1 max-w-full truncate">
-                          Opción: {l.variationName}
-                        </span>
-                      )}
-                      <div className="flex items-baseline gap-1.5 mt-1">
-                        <span className="text-xs font-semibold" style={{ color: "var(--primary)" }}>
-                          {formatPrice(l.effectivePrice)} <span className="text-[10px] font-normal text-muted-foreground">c/u</span>
-                        </span>
-                        {l.isWholesaleApplied && l.basePrice && (
-                          <span className="text-[10px] line-through text-muted-foreground">
-                            {formatPrice(l.basePrice)}
+                      <div className="flex flex-wrap items-center gap-1 mt-1">
+                        {l.variationName && (
+                          <span className="inline-flex items-center text-[10px] font-bold text-primary bg-primary/10 px-1.5 py-0.5 rounded-md max-w-full truncate">
+                            Opción: {l.variationName}
+                          </span>
+                        )}
+                        {isUnavailable && (
+                          <span className="inline-flex items-center text-[10px] font-bold text-destructive bg-destructive/10 px-1.5 py-0.5 rounded-md">
+                            Ya no disponible
                           </span>
                         )}
                       </div>
+                      {!isUnavailable && (
+                        <div className="flex items-baseline gap-1.5 mt-1">
+                          <span className="text-xs font-semibold" style={{ color: "var(--primary)" }}>
+                            {formatPrice(l.effectivePrice)} <span className="text-[10px] font-normal text-muted-foreground">c/u</span>
+                          </span>
+                          {l.isWholesaleApplied && l.basePrice && (
+                            <span className="text-[10px] line-through text-muted-foreground">
+                              {formatPrice(l.basePrice)}
+                            </span>
+                          )}
+                        </div>
+                      )}
                     </div>
                     <button
                       onClick={() => cartRemove(store.id, l.productId, l.variationId)}
@@ -8996,58 +9242,72 @@ export function PublicCatalog({
                     </button>
                   </div>
 
-                  {/* Fila 2: Botones de cantidad (>=36px) a la izquierda y Subtotal de la línea a la derecha */}
-                  <div className="flex items-center justify-between pt-0.5">
-                    <div className="flex items-center gap-1.5">
+                  {/* Fila 2: Quitar (si no disponible) o Botones de cantidad + Subtotal */}
+                  {isUnavailable ? (
+                    <div className="flex items-center justify-end pt-0.5">
                       <button
-                        onClick={() => cartSet(store.id, l.productId, l.qty - 1, l.variationId)}
-                        className="h-9 w-9 min-h-[36px] min-w-[36px] flex items-center justify-center transition hover:opacity-80 active:scale-95"
-                        style={{
-                          border: `1px solid var(--border)`,
-                          color: "var(--foreground)",
-                          borderRadius: cfg.cardRounded,
-                        }}
-                        aria-label="Disminuir cantidad"
+                        type="button"
+                        onClick={() => cartRemove(store.id, l.productId, l.variationId)}
+                        className="px-3 py-1.5 text-xs font-semibold rounded-lg border border-destructive/30 text-destructive hover:bg-destructive/10 transition"
                       >
-                        <Minus className="h-3.5 w-3.5" />
-                      </button>
-                      <span
-                        className="w-7 text-center text-sm font-black"
-                        style={{ color: "var(--foreground)" }}
-                      >
-                        {l.qty}
-                      </span>
-                      <button
-                        onClick={() => cartSet(store.id, l.productId, l.qty + 1, l.variationId)}
-                        className="h-9 w-9 min-h-[36px] min-w-[36px] flex items-center justify-center transition hover:opacity-80 active:scale-95"
-                        style={{
-                          border: `1px solid var(--border)`,
-                          color: "var(--foreground)",
-                          borderRadius: cfg.cardRounded,
-                        }}
-                        aria-label="Aumentar cantidad"
-                      >
-                        <Plus className="h-3.5 w-3.5" />
+                        Quitar
                       </button>
                     </div>
+                  ) : (
+                    <>
+                      <div className="flex items-center justify-between pt-0.5">
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            onClick={() => cartSet(store.id, l.productId, l.qty - 1, l.variationId)}
+                            className="h-9 w-9 min-h-[36px] min-w-[36px] flex items-center justify-center transition hover:opacity-80 active:scale-95"
+                            style={{
+                              border: `1px solid var(--border)`,
+                              color: "var(--foreground)",
+                              borderRadius: cfg.cardRounded,
+                            }}
+                            aria-label="Disminuir cantidad"
+                          >
+                            <Minus className="h-3.5 w-3.5" />
+                          </button>
+                          <span
+                            className="w-7 text-center text-sm font-black"
+                            style={{ color: "var(--foreground)" }}
+                          >
+                            {l.qty}
+                          </span>
+                          <button
+                            onClick={() => cartSet(store.id, l.productId, l.qty + 1, l.variationId)}
+                            className="h-9 w-9 min-h-[36px] min-w-[36px] flex items-center justify-center transition hover:opacity-80 active:scale-95"
+                            style={{
+                              border: `1px solid var(--border)`,
+                              color: "var(--foreground)",
+                              borderRadius: cfg.cardRounded,
+                            }}
+                            aria-label="Aumentar cantidad"
+                          >
+                            <Plus className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
 
-                    <div className="text-right">
-                      <span className="text-[10px] text-muted-foreground block leading-none mb-0.5">Subtotal</span>
-                      <span className="text-sm font-black" style={{ color: "var(--foreground)" }}>
-                        {formatPrice(l.effectivePrice != null ? l.effectivePrice * l.qty : null)}
-                      </span>
-                    </div>
-                  </div>
+                        <div className="text-right">
+                          <span className="text-[10px] text-muted-foreground block leading-none mb-0.5">Subtotal</span>
+                          <span className="text-sm font-black" style={{ color: "var(--foreground)" }}>
+                            {formatPrice(l.effectivePrice != null ? l.effectivePrice * l.qty : null)}
+                          </span>
+                        </div>
+                      </div>
 
-                  {/* Fila 3: Aviso de precio por mayor a todo el ancho de la tarjeta */}
-                  {isWholesaleEligible(l.product, store) && (
-                    <div className="w-full pt-0.5">
-                      <WholesaleProgress
-                        product={l.product}
-                        totalProductQty={l.totalProductQty}
-                        store={store}
-                      />
-                    </div>
+                      {/* Fila 3: Aviso de precio por mayor a todo el ancho de la tarjeta */}
+                      {isWholesaleEligible(l.product, store) && (
+                        <div className="w-full pt-0.5">
+                          <WholesaleProgress
+                            product={l.product}
+                            totalProductQty={l.totalProductQty}
+                            store={store}
+                          />
+                        </div>
+                      )}
+                    </>
                   )}
                 </div>
               );
@@ -9108,10 +9368,14 @@ export function PublicCatalog({
                   : {}),
               }}
               onClick={sendOrder}
-              disabled={cartLines.length === 0 || isSendingOrder}
+              disabled={cartLines.length === 0 || isSendingOrder || isCartLoading}
             >
               <WhatsAppIcon className="h-4 w-4" />
-              {isSendingOrder ? "Generando link de pedido..." : "Enviar pedido por WhatsApp"}
+              {isCartLoading
+                ? "Cargando tu pedido..."
+                : isSendingOrder
+                  ? "Generando link de pedido..."
+                  : "Enviar pedido por WhatsApp"}
             </button>
             {isInAppBrowser() && (
               <div
@@ -9591,7 +9855,10 @@ export function PublicCatalog({
                         setTimeout(() => setOptionsHighlighted(false), 2000);
                         return;
                       }
-                      cartAdd(store.id, viewingProduct.id, selectedVariation || undefined);
+                      cartAdd(store.id, viewingProduct.id, selectedVariation || undefined, {
+                        name: viewingProduct.name,
+                        image: viewingProduct.image,
+                      });
                       setViewingProduct(null);
                       setSelectedVariation(undefined);
                       setOptionsHighlighted(false);

@@ -167,6 +167,15 @@ export function mapPublicOrderFromDB(data: any): PublicOrderDetail | null {
   };
 }
 
+export class OrderValidationError extends Error {
+  readonly code: string;
+  constructor(message: string, code = "22023") {
+    super(message);
+    this.name = "OrderValidationError";
+    this.code = code;
+  }
+}
+
 /**
  * Crea un pedido en Supabase mediante la RPC `create_public_order`.
  * Usa timeout acotado para no frenar la redirección a WhatsApp si hay latencia extrema.
@@ -186,7 +195,26 @@ export async function createPublicOrder(params: {
     p_seller_phone: params.sellerPhone || null,
   });
 
-  if (error || !data || !(data as any).code) {
+  if (error) {
+    const errCode = String((error as any).code || "");
+    const errMsg = String((error as any).message || "");
+    if (/ya no está disponible/i.test(errMsg)) {
+      throw new OrderValidationError(
+        "Una opción de tu pedido ya no está disponible.",
+        errCode || "22023",
+      );
+    }
+    if (errCode === "22023") {
+      throw new OrderValidationError(
+        "No se pudo crear el link de pedido. Intenta de nuevo.",
+        "22023",
+      );
+    }
+    console.warn("[createPublicOrder] No se pudo generar el link de pedido:", error);
+    return null;
+  }
+
+  if (!data || !(data as any).code) {
     console.warn("[createPublicOrder] No se pudo generar el link de pedido:", error);
     return null;
   }

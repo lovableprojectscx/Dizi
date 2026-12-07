@@ -24,6 +24,10 @@ export interface CartItem {
   variationPrice?: number | null;
   /** Imagen específica de la variación */
   variationImage?: string | null;
+  /** Nombre del producto guardado al añadir (respaldo si el producto deja de estar visible) */
+  productName?: string | null;
+  /** Imagen del producto guardada al añadir (respaldo si el producto deja de estar visible) */
+  productImage?: string | null;
 }
 
 /**
@@ -38,6 +42,7 @@ export interface CartState {
     storeId: string,
     productId: string,
     variation?: { id?: string | null; name?: string | null; price?: number | null; image?: string | null } | null,
+    productInfo?: { name?: string | null; image?: string | null } | null,
   ) => void;
   /** Actualiza la cantidad de un artículo en el carrito */
   setQty: (storeId: string, productId: string, qty: number, variationId?: string | null) => void;
@@ -56,7 +61,7 @@ export const useCart = create<CartState>()(
   persist(
     (set) => ({
       carts: {},
-      add: (storeId, productId, variation = null) =>
+      add: (storeId, productId, variation = null, productInfo = null) =>
         set((s) => {
           const cart = s.carts[storeId] ?? [];
           const varId = variation?.id || null;
@@ -66,7 +71,12 @@ export const useCart = create<CartState>()(
           const next = exists
             ? cart.map((i) =>
                 i.productId === productId && (i.variationId || null) === varId
-                  ? { ...i, qty: i.qty + 1 }
+                  ? {
+                      ...i,
+                      qty: i.qty + 1,
+                      productName: i.productName || productInfo?.name || null,
+                      productImage: i.productImage || productInfo?.image || null,
+                    }
                   : i,
               )
             : [
@@ -78,6 +88,8 @@ export const useCart = create<CartState>()(
                   variationName: variation?.name || null,
                   variationPrice: variation?.price !== undefined ? variation.price : null,
                   variationImage: variation?.image || null,
+                  productName: productInfo?.name || null,
+                  productImage: productInfo?.image || null,
                 },
               ];
           return { carts: { ...s.carts, [storeId]: next } };
