@@ -57,6 +57,8 @@ import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { PublicCatalog } from "@/components/public/PublicCatalog";
 import { renderProfileTagIcon } from "@/components/public/profile-tag-icons";
+import { MobileSaveBar } from "@/components/admin/MobileSaveBar";
+import { useUnsavedChangesGuard } from "@/hooks/useUnsavedChangesGuard";
 import { lazy, Suspense } from "react";
 const CatalogPdfExportButton = lazy(() =>
   import("@/components/public/CatalogPdfExport").then((m) => ({ default: m.CatalogPdfExportButton }))
@@ -351,6 +353,10 @@ export function DisenoUnificadoPage() {
     () => isDesignStateDirty(currentSnapshot, syncedBaseline),
     [currentSnapshot, syncedBaseline]
   );
+
+  const { unsavedDialog } = useUnsavedChangesGuard({
+    isDirty: isDirty && !isSaving,
+  });
 
   // RF-61.2: Al elegir Bite o Diagonal en el panel sin fondo propio (solo cuando cambia de diseño
   // en esta sesión, nunca sobre el diseño ya guardado), aplicar su paleta oscura de fábrica.
@@ -2066,53 +2072,28 @@ export function DisenoUnificadoPage() {
         </div>
       </div>
 
-      {/* Barra fija inferior para Móviles (F60 P3: Guardar cambios + estado + Vista previa) */}
-      <div
-        data-testid="mobile-design-action-bar"
-        className="lg:hidden fixed bottom-16 left-0 right-0 z-40 border-t border-border/80 bg-background/95 backdrop-blur-md px-3.5 py-2.5 shadow-[0_-4px_16px_rgba(0,0,0,0.08)]"
-      >
-        <div className="max-w-lg mx-auto space-y-1.5">
-          {isDirty && !isSaving && (
-            <p
-              data-testid="mobile-unsaved-indicator"
-              className="text-[11px] font-bold text-amber-800 text-center"
-            >
-              Tienes cambios sin guardar
-            </p>
-          )}
-          <div className="flex items-center gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setIsPreviewOpen(true)}
-              className="flex-1 h-10 rounded-xl text-xs font-bold gap-1.5 bg-white border-border/80 cursor-pointer"
-            >
-              <Eye className="h-4 w-4" />
-              <span>Vista previa</span>
-            </Button>
+      {/* Barra fija inferior para Móviles (F60 P3 / F67 componente común MobileSaveBar) */}
+      <MobileSaveBar
+        isDirty={isDirty}
+        isSaving={isSaving}
+        onSave={save}
+        dirtyLabel="Tienes cambios sin guardar"
+        barTestId="mobile-design-action-bar"
+        saveButtonTestId="mobile-save-design-btn"
+        secondaryAction={
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => setIsPreviewOpen(true)}
+            className="flex-1 h-10 rounded-xl text-xs font-bold gap-1.5 bg-white border-border/80 cursor-pointer"
+          >
+            <Eye className="h-4 w-4" />
+            <span>Vista previa</span>
+          </Button>
+        }
+      />
 
-            <Button
-              type="button"
-              onClick={save}
-              disabled={isSaving}
-              data-testid="mobile-save-design-btn"
-              className="flex-1 h-10 rounded-xl text-xs font-bold bg-primary hover:bg-primary/90 text-white gap-1.5 shadow-sm cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
-            >
-              {isSaving ? (
-                <>
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                  <span>Guardando...</span>
-                </>
-              ) : (
-                <>
-                  <Check className="h-4 w-4" />
-                  <span>Guardar cambios</span>
-                </>
-              )}
-            </Button>
-          </div>
-        </div>
-      </div>
+      {unsavedDialog}
 
       {/* MODAL DE VISTA PREVIA FULLSCREEN (Ultra Optimizado) */}
       <Dialog open={isPreviewOpen} onOpenChange={setIsPreviewOpen}>
