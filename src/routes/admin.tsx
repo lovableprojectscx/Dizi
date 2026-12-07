@@ -59,6 +59,8 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { signOut } from "@/lib/auth";
+import { CLOCK_SKEW_THRESHOLD_MS, checkClockSkew, getClockSkewState, subscribeClockSkew } from "@/lib/clock-skew";
+import { SAVE_ERROR_MESSAGES } from "@/lib/save-errors";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { validatePhone } from "@/lib/phone";
@@ -101,7 +103,10 @@ function AdminLayout() {
   const storeId = useApp((s) => s.currentStoreId);
   const stores = useApp((s) => s.stores);
   const fetchError = useApp((s) => s.fetchError);
+  const sessionError = useApp((s) => s.sessionError);
+  const clearSessionError = useApp((s) => s.clearSessionError);
   const fetchData = useApp((s) => s.fetchData);
+  const [hasClockSkew, setHasClockSkew] = useState(() => getClockSkewState().hasSkew);
   const impersonating = useApp((s) => s.impersonatedBy);
   const stop = useApp((s) => s.stopImpersonation);
   const setStore = useApp((s) => s.setCurrentStore);
@@ -119,15 +124,19 @@ function AdminLayout() {
 
   const isValidating = useApp((s) => s.isValidating);
 
-  // RF-44.1 / RF-44.2 (SWR): Al entrar al panel, revalidar siempre en segundo plano
+  // RF-44.1 / RF-44.2 (SWR) + RF-64.1: Al entrar al panel, revalidar y medir desfase de reloj
   useEffect(() => {
+    checkClockSkew();
     fetchData(true);
+    const unsub = subscribeClockSkew((res) => setHasClockSkew(res.hasSkew));
+    return unsub;
   }, [fetchData]);
 
   // RF-44.1: Al volver a la pestaña (visible), si pasaron más de 60 s, consultar de nuevo
   useEffect(() => {
     const handleVisibilityChange = () => {
       if (document.visibilityState === "visible") {
+        checkClockSkew();
         const lastFetched = useApp.getState().lastFetched;
         if (!lastFetched || Date.now() - lastFetched > 60 * 1000) {
           fetchData(true);
@@ -156,11 +165,59 @@ function AdminLayout() {
   const semillaDaysLeft = daysUntilSemillaFin(appConfig);
   const isPhoneValid = store ? validatePhone(store.countryIso || "PE", store.phone).ok : true;
 
+  const isClockSkewActive = hasClockSkew || sessionError === "clock_skew";
+  const isSessionExpiredActive = !isClockSkewActive && sessionError === "session_expired";
+
+  const handleClockSkewOrLoginAction = async () => {
+    if (isClockSkewActive) {
+      const res = await checkClockSkew(fetch, CLOCK_SKEW_THRESHOLD_MS, true);
+      setHasClockSkew(res.hasSkew);
+      if (res.hasSkew) {
+        toast.error(
+          "La hora todavía no coincide. Revisa que 'hora automática' esté activada y vuelve a intentar.",
+        );
+      } else {
+        clearSessionError();
+        await fetchData(true);
+        toast.success("¡Listo! Ya puedes guardar.");
+      }
+      return;
+    }
+    clearSessionError();
+    await signOut().catch(() => {});
+    router.navigate({ to: "/login" });
+  };
+
   if (stores.length === 0) {
     return (
       <div className="flex h-screen w-full items-center justify-center bg-background p-4 text-center">
         <div className="flex flex-col items-center gap-4 max-w-md">
-          {fetchError ? (
+          {isClockSkewActive || isSessionExpiredActive ? (
+            <div
+              data-testid={isClockSkewActive ? "banner-clock-skew" : "banner-session-expired"}
+              className="flex flex-col items-center gap-4"
+            >
+              <div className="mx-auto w-12 h-12 rounded-full bg-amber-100 flex items-center justify-center text-amber-700">
+                <AlertTriangle className="w-6 h-6" />
+              </div>
+              <div className="space-y-1">
+                <h2 className="text-xl font-bold">
+                  {isClockSkewActive ? "Revisa la fecha y hora" : "Sesión vencida"}
+                </h2>
+                <p className="text-sm text-muted-foreground leading-normal">
+                  {isClockSkewActive
+                    ? SAVE_ERROR_MESSAGES.clock_skew
+                    : SAVE_ERROR_MESSAGES.session_expired}
+                </p>
+              </div>
+              <Button
+                onClick={handleClockSkewOrLoginAction}
+                className="mt-2 font-bold h-10 px-6"
+              >
+                {isClockSkewActive ? "Ya la corregí" : "Entrar de nuevo"}
+              </Button>
+            </div>
+          ) : fetchError ? (
             <>
               <div className="mx-auto w-12 h-12 rounded-full bg-red-100 flex items-center justify-center text-red-600">
                 <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -231,6 +288,29 @@ function AdminLayout() {
                   <span className="hidden sm:inline">Salir</span>
                   <span className="sm:hidden ml-1">Salir</span>
                 </Link>
+              </Button>
+            </div>
+          )}
+          {(isClockSkewActive || isSessionExpiredActive) && (
+            <div
+              data-testid={isClockSkewActive ? "banner-clock-skew" : "banner-session-expired"}
+              className="bg-amber-50 text-amber-950 border-b border-amber-300 text-xs sm:text-sm px-3 sm:px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 shadow-sm relative z-30"
+            >
+              <span className="flex items-start gap-2 leading-snug flex-1 min-w-0">
+                <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
+                <span className="font-medium">
+                  {isClockSkewActive
+                    ? SAVE_ERROR_MESSAGES.clock_skew
+                    : SAVE_ERROR_MESSAGES.session_expired}
+                </span>
+              </span>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={handleClockSkewOrLoginAction}
+                className="h-8 font-bold text-xs shrink-0 border-amber-400 bg-white hover:bg-amber-100 text-amber-950 self-start sm:self-center"
+              >
+                {isClockSkewActive ? "Ya la corregí" : "Entrar de nuevo"}
               </Button>
             </div>
           )}

@@ -14,6 +14,7 @@ import { convertImageToWebP } from "@/lib/image-utils";
 import { getMaxAllowedBanners } from "@/lib/types";
 import { getDefaultTagline } from "@/lib/brand-cover";
 import { toast } from "sonner";
+import { classifySaveError } from "@/lib/save-errors";
 import {
   Dialog,
   DialogContent,
@@ -196,7 +197,7 @@ export function OnboardingWizard() {
       });
       setStep(2);
     } catch (err) {
-      toast.error("Error al guardar la información comercial.");
+      toast.error(classifySaveError(err, { context: "store" }).message);
     } finally {
       setLoading(false);
     }
@@ -215,7 +216,7 @@ export function OnboardingWizard() {
       });
       setStep(3);
     } catch (err) {
-      toast.error("Error al guardar la configuración del Bio-Link.");
+      toast.error(classifySaveError(err, { context: "store" }).message);
     } finally {
       setLoading(false);
     }
@@ -259,7 +260,7 @@ export function OnboardingWizard() {
       setIsOpen(false);
     } catch (err: any) {
       console.error(err);
-      toast.error(err.message || "Error al guardar el producto.");
+      toast.error(classifySaveError(err, { context: "product" }).message);
     } finally {
       setProductLoading(false);
     }

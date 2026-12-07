@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { useState, useEffect, useRef, useCallback } from "react";
 import { toast } from "sonner";
+import { classifySaveError } from "@/lib/save-errors";
 import { loadFontOnDemand } from "@/lib/fonts";
 import {
   Globe,
@@ -1004,8 +1005,8 @@ function LinkBioPage() {
       }
 
       toast.success("Bio-Link guardado correctamente");
-    } catch {
-      toast.error("Error al guardar. Intenta de nuevo.");
+    } catch (err) {
+      toast.error(classifySaveError(err, { context: "store" }).message);
     } finally {
       setSaving(false);
     }

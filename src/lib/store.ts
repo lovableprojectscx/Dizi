@@ -25,6 +25,8 @@ import { SURVEY_VERSION, type SurveyResponseRecord } from "./survey";
 import { diffProduct, toDbPatch, ProductConflictError } from "./product-sync";
 import { resolveProfileTags } from "./profile-tags";
 import { claimTrialRewards } from "./trial-rewards";
+import { checkClockSkew, getClockSkewState } from "./clock-skew";
+import { ImageUploadError, classifySaveError, isAuthOrJwtError } from "./save-errors";
 
 /**
  * Invalida el cache público almacenado en `localStorage` y `sessionStorage` para una tienda.
@@ -291,6 +293,10 @@ interface AppState {
   impersonatedBy: string | null;
   /** Mensaje de error en la última sincronización con Supabase (si ocurrió) */
   fetchError: string | null;
+  /** Error de sesión vencida o reloj desfasado para aviso fijo en el panel (RF-64.1 / RF-64.2 / RF-64.6) */
+  sessionError: "clock_skew" | "session_expired" | null;
+  /** Limpia el aviso de sesión vencida */
+  clearSessionError: () => void;
   /** Timestamp de la última sincronización exitosa para control de caché */
   lastFetched: number | null;
   /** Indica si hay una revalidación de datos en segundo plano activa (SWR, RF-44.1 / RF-44.2) */
@@ -476,6 +482,104 @@ export function filterSafeFilesToDelete(
   return Array.from(new Set(filesToDelete)).filter((filePath) => !activePaths.has(filePath));
 }
 
+async function tryRefreshSessionOnce(): Promise<boolean> {
+  try {
+    const auth = supabase?.auth as any;
+    if (!auth || typeof auth.refreshSession !== "function") return false;
+    const { data, error } = await auth.refreshSession();
+    return !error && Boolean(data?.session);
+  } catch {
+    return false;
+  }
+}
+
+async function runWithSessionRetry<T>(
+  fn: () => Promise<T>,
+  onSessionExpired: (kind: "clock_skew" | "session_expired") => void,
+): Promise<T> {
+  try {
+    return await fn();
+  } catch (err) {
+    if (!isAuthOrJwtError(err)) throw err;
+    const refreshed = await tryRefreshSessionOnce();
+    if (refreshed) {
+      try {
+        return await fn();
+      } catch (retryErr) {
+        if (isAuthOrJwtError(retryErr)) {
+          await checkClockSkew();
+          onSessionExpired(getClockSkewState().hasSkew ? "clock_skew" : "session_expired");
+        }
+        throw retryErr;
+      }
+    }
+    await checkClockSkew();
+    onSessionExpired(getClockSkewState().hasSkew ? "clock_skew" : "session_expired");
+    throw err;
+  }
+}
+
+async function uploadStoreImageField(params: {
+  storeId: string;
+  incomingValue: string | null | undefined;
+  currentValue: string | null | undefined;
+  buildPath: (index: number, timestamp: number) => string;
+  filesToDelete: string[];
+  multiPart?: boolean;
+  onSessionExpired: (kind: "clock_skew" | "session_expired") => void;
+}): Promise<string | null | undefined> {
+  const { storeId, incomingValue, currentValue, buildPath, filesToDelete, multiPart, onSessionExpired } = params;
+
+  if (incomingValue === undefined) return undefined;
+
+  if (incomingValue === null) {
+    if (typeof currentValue === "string") {
+      const parts = multiPart ? currentValue.split("|||").map((b) => b.trim()).filter(Boolean) : [currentValue];
+      for (const part of parts) {
+        const oldPath = extractStoragePath(part, storeId);
+        if (oldPath) filesToDelete.push(oldPath);
+      }
+    }
+    return null;
+  }
+
+  const parts = multiPart ? incomingValue.split("|||") : [incomingValue];
+  const hasBase64 = parts.some((p) => p.startsWith("data:"));
+  if (!hasBase64) return incomingValue;
+
+  await checkClockSkew();
+
+  const uploadedParts = await Promise.all(
+    parts.map(async (part, index) => {
+      if (!part.startsWith("data:")) return part;
+      const timestamp = Date.now();
+      return runWithSessionRetry(
+        () => uploadBase64ToStorage(part, buildPath(index, timestamp)),
+        onSessionExpired,
+      );
+    }),
+  );
+
+  const finalValue = multiPart ? uploadedParts.filter(Boolean).join("|||") : uploadedParts[0];
+
+  if (typeof currentValue === "string") {
+    const oldParts = multiPart ? currentValue.split("|||").map((b) => b.trim()).filter(Boolean) : [currentValue];
+    const newPathSet = new Set(
+      (multiPart ? uploadedParts : [finalValue])
+        .map((u) => extractStoragePath(u, storeId))
+        .filter((p): p is string => Boolean(p)),
+    );
+    for (const oldPart of oldParts) {
+      const oldPath = extractStoragePath(oldPart, storeId);
+      if (oldPath && !newPathSet.has(oldPath)) {
+        filesToDelete.push(oldPath);
+      }
+    }
+  }
+
+  return finalValue;
+}
+
 export const useApp = create<AppState>()(
   persist(
     (set, get) => ({
@@ -483,6 +587,8 @@ export const useApp = create<AppState>()(
       currentStoreId: null,
       impersonatedBy: null,
       fetchError: null,
+      sessionError: null,
+      clearSessionError: () => set({ sessionError: null }),
       lastFetched: null,
       isValidating: false,
 
@@ -597,17 +703,24 @@ export const useApp = create<AppState>()(
           const user = sessionData?.session?.user;
           const role = user ? getUserRole(user) : null;
 
-          let query = supabase
-            .from("stores")
-            .select("*, categories(*), products(*)");
+          const runStoresQuery = async () => {
+            let query = supabase
+              .from("stores")
+              .select("*, categories(*), products(*)");
 
-          // Si el usuario es un comerciante (no super_admin), solo cargar sus tiendas
-          if (user && role !== "super_admin") {
-            query = query.eq("owner_id", user.id);
-          }
+            // Si el usuario es un comerciante (no super_admin), solo cargar sus tiendas
+            if (user && role !== "super_admin") {
+              query = query.eq("owner_id", user.id);
+            }
 
-          const { data, error } = await query;
-          if (error) throw error;
+            const { data, error } = await query;
+            if (error) throw error;
+            return data;
+          };
+
+          const data = await runWithSessionRetry(runStoresQuery, (kind) =>
+            set({ sessionError: kind }),
+          );
 
           if (data) {
             const dbStores = data.map((row) => mapStoreFromDB(row));
@@ -619,16 +732,18 @@ export const useApp = create<AppState>()(
               stores: dbStores,
               currentStoreId: nextCurrentId,
               fetchError: null,
+              sessionError: null,
               lastFetched: Date.now(),
               isValidating: false,
             });
           } else {
-            set({ isValidating: false });
+            set({ isValidating: false, sessionError: null });
           }
         } catch (err: any) {
           console.error("[fetchData] Supabase error:", err);
+          const classified = classifySaveError(err, { context: "load" });
           set({
-            fetchError: err?.message || "Error de conexión con la base de datos.",
+            fetchError: classified.message,
             isValidating: false,
           });
         }
@@ -652,149 +767,56 @@ export const useApp = create<AppState>()(
         const updatedPatch = { ...patch };
         const currentStore = get().stores.find((st) => st.id === id);
         const filesToDelete: string[] = [];
+        const onSessionExpired = (kind: "clock_skew" | "session_expired") =>
+          set({ sessionError: kind });
 
-        // Subir logo si es base64 con nombre único timestamped
-        if (patch.logo && patch.logo.startsWith("data:")) {
-          try {
-            const timestamp = Date.now();
-            const newUrl = await uploadBase64ToStorage(patch.logo, `${id}/logo_${timestamp}.webp`);
-            updatedPatch.logo = newUrl;
+        const storeImageFields: Array<{
+          key: "logo" | "bannerImage" | "bioLogo" | "bioBanner" | "bioBgImage";
+          currentValue: string | null | undefined;
+          multiPart?: boolean;
+          buildPath: (index: number, timestamp: number) => string;
+        }> = [
+          {
+            key: "logo",
+            currentValue: currentStore?.logo,
+            buildPath: (_i, ts) => `${id}/logo_${ts}.webp`,
+          },
+          {
+            key: "bannerImage",
+            currentValue: currentStore?.bannerImage || (currentStore as any)?.banner_image,
+            multiPart: true,
+            buildPath: (i, ts) => `${id}/banners/banner_${i}_${Math.random().toString(36).slice(2, 6)}_${ts}.webp`,
+          },
+          {
+            key: "bioLogo",
+            currentValue: currentStore?.bioLogo,
+            buildPath: (_i, ts) => `${id}/bio_logo_${ts}.webp`,
+          },
+          {
+            key: "bioBanner",
+            currentValue: currentStore?.bioBanner,
+            buildPath: (_i, ts) => `${id}/bio_banner_${ts}.webp`,
+          },
+          {
+            key: "bioBgImage",
+            currentValue: currentStore?.bioBgImage,
+            buildPath: (_i, ts) => `${id}/bio_bg_${ts}.webp`,
+          },
+        ];
 
-            const oldPath = extractStoragePath(currentStore?.logo, id);
-            const newPath = extractStoragePath(newUrl, id);
-            if (oldPath && oldPath !== newPath) {
-              filesToDelete.push(oldPath);
-            }
-          } catch (uploadErr) {
-            console.error("[updateStore] Logo upload failed, falling back to base64", uploadErr);
-          }
-        } else if (patch.logo === null && currentStore?.logo) {
-          const oldPath = extractStoragePath(currentStore.logo, id);
-          if (oldPath) filesToDelete.push(oldPath);
-        }
-
-        // Subir bannerImage si es base64 (soporta múltiples imágenes separadas por |||)
-        const patchAny = patch as any;
-        if (patchAny.bannerImage) {
-          try {
-            const parts = patchAny.bannerImage.split("|||");
-            const uploadedParts = await Promise.all(
-              parts.map(async (part: string, index: number) => {
-                if (part.startsWith("data:")) {
-                  const uniqueId = Math.random().toString(36).slice(2, 6);
-                  const timestamp = Date.now();
-                  return await uploadBase64ToStorage(
-                    part,
-                    `${id}/banners/banner_${index}_${uniqueId}_${timestamp}.webp`,
-                  );
-                }
-                return part;
-              }),
-            );
-            (updatedPatch as any).bannerImage = uploadedParts.filter(Boolean).join("|||");
-
-            // Comparar con banners anteriores para limpiar los que fueron reemplazados
-            const oldBannerStr = currentStore?.bannerImage || (currentStore as any)?.banner_image;
-            if (typeof oldBannerStr === "string") {
-              const oldParts = oldBannerStr.split("|||").map((b: string) => b.trim()).filter(Boolean);
-              for (const oldPart of oldParts) {
-                const oldPath = extractStoragePath(oldPart, id);
-                if (oldPath) filesToDelete.push(oldPath);
-              }
-            }
-          } catch (uploadErr) {
-            console.error(
-              "[updateStore] Banner upload failed, falling back to original",
-              uploadErr,
-            );
-          }
-        } else if (patchAny.bannerImage === null) {
-          const oldBannerStr = currentStore?.bannerImage || (currentStore as any)?.banner_image;
-          if (typeof oldBannerStr === "string") {
-            const oldParts = oldBannerStr.split("|||").map((b: string) => b.trim()).filter(Boolean);
-            for (const oldPart of oldParts) {
-              const oldPath = extractStoragePath(oldPart, id);
-              if (oldPath) filesToDelete.push(oldPath);
-            }
-          }
-        }
-
-        // Subir bioLogo si es base64 con nombre único timestamped
-        if (patch.bioLogo && patch.bioLogo.startsWith("data:")) {
-          try {
-            const timestamp = Date.now();
-            const newUrl = await uploadBase64ToStorage(
-              patch.bioLogo,
-              `${id}/bio_logo_${timestamp}.webp`,
-            );
-            updatedPatch.bioLogo = newUrl;
-
-            const oldPath = extractStoragePath(currentStore?.bioLogo, id);
-            const newPath = extractStoragePath(newUrl, id);
-            if (oldPath && oldPath !== newPath) {
-              filesToDelete.push(oldPath);
-            }
-          } catch (uploadErr) {
-            console.error(
-              "[updateStore] Bio Logo upload failed, falling back to base64",
-              uploadErr,
-            );
-          }
-        } else if (patch.bioLogo === null && currentStore?.bioLogo) {
-          const oldPath = extractStoragePath(currentStore.bioLogo, id);
-          if (oldPath) filesToDelete.push(oldPath);
-        }
-
-        // Subir bioBanner si es base64 con nombre único timestamped
-        if (patch.bioBanner && patch.bioBanner.startsWith("data:")) {
-          try {
-            const timestamp = Date.now();
-            const newUrl = await uploadBase64ToStorage(
-              patch.bioBanner,
-              `${id}/bio_banner_${timestamp}.webp`,
-            );
-            updatedPatch.bioBanner = newUrl;
-
-            const oldPath = extractStoragePath(currentStore?.bioBanner, id);
-            const newPath = extractStoragePath(newUrl, id);
-            if (oldPath && oldPath !== newPath) {
-              filesToDelete.push(oldPath);
-            }
-          } catch (uploadErr) {
-            console.error(
-              "[updateStore] Bio Banner upload failed, falling back to base64",
-              uploadErr,
-            );
-          }
-        } else if (patch.bioBanner === null && currentStore?.bioBanner) {
-          const oldPath = extractStoragePath(currentStore.bioBanner, id);
-          if (oldPath) filesToDelete.push(oldPath);
-        }
-
-        // Subir bioBgImage si es base64 con nombre único timestamped
-        if (patch.bioBgImage && patch.bioBgImage.startsWith("data:")) {
-          try {
-            const timestamp = Date.now();
-            const newUrl = await uploadBase64ToStorage(
-              patch.bioBgImage,
-              `${id}/bio_bg_${timestamp}.webp`,
-            );
-            updatedPatch.bioBgImage = newUrl;
-
-            const oldPath = extractStoragePath(currentStore?.bioBgImage, id);
-            const newPath = extractStoragePath(newUrl, id);
-            if (oldPath && oldPath !== newPath) {
-              filesToDelete.push(oldPath);
-            }
-          } catch (uploadErr) {
-            console.error(
-              "[updateStore] Bio Background Image upload failed, falling back to base64",
-              uploadErr,
-            );
-          }
-        } else if (patch.bioBgImage === null && currentStore?.bioBgImage) {
-          const oldPath = extractStoragePath(currentStore.bioBgImage, id);
-          if (oldPath) filesToDelete.push(oldPath);
+        for (const field of storeImageFields) {
+          const incoming = (patch as Record<string, any>)[field.key];
+          if (incoming === undefined) continue;
+          const uploaded = await uploadStoreImageField({
+            storeId: id,
+            incomingValue: incoming,
+            currentValue: field.currentValue,
+            buildPath: field.buildPath,
+            filesToDelete,
+            multiPart: field.multiPart,
+            onSessionExpired,
+          });
+          (updatedPatch as Record<string, any>)[field.key] = uploaded;
         }
 
         const dbPatch: any = {};
@@ -931,11 +953,13 @@ export const useApp = create<AppState>()(
 
         try {
           if (Object.keys(dbPatch).length > 0) {
-            const { error: updateError } = await supabase
-              .from("stores")
-              .update(dbPatch)
-              .eq("id", id);
-            if (updateError) throw updateError;
+            await runWithSessionRetry(async () => {
+              const { error: updateError } = await supabase
+                .from("stores")
+                .update(dbPatch)
+                .eq("id", id);
+              if (updateError) throw updateError;
+            }, onSessionExpired);
           }
 
           // Tras guardar con éxito la URL nueva en stores, borrar archivos previos que ya no estén en uso
@@ -989,7 +1013,6 @@ export const useApp = create<AppState>()(
           }
         } catch (error) {
           console.error("[updateStore] Error:", error);
-          toast.error("No se pudo actualizar la configuración");
           throw error;
         }
       },
@@ -1343,6 +1366,7 @@ export const useApp = create<AppState>()(
 
         // Si la imagen es un base64, subirla a Supabase Storage (imagen HD 1600px + _thumb 600px + _c900 900px en paralelo)
         if (imageUrl && imageUrl.startsWith("data:")) {
+          await checkClockSkew();
           const timestamp = Date.now();
           const newImagePath = `${storeId}/products/${prodId}_${timestamp}.webp`;
           const newThumbPath = `${storeId}/products/${prodId}_${timestamp}_thumb.webp`;
@@ -1350,7 +1374,10 @@ export const useApp = create<AppState>()(
 
           try {
             const rawBase64 = imageUrl;
-            const uploadMainPromise = uploadBase64ToStorage(rawBase64, newImagePath);
+            const uploadMainPromise = runWithSessionRetry(
+              () => uploadBase64ToStorage(rawBase64, newImagePath),
+              (kind) => set({ sessionError: kind }),
+            );
             const thumbBase64Promise = product.thumbnail && typeof product.thumbnail === "string" && product.thumbnail.startsWith("data:")
               ? Promise.resolve(product.thumbnail)
               : createThumbnailFromBase64(rawBase64, IMAGE_PRESETS.thumb.maxDimension, IMAGE_PRESETS.thumb.quality);
@@ -1412,9 +1439,9 @@ export const useApp = create<AppState>()(
             }
           } catch (uploadErr: any) {
             console.error("[upsertProduct] Image upload failed:", uploadErr);
-            throw new Error(
-              uploadErr?.message || "No se pudo subir la imagen del producto al servidor. Verifica tu conexión a internet.",
-            );
+            throw uploadErr instanceof ImageUploadError
+              ? uploadErr
+              : new ImageUploadError(uploadErr);
           }
         } else if (oldImage && imageUrl !== oldImage) {
           // Si cambió a una URL externa (ej. enlace bloqueado por CORS), limpiar marca _c900
@@ -1446,27 +1473,28 @@ export const useApp = create<AppState>()(
         let finalVariations = product.variations || [];
         const oldVarFilesToDelete: string[] = [];
         if (finalVariations.length > 0) {
+          if (finalVariations.some((v) => v.image && v.image.startsWith("data:"))) {
+            await checkClockSkew();
+          }
           finalVariations = await Promise.all(
             finalVariations.map(async (v) => {
               if (v.image && v.image.startsWith("data:")) {
-                try {
-                  const uniqueVarId = v.id || Math.random().toString(36).slice(2, 7);
-                  const timestamp = Date.now();
-                  const varPath = `${storeId}/products/${prodId}_var_${uniqueVarId}_${timestamp}.webp`;
-                  const uploadedVarUrl = await uploadBase64ToStorage(v.image, varPath);
+                const uniqueVarId = v.id || Math.random().toString(36).slice(2, 7);
+                const timestamp = Date.now();
+                const varPath = `${storeId}/products/${prodId}_var_${uniqueVarId}_${timestamp}.webp`;
+                const uploadedVarUrl = await runWithSessionRetry(
+                  () => uploadBase64ToStorage(v.image!, varPath),
+                  (kind) => set({ sessionError: kind }),
+                );
 
-                  // Detectar si existía una imagen previa para esta variación para limpiarla
-                  const prevVar = existingProduct?.variations?.find((oldV: any) => oldV.id === v.id);
-                  if (prevVar?.image && prevVar.image !== uploadedVarUrl) {
-                    const oldPath = extractStoragePath(prevVar.image, storeId);
-                    if (oldPath) oldVarFilesToDelete.push(oldPath);
-                  }
-
-                  return { ...v, id: v.id || uniqueVarId, image: uploadedVarUrl };
-                } catch (varUploadErr) {
-                  console.error("[upsertProduct] Error subiendo imagen de variación:", varUploadErr);
-                  return v;
+                // Detectar si existía una imagen previa para esta variación para limpiarla
+                const prevVar = existingProduct?.variations?.find((oldV: any) => oldV.id === v.id);
+                if (prevVar?.image && prevVar.image !== uploadedVarUrl) {
+                  const oldPath = extractStoragePath(prevVar.image, storeId);
+                  if (oldPath) oldVarFilesToDelete.push(oldPath);
                 }
+
+                return { ...v, id: v.id || uniqueVarId, image: uploadedVarUrl };
               }
               return v;
             }),

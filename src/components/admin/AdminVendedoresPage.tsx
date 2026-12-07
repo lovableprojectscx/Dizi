@@ -20,6 +20,7 @@ import {
 } from "@/components/ui/dialog";
 import { PhoneInput } from "@/components/PhoneInput";
 import { toast } from "sonner";
+import { classifySaveError } from "@/lib/save-errors";
 import {
   Users,
   Plus,
@@ -94,7 +95,7 @@ export function AdminVendedoresPage() {
           : "Número de la tienda desactivado de WhatsApp"
       );
     } catch (err: any) {
-      toast.error(err?.message || "Error al actualizar vendedor principal");
+      toast.error(classifySaveError(err, { context: "store" }).message);
     }
   };
 
@@ -114,7 +115,7 @@ export function AdminVendedoresPage() {
       toast.success("Nombre del vendedor principal guardado");
       setEditingMainName(false);
     } catch (err: any) {
-      toast.error(err?.message || "Error al guardar nombre");
+      toast.error(classifySaveError(err, { context: "store" }).message);
     } finally {
       setSubmittingModal(false);
     }
@@ -141,7 +142,7 @@ export function AdminVendedoresPage() {
           : `Vendedor "${target.name}" desactivado`
       );
     } catch (err: any) {
-      toast.error(err?.message || "Error al cambiar estado del vendedor");
+      toast.error(classifySaveError(err, { context: "store" }).message);
     }
   };
 
@@ -217,7 +218,7 @@ export function AdminVendedoresPage() {
       );
       setSellerModalOpen(false);
     } catch (err: any) {
-      toast.error(err?.message || "Error al guardar vendedor");
+      toast.error(classifySaveError(err, { context: "store" }).message);
     } finally {
       setSubmittingModal(false);
     }
@@ -244,7 +245,7 @@ export function AdminVendedoresPage() {
       toast.success(`Vendedor "${deletingSeller.name}" eliminado`);
       setDeletingSeller(null);
     } catch (err: any) {
-      toast.error(err?.message || "Error al eliminar vendedor");
+      toast.error(classifySaveError(err, { context: "store" }).message);
     }
   };
 

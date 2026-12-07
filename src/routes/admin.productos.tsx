@@ -132,6 +132,7 @@ import {
   Share2,
 } from "lucide-react";
 import { toast } from "sonner";
+import { classifySaveError } from "@/lib/save-errors";
 import { formatPrice } from "@/lib/whatsapp";
 import type { Category } from "@/lib/types";
 import { convertImageToWebP, convertImageUrlToWebP, createCard900FromFile } from "@/lib/image-utils";
@@ -811,19 +812,16 @@ function SingleProductDialog({
         }
         return;
       }
-      const isLimitError =
-        err?.code === "P0001" ||
-        err?.message?.toLowerCase().includes("límite de productos") ||
-        err?.message?.toLowerCase().includes("limite de productos");
+      const isLimitError = /límite de (tu plan|productos)|limite de (tu plan|productos)/i.test(
+        err?.message || "",
+      );
       if (isLimitError) {
         const limitNum = store ? getEffectiveProductLimit(store) : 20;
         toast.error(
           `Llegaste al límite de tu plan (${limitNum} productos). Oculta alguno o mejora tu plan.`
         );
       } else {
-        toast.error(
-          err?.message || "Ocurrió un error al guardar el producto. Por favor intenta de nuevo."
-        );
+        toast.error(classifySaveError(err, { context: "product" }).message);
       }
     } finally {
       setSaving(false);
@@ -1519,7 +1517,7 @@ function CompleteProductsDialog({
       onOpenChange(false);
     } catch (err: any) {
       console.error("[CompleteProductsDialog] Error:", err);
-      toast.error(err?.message || "Ocurrió un error al guardar los productos.");
+      toast.error(classifySaveError(err, { context: "product" }).message);
     } finally {
       setSaving(false);
     }
@@ -2417,13 +2415,12 @@ function ProductsPage() {
       } catch (err: any) {
         console.error(err);
         draft.status = "error";
-        const isLimitError =
-          err?.code === "P0001" ||
-          err?.message?.toLowerCase().includes("límite de productos") ||
-          err?.message?.toLowerCase().includes("limite de productos");
+        const isLimitError = /límite de (tu plan|productos)|limite de (tu plan|productos)/i.test(
+          err?.message || "",
+        );
         draft.errorMessage = isLimitError
           ? `Llegaste al límite de tu plan (${effectiveLimit} productos). Oculta alguno o mejora tu plan.`
-          : (err?.message || "Error al subir");
+          : classifySaveError(err, { context: "product" }).message;
       }
 
       setDraftsProcessed((prev) => prev + 1);
