@@ -341,12 +341,22 @@ test.describe("F65 · Variantes borradas y barras de categorías", () => {
     expect(decoded).toContain("Polo X (Opción: Azul) x1 — S/ 50.00");
   });
 
-  test("E4 producto borrado desaparece del carrito", async ({ page }) => {
+  test("E4 producto borrado se marca Ya no disponible con botón Quitar (nunca desaparece en silencio)", async ({
+    page,
+  }) => {
     await page.route("**/rest/v1/rpc/get_public_store*", async (route) => {
       await route.fulfill({
         status: 200,
         contentType: "application/json",
         body: JSON.stringify(buildMockStorePayload()),
+      });
+    });
+
+    await page.route("**/rest/v1/products*", async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify([]),
       });
     });
 
@@ -384,6 +394,11 @@ test.describe("F65 · Variantes borradas y barras de categorías", () => {
 
     await expect(page.getByTestId("cart-line")).toHaveCount(1);
     await expect(page.getByTestId("cart-line")).toContainText("Polo X");
+    await expect(page.getByTestId("cart-line-unavailable")).toHaveCount(1);
+    await expect(page.getByTestId("cart-line-unavailable")).toContainText("Ya no disponible");
+    await expect(
+      page.getByTestId("cart-line-unavailable").getByRole("button", { name: "Quitar" }),
+    ).toBeVisible();
   });
 
   test("E5 y E8 ficha abierta desde copia guardada se actualiza al llegar la versión nueva", async ({
@@ -657,5 +672,213 @@ test.describe("F65 · Variantes borradas y barras de categorías", () => {
     await expect(dialog).toBeVisible();
     await expect(dialog).toContainText("Producto 50 Fuera de 36");
     await expect(page.getByText("Este producto ya no está disponible")).toHaveCount(0);
+  });
+
+  test("E10 producto 50 tras recargar aparece en el carrito y en el WhatsApp (sin alterar grilla)", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 375, height: 812 });
+    const first36 = Array.from({ length: 36 }, (_, i) => ({
+      id: `prod-${i + 1}`,
+      name: `Producto ${i + 1}`,
+      price: 10 + i,
+      category_id: "cat-polos",
+      visible: true,
+      is_sample: false,
+      image: "/images/sin-foto.svg",
+      variations: [],
+    }));
+
+    await page.route("**/rest/v1/rpc/get_public_store*", async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(
+          buildMockStorePayload({
+            plan: "pro",
+            products: first36,
+            total_products_count: 60,
+          }),
+        ),
+      });
+    });
+
+    const cartSelectUrls: string[] = [];
+    await page.route("**/rest/v1/products*", async (route) => {
+      cartSelectUrls.push(route.request().url());
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify([
+          {
+            id: "prod-50",
+            name: "Producto 50",
+            price: 59,
+            category_id: "cat-polos",
+            image: "/images/sin-foto.svg",
+            card_image_ext: null,
+            description: null,
+            is_on_sale: false,
+            original_price: null,
+            visible: true,
+            is_sample: false,
+            sort_order: 50,
+            variations: [],
+            wholesale_tiers: [],
+            created_at: "2026-12-01T00:00:00Z",
+          },
+        ]),
+      });
+    });
+
+    await page.addInitScript(() => {
+      localStorage.setItem(
+        "dizi-carts-v1",
+        JSON.stringify({
+          state: {
+            carts: {
+              "store-audit-f65": [
+                {
+                  productId: "prod-50",
+                  qty: 2,
+                  variationId: null,
+                  variationName: null,
+                  variationPrice: null,
+                  variationImage: null,
+                },
+              ],
+            },
+          },
+          version: 0,
+        }),
+      );
+      (window as any).__capturedWaUrls = [];
+      window.open = (url?: string | URL) => {
+        (window as any).__capturedWaUrls.push(String(url || ""));
+        return null;
+      };
+    });
+
+    await page.goto("/t/zz-audit-f65", { waitUntil: "networkidle" });
+    // Producto 50 NO se mezcla en la grilla inicial
+    await expect(page.getByText("Producto 50", { exact: true })).toHaveCount(0);
+
+    await page.locator('button[aria-label="Ver carrito"]').click({ force: true });
+    const line = page.getByTestId("cart-line");
+    await expect(line).toBeVisible();
+    await expect(line).toContainText("Producto 50");
+    await expect(line).toContainText("S/ 59.00");
+    expect(cartSelectUrls.length).toBeGreaterThanOrEqual(1);
+    expect(decodeURIComponent(cartSelectUrls[0])).toContain("id=in.(prod-50)");
+    expect(decodeURIComponent(cartSelectUrls[0])).toContain("store_id=eq.store-audit-f65");
+    expect(decodeURIComponent(cartSelectUrls[0])).toContain("visible=eq.true");
+
+    await page.screenshot({
+      path: `${SCREENSHOT_DIR}/f65-e10-producto50-375.png`,
+      fullPage: false,
+    });
+
+    await page.getByRole("button", { name: /Enviar pedido por WhatsApp/i }).click();
+    const urls: string[] = await page.evaluate(() => (window as any).__capturedWaUrls);
+    expect(urls).toHaveLength(1);
+    const decoded = new URL(urls[0]).searchParams.get("text") || "";
+    expect(decoded).toContain("Producto 50 x2 — S/ 118.00");
+    expect(decoded).toContain("Total: S/ 118.00");
+  });
+
+  test("E11 producto oculto fuera de los 36 aparece como Ya no disponible con botón Quitar", async ({
+    page,
+  }) => {
+    await page.route("**/rest/v1/rpc/get_public_store*", async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(buildMockStorePayload({ plan: "pro", total_products_count: 60 })),
+      });
+    });
+
+    await page.route("**/rest/v1/products*", async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify([]),
+      });
+    });
+
+    await page.addInitScript(() => {
+      localStorage.setItem(
+        "dizi-carts-v1",
+        JSON.stringify({
+          state: {
+            carts: {
+              "store-audit-f65": [
+                {
+                  productId: "prod-oculto-50",
+                  qty: 1,
+                  variationId: null,
+                  variationName: null,
+                  variationPrice: 80,
+                  variationImage: null,
+                },
+              ],
+            },
+          },
+          version: 0,
+        }),
+      );
+    });
+
+    await page.goto("/t/zz-audit-f65", { waitUntil: "networkidle" });
+    await page.locator('button[aria-label="Ver carrito"]').click({ force: true });
+
+    const unavailable = page.getByTestId("cart-line-unavailable");
+    await expect(unavailable).toBeVisible();
+    await expect(unavailable).toContainText("Ya no disponible");
+    await expect(unavailable.getByRole("button", { name: "Quitar" })).toBeVisible();
+  });
+
+  test("E12 ícono del carrito cuenta solo las líneas disponibles", async ({ page }) => {
+    await page.route("**/rest/v1/rpc/get_public_store*", async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(buildMockStorePayload()),
+      });
+    });
+
+    await page.addInitScript(() => {
+      localStorage.setItem(
+        "dizi-carts-v1",
+        JSON.stringify({
+          state: {
+            carts: {
+              "store-audit-f65": [
+                {
+                  productId: "prod-polo",
+                  qty: 2,
+                  variationId: "var-rojo",
+                  variationName: "Rojo",
+                  variationPrice: 55,
+                  variationImage: null,
+                },
+                {
+                  productId: "prod-polo",
+                  qty: 1,
+                  variationId: "var-azul",
+                  variationName: "Azul",
+                  variationPrice: 50,
+                  variationImage: null,
+                },
+              ],
+            },
+          },
+          version: 0,
+        }),
+      );
+    });
+
+    await page.goto("/t/zz-audit-f65", { waitUntil: "networkidle" });
+    // 2 unidades no disponibles (Rojo) + 1 disponible (Azul) => badge debe mostrar 1
+    await expect(page.getByTestId("cart-badge-count")).toHaveText("1");
   });
 });

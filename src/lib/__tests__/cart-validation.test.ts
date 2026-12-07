@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { validateCartLines } from "../cart-validation";
+import { validateCartLines, isCartLineAvailable } from "../cart-validation";
 import type { CartItem } from "../cart-store";
 import type { Product } from "../types";
 
@@ -97,7 +97,7 @@ describe("F65 · validateCartLines", () => {
     expect(lines[1].effectivePrice).toBe(30);
   });
 
-  it("E4 producto borrado: su línea desaparece del resultado", () => {
+  it("E4 producto borrado: sin opciones se omite; confirmado no disponible se marca producto_no_disponible", () => {
     const cart: CartItem[] = [
       {
         productId: "prod-inexistente",
@@ -108,7 +108,21 @@ describe("F65 · validateCartLines", () => {
       },
     ];
 
-    const lines = validateCartLines(cart, [baseProduct]);
-    expect(lines).toHaveLength(0);
+    expect(validateCartLines(cart, [baseProduct])).toHaveLength(0);
+
+    const confirmed = validateCartLines(cart, [baseProduct], null, {
+      confirmedUnavailableIds: new Set(["prod-inexistente"]),
+    });
+    expect(confirmed).toHaveLength(1);
+    expect(confirmed[0].status).toBe("producto_no_disponible");
+    expect(confirmed[0].effectivePrice).toBeNull();
+    expect(isCartLineAvailable(confirmed[0])).toBe(false);
+
+    const unverified = validateCartLines(cart, [baseProduct], null, {
+      unverifiedIds: new Set(["prod-inexistente"]),
+    });
+    expect(unverified).toHaveLength(1);
+    expect(unverified[0].status).toBe("sin_verificar");
+    expect(isCartLineAvailable(unverified[0])).toBe(false);
   });
 });
