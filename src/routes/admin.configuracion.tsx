@@ -33,6 +33,7 @@ import {
 import { convertImageToWebP } from "@/lib/image-utils";
 import { PhoneInput } from "@/components/PhoneInput";
 import { validatePhone, toWhatsAppDigits } from "@/lib/phone";
+import { validateLibroReclamacionesConfig } from "@/lib/libro-reclamaciones";
 
 /**
  * @file admin.configuracion.tsx
@@ -74,6 +75,7 @@ function ConfigPage() {
   const [empresaRuc, setEmpresaRuc] = useState(store?.empresaRuc ?? "");
   const [empresaRazonSocial, setEmpresaRazonSocial] = useState(store?.empresaRazonSocial ?? "");
   const [empresaDireccion, setEmpresaDireccion] = useState(store?.empresaDireccion ?? "");
+  const [libroValidationShown, setLibroValidationShown] = useState(false);
   const [showDiziBranding, setShowDiziBranding] = useState(
     store?.showDiziBranding ?? (store ? getEffectivePlan(store) === "semilla" : false)
   );
@@ -156,6 +158,13 @@ function ConfigPage() {
     toast.success("Enlace copiado");
   };
 
+  const libroValidation = validateLibroReclamacionesConfig({
+    activo: libroActivo,
+    ruc: empresaRuc,
+    razonSocial: empresaRazonSocial,
+    direccion: empresaDireccion,
+  });
+
   const save = async () => {
     if (!name.trim() || !phone.trim()) {
       toast.error("Completa los campos requeridos");
@@ -178,6 +187,12 @@ function ConfigPage() {
       toast.error("Espera un momento, verificando disponibilidad...");
       return;
     }
+    if (!libroValidation.ok) {
+      setLibroValidationShown(true);
+      toast.error("Completa el RUC, Razón Social y Dirección Fiscal para activar el Libro de Reclamaciones");
+      return;
+    }
+    setLibroValidationShown(false);
 
     setSaving(true);
     try {
@@ -605,7 +620,11 @@ function ConfigPage() {
                 type="button"
                 role="switch"
                 aria-checked={libroActivo}
-                onClick={() => setLibroActivo(!libroActivo)}
+                onClick={() => {
+                  const next = !libroActivo;
+                  setLibroActivo(next);
+                  if (!next) setLibroValidationShown(false);
+                }}
                 className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ml-4 ${libroActivo ? "bg-primary" : "bg-input"}`}
               >
                 <span
@@ -632,8 +651,14 @@ function ConfigPage() {
                       placeholder="20123456789"
                       inputMode="numeric"
                       maxLength={11}
-                      className="h-10"
+                      aria-invalid={Boolean(libroValidationShown && libroValidation.errors.ruc)}
+                      className={`h-10 ${libroValidationShown && libroValidation.errors.ruc ? "border-red-500 focus-visible:ring-red-500" : ""}`}
                     />
+                    {libroValidationShown && libroValidation.errors.ruc && (
+                      <p role="alert" className="text-xs text-red-600 font-medium">
+                        {libroValidation.errors.ruc}
+                      </p>
+                    )}
                   </div>
                   <div className="space-y-1.5">
                     <Label className="text-xs font-bold text-muted-foreground uppercase tracking-wider">
@@ -643,8 +668,14 @@ function ConfigPage() {
                       value={empresaRazonSocial}
                       onChange={(e) => setEmpresaRazonSocial(e.target.value)}
                       placeholder="Mi Empresa S.A.C."
-                      className="h-10"
+                      aria-invalid={Boolean(libroValidationShown && libroValidation.errors.razonSocial)}
+                      className={`h-10 ${libroValidationShown && libroValidation.errors.razonSocial ? "border-red-500 focus-visible:ring-red-500" : ""}`}
                     />
+                    {libroValidationShown && libroValidation.errors.razonSocial && (
+                      <p role="alert" className="text-xs text-red-600 font-medium">
+                        {libroValidation.errors.razonSocial}
+                      </p>
+                    )}
                   </div>
                 </div>
                 <div className="space-y-1.5">
@@ -655,8 +686,14 @@ function ConfigPage() {
                     value={empresaDireccion}
                     onChange={(e) => setEmpresaDireccion(e.target.value)}
                     placeholder="Av. Principal 123, Lima"
-                    className="h-10"
+                    aria-invalid={Boolean(libroValidationShown && libroValidation.errors.direccion)}
+                    className={`h-10 ${libroValidationShown && libroValidation.errors.direccion ? "border-red-500 focus-visible:ring-red-500" : ""}`}
                   />
+                  {libroValidationShown && libroValidation.errors.direccion && (
+                    <p role="alert" className="text-xs text-red-600 font-medium">
+                      {libroValidation.errors.direccion}
+                    </p>
+                  )}
                 </div>
               </div>
             )}
