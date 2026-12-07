@@ -4,10 +4,12 @@
 
 .DESCRIPTION
     Crea una copia de seguridad completa en D:\DIZI-Respaldos\AAAA-MM-DD_HHmm\ (fuera del repositorio).
-    - Pide la cadena de conexion de PostgreSQL y la clave de lectura de Storage con entrada oculta.
-    - NUNCA guarda contraseñas, claves ni cadenas de conexion en archivos, logs ni historial.
+    - Pide UN SOLO DATO: la cadena de conexion de PostgreSQL con entrada oculta.
+    - NUNCA guarda contraseñas ni cadenas de conexion en archivos, logs ni historial.
     - Base de datos: usa `supabase db dump` (si la CLI y Docker estan activos) o `pg_dump` (roles, esquema y datos por separado).
-    - Fotos: lista recursivamente el bucket `images` (solo lectura) y descarga cada archivo desde Supabase Storage o Bunny CDN.
+    - Fotos: obtiene la lista desde `storage.objects` con `psql` (misma conexion, sin clave de Storage)
+      y descarga cada archivo por su URL publica (Supabase Storage o Bunny CDN, sin cabeceras de clave).
+    - Si una foto falla, reintenta 2 veces, sigue con las demas y la registra en `RESUMEN.txt`.
     - Genera `SHA256SUMS.txt` y `RESUMEN.txt` con tamaños y conteos.
     - Borra copias antiguas de mas de 8 semanas (56 dias) unicamente dentro de la carpeta destino configurada.
 
@@ -15,14 +17,14 @@
     Carpeta raiz donde se guardan las copias. Por defecto: D:\DIZI-Respaldos
 
 .PARAMETER ProyectoRef
-    Referencia del proyecto de Supabase (solo el ID publico, sin claves). Por defecto: zkqzdwxjthjdjchimmds
+    Referencia publica del proyecto de Supabase (sin claves). Por defecto: zkqzdwxjthjdjchimmds
 
 .PARAMETER Bucket
-    Nombre del bucket de fotos a respaldar. Por defecto: images
+    Nombre del bucket publico de fotos a respaldar. Por defecto: images
 
 .PARAMETER CdnBaseUrl
     Opcional. URL base de Bunny CDN (ej. https://tu-zona.b-cdn.net) para descargar las fotos desde el CDN
-    con respaldo automatico a Supabase Storage si algun archivo falla.
+    con respaldo automatico a la URL publica de Supabase Storage si algun archivo falla.
 
 .PARAMETER MotorDb
     Motor para respaldar la base: 'auto' (por defecto), 'supabase' o 'pg_dump'.
@@ -34,19 +36,13 @@
     Respalda solo la base de datos y omite las fotos.
 
 .PARAMETER SoloFotos
-    Respalda solo las fotos y omite la base de datos.
-
-.PARAMETER StorageApiBaseUrl
-    Opcional (pruebas en seco). URL base de la API de Storage. Por defecto: https://<ProyectoRef>.supabase.co
+    Respalda solo las fotos (listadas desde `storage.objects`) y omite el dump de la base de datos.
 
 .PARAMETER StoragePublicBaseUrl
-    Opcional (pruebas en seco). URL base publica para descargar objetos del bucket.
+    Opcional (pruebas en seco). URL base publica para descargar objetos del bucket sin clave.
 
 .PARAMETER DbUrlSecure
     Opcional. Cadena de conexion como SecureString para ejecucion automatizada en memoria (nunca texto plano).
-
-.PARAMETER StorageKeySecure
-    Opcional. Clave de lectura de Storage como SecureString para ejecucion automatizada en memoria.
 
 .EXAMPLE
     powershell -ExecutionPolicy Bypass -File .\scripts\respaldo\respaldo-dizi.ps1
@@ -63,10 +59,8 @@ param(
     [int]$RetencionSemanas = 8,
     [switch]$SoloBase,
     [switch]$SoloFotos,
-    [string]$StorageApiBaseUrl = "",
     [string]$StoragePublicBaseUrl = "",
-    [System.Security.SecureString]$DbUrlSecure = $null,
-    [System.Security.SecureString]$StorageKeySecure = $null
+    [System.Security.SecureString]$DbUrlSecure = $null
 )
 
 Set-StrictMode -Version Latest
@@ -85,6 +79,10 @@ if ($SoloBase -and $SoloFotos) {
 
 if ($RetencionSemanas -lt 1) {
     throw "-RetencionSemanas debe ser al menos 1."
+}
+
+if ($Bucket -notmatch '^[a-zA-Z0-9_-]+$') {
+    throw "Nombre de bucket invalido: '$Bucket'."
 }
 
 #region Utilidades de seguridad y formato
@@ -263,6 +261,18 @@ function Clear-PgEnv {
     }
 }
 
+function Set-PgEnvFromParsed {
+    param([hashtable]$Parsed)
+    $env:PGHOST     = $Parsed.Host
+    $env:PGPORT     = $Parsed.Port
+    $env:PGUSER     = $Parsed.User
+    $env:PGPASSWORD = $Parsed.Password
+    $env:PGDATABASE = $Parsed.Database
+    if (-not [string]::IsNullOrWhiteSpace($Parsed.SslMode)) {
+        $env:PGSSLMODE = $Parsed.SslMode
+    }
+}
+
 #endregion
 
 #region Respaldo de base de datos
@@ -349,16 +359,9 @@ Instala UNA de estas dos opciones y vuelve a correr el script:
 
         $parsed = Parse-PostgresUri -UriString $DbUrlPlain
         try {
-            $env:PGHOST     = $parsed.Host
-            $env:PGPORT     = $parsed.Port
-            $env:PGUSER     = $parsed.User
-            $env:PGPASSWORD = $parsed.Password
-            $env:PGDATABASE = $parsed.Database
-            if (-not [string]::IsNullOrWhiteSpace($parsed.SslMode)) {
-                $env:PGSSLMODE = $parsed.SslMode
-            }
+            Set-PgEnvFromParsed -Parsed $parsed
 
-            # Detectar que esquemas objetivo existen en la base (en Supabase: public, auth, storage; en Postgres local: public)
+            # Detectar que esquemas objetivo existen en la base (en Supabase: public, auth, storage; en Postgres local: public/storage)
             $esquemasDeseados = @("public", "auth", "storage")
             $esquemasPresentes = @()
             if (Test-Path $psqlExe) {
@@ -382,7 +385,7 @@ Instala UNA de estas dos opciones y vuelve a correr el script:
             Write-Host "[BD] 1/3 Exportando roles con pg_dumpall..." -ForegroundColor Gray
             $rolesOk = $false
             if (Test-Path $pgDumpAll) {
-                $errRoles = & $pgDumpAll --roles-only --no-role-passwords --file="$rolesFile" 2>&1
+                $null = & $pgDumpAll --roles-only --no-role-passwords --file="$rolesFile" 2>&1
                 if ($LASTEXITCODE -eq 0 -and (Test-Path $rolesFile) -and (Get-Item $rolesFile).Length -gt 0) {
                     $rolesOk = $true
                 }
@@ -428,7 +431,7 @@ Instala UNA de estas dos opciones y vuelve a correr el script:
         }
     }
 
-    $archivosBd = @($rolesFile, $schemaFile, $dataFile) | ForEach-Object { Get-Item $_ }
+    $archivosBd = @($rolesFile, $schemaFile, $dataFile | ForEach-Object { Get-Item $_ })
     $bytesBd = ($archivosBd | Measure-Object -Property Length -Sum).Sum
     if ($null -eq $bytesBd) { $bytesBd = 0 }
 
@@ -442,71 +445,45 @@ Instala UNA de estas dos opciones y vuelve a correr el script:
 
 #endregion
 
-#region Respaldo de fotos (Storage / Bunny)
+#region Respaldo de fotos (lista desde storage.objects + descarga publica sin clave)
 
-function Get-StorageObjectPathsRecursive {
+function Get-StorageObjectsFromDb {
     param(
-        [string]$ApiBaseUrl,
-        [string]$BucketName,
-        [string]$ApiKeyPlain,
-        [string]$Prefix = ""
+        [string]$DbUrlPlain,
+        [string]$BucketName
     )
 
-    $listUrl = "$($ApiBaseUrl.TrimEnd('/'))/storage/v1/object/list/$BucketName"
-    $headers = @{
-        "apikey"        = $ApiKeyPlain
-        "Authorization" = "Bearer $ApiKeyPlain"
-        "Content-Type"  = "application/json"
+    $pgBinDir = Find-PostgresBinDir
+    if (-not $pgBinDir) {
+        throw "No se encontro psql.exe para listar storage.objects. Instalalo con: winget install PostgreSQL.PostgreSQL.16"
+    }
+    $psqlExe = Join-Path $pgBinDir "psql.exe"
+    if (-not (Test-Path $psqlExe)) {
+        throw "No se encontro psql.exe en $pgBinDir."
     }
 
+    $parsed = Parse-PostgresUri -UriString $DbUrlPlain
     $resultados = New-Object System.Collections.Generic.List[string]
-    $limit = 1000
-    $offset = 0
-
-    while ($true) {
-        $bodyObj = @{
-            prefix = $Prefix
-            limit  = $limit
-            offset = $offset
-            sortBy = @{
-                column = "name"
-                order  = "asc"
-            }
-        }
-        $bodyJson = $bodyObj | ConvertTo-Json -Compress
-
-        $items = Invoke-RestMethod -Uri $listUrl -Method Post -Headers $headers -Body $bodyJson -TimeoutSec 60
-        if ($null -eq $items) {
-            break
-        }
-        $lista = @($items)
-        if ($lista.Count -eq 0) {
-            break
+    try {
+        Set-PgEnvFromParsed -Parsed $parsed
+        $sql = "SELECT name, COALESCE(metadata->>'size', ''), COALESCE(updated_at::text, '') FROM storage.objects WHERE bucket_id = '$BucketName' ORDER BY name;"
+        $salida = & $psqlExe -t -A -F "`t" -c $sql
+        if ($LASTEXITCODE -ne 0) {
+            throw "Fallo la consulta de storage.objects con psql (codigo $LASTEXITCODE)."
         }
 
-        foreach ($item in $lista) {
-            $name = $item.name
+        foreach ($linea in @($salida)) {
+            $texto = ($linea -as [string])
+            if ([string]::IsNullOrWhiteSpace($texto)) { continue }
+            $partes = $texto -split "`t", 3
+            $name = $partes[0].Trim()
             if ([string]::IsNullOrWhiteSpace($name)) { continue }
-            if ($name -eq ".emptyFolderPlaceholder") { continue }
-
-            $rutaCompleta = if ([string]::IsNullOrEmpty($Prefix)) { $name } else { "$Prefix/$name" }
-
-            # En Supabase Storage API, las carpetas virtuales tienen id == null y metadata == null
-            $esCarpeta = ($null -eq $item.id) -and ($null -eq $item.metadata)
-            if ($esCarpeta) {
-                $hijos = @(Get-StorageObjectPathsRecursive -ApiBaseUrl $ApiBaseUrl -BucketName $BucketName -ApiKeyPlain $ApiKeyPlain -Prefix $rutaCompleta)
-                foreach ($h in $hijos) {
-                    $resultados.Add($h)
-                }
-            } else {
-                $resultados.Add($rutaCompleta)
-            }
+            if ($name -eq ".emptyFolderPlaceholder" -or $name.EndsWith("/.emptyFolderPlaceholder")) { continue }
+            $resultados.Add($name)
         }
-
-        if ($lista.Count -lt $limit) {
-            break
-        }
-        $offset += $limit
+    } finally {
+        Clear-PgEnv
+        $parsed.Password = $null
     }
 
     return $resultados
@@ -521,20 +498,26 @@ function ConvertTo-EncodedStoragePath {
     return ($codificados -join '/')
 }
 
-function Download-FileWithRetry {
+function Download-PublicFileWithRetry {
     param(
         [string]$Url,
         [string]$DestinoArchivo,
-        [int]$MaxIntentos = 3
+        [int]$Reintentos = 2
     )
 
-    for ($intento = 1; $intento -le $MaxIntentos; $intento++) {
+    # 1 intento inicial + $Reintentos reintentos
+    $totalIntentos = 1 + $Reintentos
+    for ($intento = 1; $intento -le $totalIntentos; $intento++) {
         try {
+            # Descarga publica directa sin cabeceras apikey ni Authorization
             Invoke-WebRequest -Uri $Url -OutFile $DestinoArchivo -UseBasicParsing -TimeoutSec 60
             return $true
         } catch {
-            if ($intento -lt $MaxIntentos) {
-                Start-Sleep -Milliseconds (500 * $intento)
+            if (Test-Path $DestinoArchivo) {
+                Remove-Item -LiteralPath $DestinoArchivo -Force -ErrorAction SilentlyContinue
+            }
+            if ($intento -lt $totalIntentos) {
+                Start-Sleep -Milliseconds (400 * $intento)
             } else {
                 return $false
             }
@@ -546,18 +529,17 @@ function Download-FileWithRetry {
 function Invoke-PhotosBackup {
     param(
         [string]$FotosDir,
-        [string]$ApiBaseUrl,
+        [string]$DbUrlPlain,
         [string]$PublicBaseUrl,
         [string]$CdnUrl,
-        [string]$BucketName,
-        [string]$ApiKeyPlain
+        [string]$BucketName
     )
 
     $bucketDir = Join-Path $FotosDir $BucketName
     New-Item -ItemType Directory -Path $bucketDir -Force | Out-Null
 
-    Write-Host "[FOTOS] Listando archivos del bucket '$BucketName'..." -ForegroundColor Cyan
-    $rutas = @(Get-StorageObjectPathsRecursive -ApiBaseUrl $ApiBaseUrl -BucketName $BucketName -ApiKeyPlain $ApiKeyPlain)
+    Write-Host "[FOTOS] Listando archivos desde storage.objects (bucket '$BucketName')..." -ForegroundColor Cyan
+    $rutas = @(Get-StorageObjectsFromDb -DbUrlPlain $DbUrlPlain -BucketName $BucketName)
     $totalListados = $rutas.Count
     Write-Host "[FOTOS] Encontrados: $totalListados archivo(s)." -ForegroundColor Cyan
 
@@ -596,12 +578,12 @@ function Invoke-PhotosBackup {
 
         if ($usaCdn) {
             $urlCdn = "$cdnClean/$encodedPath"
-            $ok = Download-FileWithRetry -Url $urlCdn -DestinoArchivo $destinoLocal -MaxIntentos 2
+            $ok = Download-PublicFileWithRetry -Url $urlCdn -DestinoArchivo $destinoLocal -Reintentos 1
         }
 
         if (-not $ok) {
             $urlPublica = "$publicClean/$encodedPath"
-            $ok = Download-FileWithRetry -Url $urlPublica -DestinoArchivo $destinoLocal -MaxIntentos 3
+            $ok = Download-PublicFileWithRetry -Url $urlPublica -DestinoArchivo $destinoLocal -Reintentos 2
         }
 
         if ($ok -and (Test-Path $destinoLocal)) {
@@ -705,35 +687,19 @@ Write-Host "  RESPALDO LOCAL DE DIZI" -ForegroundColor Cyan
 Write-Host "  Destino: $carpetaRespaldo" -ForegroundColor Cyan
 Write-Host "=====================================================" -ForegroundColor Cyan
 
-# Pedir credenciales con entrada oculta antes de crear carpetas
+# Pedir UN SOLO DATO (cadena de PostgreSQL) con entrada oculta antes de crear carpetas
 $dbUrlPlain = $null
-$storageKeyPlain = $null
 
 try {
-    if (-not $SoloFotos) {
-        if ($null -eq $DbUrlSecure) {
-            Write-Host ""
-            Write-Host "Pega la cadena de conexion de PostgreSQL (postgresql://...)." -ForegroundColor Yellow
-            Write-Host "La entrada esta oculta y NUNCA se guarda en disco ni en logs." -ForegroundColor DarkGray
-            $DbUrlSecure = Read-Host -Prompt "Cadena de conexion PostgreSQL" -AsSecureString
-        }
-        $dbUrlPlain = Convert-SecureStringToPlainText -SecureValue $DbUrlSecure
-        if ([string]::IsNullOrWhiteSpace($dbUrlPlain)) {
-            throw "No se ingreso la cadena de conexion de PostgreSQL."
-        }
+    if ($null -eq $DbUrlSecure) {
+        Write-Host ""
+        Write-Host "Pega la cadena de conexion de PostgreSQL (postgresql://...)." -ForegroundColor Yellow
+        Write-Host "Solo se pide este dato. La entrada esta oculta y NUNCA se guarda en disco ni en logs." -ForegroundColor DarkGray
+        $DbUrlSecure = Read-Host -Prompt "Cadena de conexion PostgreSQL" -AsSecureString
     }
-
-    if (-not $SoloBase) {
-        if ($null -eq $StorageKeySecure) {
-            Write-Host ""
-            Write-Host "Pega la clave de lectura de Supabase Storage (Publishable Key sb_publishable_...)." -ForegroundColor Yellow
-            Write-Host "La entrada esta oculta y NUNCA se guarda en disco ni en logs." -ForegroundColor DarkGray
-            $StorageKeySecure = Read-Host -Prompt "Clave de lectura de Storage" -AsSecureString
-        }
-        $storageKeyPlain = Convert-SecureStringToPlainText -SecureValue $StorageKeySecure
-        if ([string]::IsNullOrWhiteSpace($storageKeyPlain)) {
-            throw "No se ingreso la clave de lectura de Storage."
-        }
+    $dbUrlPlain = Convert-SecureStringToPlainText -SecureValue $DbUrlSecure
+    if ([string]::IsNullOrWhiteSpace($dbUrlPlain)) {
+        throw "No se ingreso la cadena de conexion de PostgreSQL."
     }
 
     # Crear carpeta de respaldo
@@ -748,25 +714,19 @@ try {
     }
 
     if (-not $SoloBase) {
-        $apiBase = if (-not [string]::IsNullOrWhiteSpace($StorageApiBaseUrl)) {
-            $StorageApiBaseUrl
-        } else {
-            "https://$ProyectoRef.supabase.co"
-        }
         $pubBase = if (-not [string]::IsNullOrWhiteSpace($StoragePublicBaseUrl)) {
             $StoragePublicBaseUrl
         } else {
-            "$($apiBase.TrimEnd('/'))/storage/v1/object/public/$Bucket"
+            "https://$ProyectoRef.supabase.co/storage/v1/object/public/$Bucket"
         }
 
         $fotosDir = Join-Path $carpetaRespaldo "fotos"
         $resFotos = Invoke-PhotosBackup `
             -FotosDir $fotosDir `
-            -ApiBaseUrl $apiBase `
+            -DbUrlPlain $dbUrlPlain `
             -PublicBaseUrl $pubBase `
             -CdnUrl $CdnBaseUrl `
-            -BucketName $Bucket `
-            -ApiKeyPlain $storageKeyPlain
+            -BucketName $Bucket
     }
 
     Write-Host ""
@@ -800,15 +760,15 @@ try {
     }
 
     if ($null -ne $resFotos) {
-        $origenFotos = if (-not [string]::IsNullOrWhiteSpace($CdnBaseUrl)) { "Bunny CDN con fallback a Supabase Storage" } else { "Supabase Storage (publico, solo lectura)" }
-        $lineasResumen.Add("FOTOS (bucket: $Bucket · origen: $origenFotos):")
+        $origenFotos = if (-not [string]::IsNullOrWhiteSpace($CdnBaseUrl)) { "Bunny CDN con fallback a URL publica de Supabase Storage (sin clave)" } else { "URL publica de Supabase Storage (sin clave)" }
+        $lineasResumen.Add("FOTOS (bucket: $Bucket · lista: storage.objects · descarga: $origenFotos):")
         $lineasResumen.Add("  - Listadas:    $($resFotos.Listados)")
         $lineasResumen.Add("  - Descargadas: $($resFotos.Descargados)")
         $lineasResumen.Add("  - Fallidas:    $($resFotos.Fallidos.Count)")
         $lineasResumen.Add("  - Subtotal:    $(Format-Bytes -Bytes $resFotos.Bytes)")
         if ($resFotos.Fallidos.Count -gt 0) {
-            $lineasResumen.Add("  - Lista de fallidas (primeras 20):")
-            foreach ($fail in ($resFotos.Fallidos | Select-Object -First 20)) {
+            $lineasResumen.Add("  - Lista de fallidas:")
+            foreach ($fail in $resFotos.Fallidos) {
                 $lineasResumen.Add("      * $fail")
             }
         }
@@ -838,13 +798,11 @@ try {
     Write-Host "=====================================================" -ForegroundColor Green
 
     if (($null -ne $resFotos) -and ($resFotos.Fallidos.Count -gt 0)) {
-        Write-Warning "El respaldo termino con $($resFotos.Fallidos.Count) foto(s) fallida(s). Revisa RESUMEN.txt."
-        exit 2
+        Write-Warning "El respaldo termino con $($resFotos.Fallidos.Count) foto(s) fallida(s). Revisa la lista en RESUMEN.txt."
     }
 } finally {
     # Limpiar secretos de memoria y variables de entorno
     $dbUrlPlain = $null
-    $storageKeyPlain = $null
     Clear-PgEnv
 }
 
