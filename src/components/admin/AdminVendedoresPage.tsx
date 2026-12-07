@@ -360,7 +360,9 @@ export function AdminVendedoresPage() {
                 </div>
                 <div className="flex items-center gap-2 text-xs sm:text-sm font-mono text-muted-foreground">
                   <Phone className="h-3.5 w-3.5 opacity-70" />
-                  <span>+{store.countryCode} {formatPhoneDisplay(store.phone, store.countryIso)}</span>
+                  <span data-testid="main-seller-phone">
+                    {formatPhoneDisplay(store.phone, store.countryIso || "PE")}
+                  </span>
                 </div>
                 <p className="text-[11px] text-muted-foreground pt-0.5">
                   Este es el número oficial registrado. Se utiliza para el catálogo PDF, SEO y avisos del sistema.
@@ -469,7 +471,9 @@ export function AdminVendedoresPage() {
                       </div>
                       <div className="flex items-center gap-2 text-xs sm:text-sm font-mono text-muted-foreground">
                         <Phone className="h-3.5 w-3.5 opacity-70" />
-                        <span>+{seller.phone} ({seller.countryIso || store.countryIso})</span>
+                        <span data-testid={`seller-phone-${seller.id}`}>
+                          {formatPhoneDisplay(seller.phone, seller.countryIso || store.countryIso || "PE")}
+                        </span>
                       </div>
                     </div>
 
