@@ -35,6 +35,7 @@ import {
   countBulkWithoutPrice,
 } from "@/lib/product-form";
 import { ProductConflictError } from "@/lib/product-sync";
+import { resolveFilteredSwapIndices } from "@/lib/product-order";
 import { ImageUploadGuided } from "@/components/admin/ImageUploadGuided";
 import { Button } from "@/components/ui/button";
 import {
@@ -2101,8 +2102,10 @@ function ProductsPage() {
 
   const handleSwapOrder = useCallback((fromIdx: number, toIdx: number) => {
     if (!store) return;
-    swap(store.id, fromIdx, toIdx);
-  }, [swap, store?.id]);
+    const resolved = resolveFilteredSwapIndices(store.products, filteredProducts, fromIdx, toIdx);
+    if (!resolved) return;
+    swap(store.id, resolved[0], resolved[1]);
+  }, [swap, store, filteredProducts]);
 
   interface BulkDraft {
     id: string;
@@ -2983,7 +2986,7 @@ function ProductsPage() {
                           key={p.id}
                           p={p}
                           idx={idx}
-                          totalCount={store.products.length}
+                          totalCount={filteredProducts.length}
                           storeModel={store.model}
                           storeNiche={store.niche}
                           categoryLabel={catInfo.label}
@@ -3024,7 +3027,7 @@ function ProductsPage() {
                       key={p.id}
                       p={p}
                       idx={idx}
-                      totalCount={store.products.length}
+                      totalCount={filteredProducts.length}
                       storeModel={store.model}
                       storeNiche={store.niche}
                       categoryLabel={catInfo.label}
