@@ -406,7 +406,7 @@ function ConfigPage() {
           <div className="flex items-center gap-2 border-b pb-3 border-border/30">
             <Globe className="h-4 w-4 text-primary shrink-0" />
             <h2 className="text-xs sm:text-sm font-bold tracking-tight text-foreground uppercase tracking-wider">
-              Enlace de tu tienda
+              Tu enlace
             </h2>
           </div>
 
