@@ -483,7 +483,7 @@ function AdminLayout() {
             <MobileNavItem to="/admin/dashboard" icon={Home} label="Inicio" />
             <MobileNavItem to="/admin/productos" icon={Package} label="Productos" />
             <MobileNavItem to="/admin/marketing" icon={Sparkles} label="Promociona" />
-            <MobileNavItem to="/admin/link-bio" icon={Link2} label="Bio-Link" />
+            <MobileNavItem to="/admin/link-bio" icon={Link2} label="Link en Bio" />
             
             {/* Botón de 3 Puntos (...) para Ver Más */}
             <button
