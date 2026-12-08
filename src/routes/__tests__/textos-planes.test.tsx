@@ -127,14 +127,14 @@ describe("Textos de planes (landing + Mi Plan + Ayuda)", () => {
     expect(ayudaNormalized).not.toContain("de forma automática");
   });
 
-  it("5. Mi Plan: planes inferiores usan enlace discreto 'Cambiar a <plan>' (sin bg-primary), actual 'Plan Actual' y superiores coral 'Solicitar <plan>' (F57: sin Semilla)", () => {
+  it("5. Mi Plan: planes inferiores usan botón discreto 'Cambiar a <plan>' (sin coral), actual 'Plan Actual' y superiores coral 'Activar por WhatsApp' (F57/F67: sin Semilla)", () => {
     const semillaStore = makeStore("semilla", "zz-audit-semilla");
     useApp.setState({ stores: [semillaStore], currentStoreId: semillaStore.id });
     const semillaHtml = renderToStaticMarkup(<PlanPage />);
-    expect(semillaHtml).toContain("Plan actual: <strong>Semilla</strong>");
-    expect(semillaHtml).toContain("Solicitar Emprendedor");
-    expect(semillaHtml).toContain("Solicitar Catálogo Pro");
-    expect(semillaHtml).toContain("Solicitar Ilimitado");
+    expect(semillaHtml).toContain("Plan actual: Semilla");
+    expect(semillaHtml).toContain('aria-label="Activar plan Emprendedor por WhatsApp"');
+    expect(semillaHtml).toContain('aria-label="Activar plan Catálogo Pro por WhatsApp"');
+    expect(semillaHtml).toContain('aria-label="Activar plan Ilimitado por WhatsApp"');
     expect(semillaHtml).not.toContain("Cambiar a ");
 
     const proStore = makeStore("pro", "zz-audit-pro");
@@ -143,20 +143,18 @@ describe("Textos de planes (landing + Mi Plan + Ayuda)", () => {
     expect(proHtml).toContain("Plan Actual");
     expect(proHtml).not.toContain("Cambiar a Semilla");
     expect(proHtml).toContain("Cambiar a Emprendedor");
-    expect(proHtml).not.toContain("Solicitar Semilla");
-    expect(proHtml).not.toContain("Solicitar Emprendedor");
-    expect(proHtml).toContain("Solicitar Ilimitado");
+    expect(proHtml).not.toContain('aria-label="Activar plan Semilla por WhatsApp"');
+    expect(proHtml).not.toContain('aria-label="Activar plan Emprendedor por WhatsApp"');
+    expect(proHtml).toContain('aria-label="Activar plan Ilimitado por WhatsApp"');
 
     // En F57 Semilla no está en PLAN_ORDER, por lo que solo Emprendedor es plan inferior para Pro
-    const lowerLinks = proHtml.match(/<a[^>]*>Cambiar a [^<]+<\/a>/g) ?? [];
-    expect(lowerLinks).toHaveLength(1);
-    for (const linkHtml of lowerLinks) {
-      expect(linkHtml).not.toContain("bg-primary");
-    }
+    const lowerButtons = proHtml.match(/<button[^>]*data-testid="plan-cta-emprendedor"[^>]*>/g) ?? [];
+    expect(lowerButtons).toHaveLength(1);
+    expect(lowerButtons[0]).not.toContain("bg-primary");
 
-    // Verificar que el botón 'Solicitar Ilimitado' sí lleva bg-primary
-    const upgradeLinks = proHtml.match(/<a[^>]*>Solicitar Ilimitado<\/a>/g) ?? [];
-    expect(upgradeLinks).toHaveLength(1);
-    expect(upgradeLinks[0]).toContain("bg-primary");
+    // Verificar que el botón de upgrade a Ilimitado sí lleva bg-primary (coral F54)
+    const upgradeButtons = proHtml.match(/<button[^>]*data-testid="plan-cta-ilimitado"[^>]*>/g) ?? [];
+    expect(upgradeButtons).toHaveLength(1);
+    expect(upgradeButtons[0]).toContain("bg-primary");
   });
 });
