@@ -82,7 +82,11 @@ describe("F57.3 · Arreglos del ensayo del 25 dic (Escenarios E1–E8)", () => {
       path.resolve(__dirname, "../../routes/admin.plan.tsx"),
       "utf-8",
     );
-    expect(planSrc).toContain('"Tu suscripción vence hoy"');
+    const planStateSrc = fs.readFileSync(
+      path.resolve(__dirname, "../plan-panel-state.ts"),
+      "utf-8",
+    );
+    expect(planSrc + "\n" + planStateSrc).toContain('"Tu suscripción vence hoy"');
     expect(planSrc).not.toContain('vence en {days === 0 ? "hoy"');
   });
 
