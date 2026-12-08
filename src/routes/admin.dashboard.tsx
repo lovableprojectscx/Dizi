@@ -12,7 +12,6 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import { ExternalLink, Eye, MessageCircle, Package } from "lucide-react";
 import { useApp } from "@/lib/store";
-import { PLANS } from "@/lib/types";
 import { Card, CardContent } from "@/components/ui/card";
 import { canStoreTakeSurvey, SURVEY_VERSION } from "@/lib/survey";
 import { ShareStoreCard } from "@/components/admin/ShareStoreCard";
@@ -32,7 +31,8 @@ import {
   getNextStep,
   getTrialStatus,
 } from "@/lib/panel-home";
-import { getStoreAccessState, useAppConfig } from "@/lib/access-state";
+import { useAppConfig } from "@/lib/access-state";
+import { getStoreProductUsage } from "@/lib/plan-panel-state";
 
 export const Route = createFileRoute("/admin/dashboard")({
   component: Dashboard,
@@ -100,10 +100,9 @@ function Dashboard() {
     );
   }
 
-  const accessState = store ? getStoreAccessState(store, appConfig) : "activa";
-  const isPaused = accessState === "pausa";
+  const productUsage = getStoreProductUsage(store, appConfig);
+  const { accessState } = productUsage;
 
-  const plan = PLANS[store.plan];
   const planBadgeText = formatHeroPlanBadge(store, accessState);
 
   const completaEligible = isStoreEligibleForCompletaTuTienda(store);
@@ -120,10 +119,7 @@ function Dashboard() {
     accessState,
   });
 
-  const activeProducts = store.products.filter((p) => p.visible).length;
-  const activeProductsValue = isPaused
-    ? String(activeProducts)
-    : `${activeProducts}/${plan.productLimit === Infinity ? "∞" : plan.productLimit}`;
+  const activeProductsValue = productUsage.dashboardValue;
 
   const metrics = [
     {
