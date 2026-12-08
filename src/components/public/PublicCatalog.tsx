@@ -19,6 +19,7 @@ import {
   publicSelectProducts,
   isLoggedInStoreOwner,
 } from "@/lib/public-supabase";
+import { recordStoreEvent } from "@/lib/store-events";
 import { loadFontOnDemand } from "@/lib/fonts";
 import {
   computePriceBounds,
@@ -1529,46 +1530,41 @@ export function PublicCatalog({
   const cartSet = useCart((s) => s.setQty);
   const cartRemove = useCart((s) => s.remove);
   const cartClear = useCart((s) => s.clear);
-  const incClicks = useCallback((storeId: string) => {
-    void publicRpc("increment_whatsapp_clicks", { store_id_param: storeId }).then(({ error }) => {
-      if (error) console.error("[incWhatsappClicks] Error:", error);
-    });
-  }, []);
-  const incViews = useCallback((storeId: string) => {
-    void publicRpc("increment_views", { store_id_param: storeId }).then(({ error }) => {
-      if (error) console.error("[incViews] Error:", error);
-    });
-  }, []);
+  const incClicks = useCallback(
+    (storeId: string, productId?: string | null) => {
+      recordStoreEvent({
+        storeId,
+        eventType: "whatsapp_click",
+        productId: productId ?? null,
+        isMockup,
+        isOwner: isLoggedInStoreOwner(storeId),
+      });
+    },
+    [isMockup],
+  );
 
-  // Incrementar vistas al cargar el catálogo de forma profesional y auditada
+  // F66: registrar visita real única (store_view) al cargar el catálogo
   useEffect(() => {
-    if (!store?.id || isMockup) return;
-
-    // 1. Evitar contar visitas si el usuario es el dueño de la tienda
-    if (isLoggedInStoreOwner(store.id)) {
-      return;
-    }
-
-    // 2. Evitar contar visitas de bots/crawlers automáticos
-    const userAgent = typeof navigator !== "undefined" ? navigator.userAgent : "";
-    const isBot = /bot|google|baidu|bing|msn|duckduckbot|teoma|slurp|yandex|lighthouse/i.test(
-      userAgent,
-    );
-    if (isBot) {
-      return;
-    }
-
-    // 3. Evitar duplicar vistas en la misma sesión de navegación (F5 / recarga)
-    const visitedKey = `dizi_visited_${store.id}`;
-    const alreadyVisited = sessionStorage.getItem(visitedKey);
-    if (alreadyVisited) {
-      return;
-    }
-
-    // Registrar la visita real única
-    incViews(store.id);
-    sessionStorage.setItem(visitedKey, "true");
+    if (!store?.id) return;
+    recordStoreEvent({
+      storeId: store.id,
+      eventType: "store_view",
+      isMockup,
+      isOwner: isLoggedInStoreOwner(store.id),
+    });
   }, [store?.id, isMockup]);
+
+  // F66: registrar vista de producto (product_view) al abrir el detalle en cualquier diseño
+  useEffect(() => {
+    if (!store?.id || !viewingProduct?.id) return;
+    recordStoreEvent({
+      storeId: store.id,
+      eventType: "product_view",
+      productId: viewingProduct.id,
+      isMockup,
+      isOwner: isLoggedInStoreOwner(store.id),
+    });
+  }, [store?.id, viewingProduct?.id, isMockup]);
 
   /* ── Subscription state ─────────────────────────── */
   const effectiveProductLimit = getEffectiveProductLimit(store);
@@ -2695,6 +2691,13 @@ export function PublicCatalog({
       return false;
     }
     cartAdd(store.id, product.id, null, { name: product.name, image: product.image });
+    recordStoreEvent({
+      storeId: store.id,
+      eventType: "add_to_cart",
+      productId: product.id,
+      isMockup,
+      isOwner: isLoggedInStoreOwner(store.id),
+    });
     return true;
   };
 
@@ -2738,7 +2741,7 @@ export function PublicCatalog({
   };
 
   const consultProduct = (name: string, id?: string) => {
-    incClicks(store.id);
+    incClicks(store.id, id);
     const single = activeSellers.length === 1 ? activeSellers[0] : null;
     const isSingleExtra = single && !single.isMain;
 
@@ -9859,6 +9862,13 @@ export function PublicCatalog({
                       cartAdd(store.id, viewingProduct.id, selectedVariation || undefined, {
                         name: viewingProduct.name,
                         image: viewingProduct.image,
+                      });
+                      recordStoreEvent({
+                        storeId: store.id,
+                        eventType: "add_to_cart",
+                        productId: viewingProduct.id,
+                        isMockup,
+                        isOwner: isLoggedInStoreOwner(store.id),
                       });
                       setViewingProduct(null);
                       setSelectedVariation(undefined);
