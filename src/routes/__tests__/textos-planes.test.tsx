@@ -119,7 +119,10 @@ describe("Textos de planes (landing + Mi Plan + Ayuda)", () => {
     expect(planHtml).toContain("ambos reciben 1 mes gratis");
     expect(planHtml).not.toContain("de forma automática");
 
-    const ayudaSource = fs.readFileSync(path.resolve(__dirname, "../ayuda.tsx"), "utf-8");
+    const ayudaSource =
+      fs.readFileSync(path.resolve(__dirname, "../ayuda.tsx"), "utf-8") +
+      "\n" +
+      fs.readFileSync(path.resolve(__dirname, "../../lib/ayuda-content.ts"), "utf-8");
     const ayudaNormalized = ayudaSource.replace(/\s+/g, " ");
     expect(ayudaNormalized).toContain("Por cada tienda que recomiendes y contrate un plan de pago,");
     expect(ayudaNormalized).toContain("ambos reciben 1 mes gratis");
