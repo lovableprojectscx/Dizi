@@ -60,7 +60,17 @@ jobs:
           version: 3.5.0
 
       - name: Start Supabase local (all migrations + seed)
-        run: supabase start -x studio,imgproxy,edge-runtime,logflare,vector,mailpit,realtime,postgres-meta,supavisor
+        shell: bash
+        run: |
+          set +e
+          supabase start -x studio,imgproxy,edge-runtime,logflare,vector,mailpit,realtime,postgres-meta,supavisor > /tmp/supabase-start.log 2>&1
+          EXIT_CODE=$?
+          cat /tmp/supabase-start.log
+          if [ "$EXIT_CODE" -ne 0 ]; then
+            TAIL_MSG=$(tail -n 25 /tmp/supabase-start.log | tr '\n' ' ')
+            echo "::error title=supabase start failed::${TAIL_MSG}"
+            exit "$EXIT_CODE"
+          fi
 
       - name: Export local Supabase credentials and run backend-real suite
         shell: bash
@@ -71,7 +81,15 @@ jobs:
           export SUPABASE_LOCAL_ANON_KEY="$ANON_KEY"
           export SUPABASE_LOCAL_SERVICE_ROLE_KEY="$SERVICE_ROLE_KEY"
           export SUPABASE_LOCAL_DB_URL="$DB_URL"
-          npm run test:backend-real
+          set +e
+          npm run test:backend-real > /tmp/backend-real.log 2>&1
+          EXIT_CODE=$?
+          cat /tmp/backend-real.log
+          if [ "$EXIT_CODE" -ne 0 ]; then
+            TAIL_MSG=$(tail -n 30 /tmp/backend-real.log | tr '\n' ' ')
+            echo "::error title=backend-real failed::${TAIL_MSG}"
+            exit "$EXIT_CODE"
+          fi
 
       - name: Smoke-check Nivel 3 SQL script (solo lectura)
         shell: bash
