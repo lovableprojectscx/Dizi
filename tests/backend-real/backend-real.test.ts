@@ -1,0 +1,298 @@
+import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { Client as PgClient } from "pg";
+
+const API_URL = process.env.SUPABASE_LOCAL_URL || "http://127.0.0.1:54321";
+const ANON_KEY = process.env.SUPABASE_LOCAL_ANON_KEY || "";
+const SERVICE_ROLE_KEY = process.env.SUPABASE_LOCAL_SERVICE_ROLE_KEY || "";
+const DB_URL =
+  process.env.SUPABASE_LOCAL_DB_URL ||
+  "postgresql://postgres:postgres@127.0.0.1:54322/postgres";
+
+// Consulta exacta de src/lib/store.ts:709
+const PANEL_STORES_SELECT =
+  "*, categories!categories_store_id_fkey(*), products!products_store_id_fkey(*)";
+
+describe("Nivel 1 — Contrato contra Supabase local real (PostgREST + Auth + RPCs + RLS)", () => {
+  let pg: PgClient;
+  let anonClient: SupabaseClient;
+  let adminClient: SupabaseClient;
+  let ownerAClient: SupabaseClient;
+  let ownerBClient: SupabaseClient;
+  let ownerAId = "";
+  let ownerBId = "";
+  let ownerAToken = "";
+
+  const emailA = "zz-ci-owner-a@testdizi.com";
+  const emailB = "zz-ci-owner-b@testdizi.com";
+  const pass = "ZzCiPass2026!Secure";
+
+  beforeAll(async () => {
+    if (!ANON_KEY || !SERVICE_ROLE_KEY) {
+      throw new Error(
+        "Faltan SUPABASE_LOCAL_ANON_KEY o SUPABASE_LOCAL_SERVICE_ROLE_KEY. Ejecuta `supabase start` y exporta las variables de `supabase status -o env`.",
+      );
+    }
+
+    pg = new PgClient({ connectionString: DB_URL });
+    await pg.connect();
+
+    anonClient = createClient(API_URL, ANON_KEY, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+    adminClient = createClient(API_URL, SERVICE_ROLE_KEY, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+
+    // Crear o reutilizar usuarios de prueba en GoTrue local
+    const ensureUser = async (email: string): Promise<string> => {
+      const { data: created, error: createErr } =
+        await adminClient.auth.admin.createUser({
+          email,
+          password: pass,
+          email_confirm: true,
+        });
+      if (!createErr && created.user) {
+        return created.user.id;
+      }
+      const { data: listed, error: listErr } =
+        await adminClient.auth.admin.listUsers();
+      if (listErr) throw listErr;
+      const found = listed.users.find((u) => u.email === email);
+      if (!found) throw createErr ?? new Error(`No se pudo crear ${email}`);
+      return found.id;
+    };
+
+    ownerAId = await ensureUser(emailA);
+    ownerBId = await ensureUser(emailB);
+
+    // Asociar tiendas sembradas zz-ci-* a sus dueños reales
+    await pg.query("UPDATE public.stores SET owner_id = $1 WHERE id = 's_zz_ci_a'", [
+      ownerAId,
+    ]);
+    await pg.query("UPDATE public.stores SET owner_id = $1 WHERE id = 's_zz_ci_b'", [
+      ownerBId,
+    ]);
+
+    // Limpiar eventos previos de esta corrida para determinismo
+    await pg.query("DELETE FROM public.store_events WHERE store_id = 's_zz_ci_a'");
+    await pg.query("DELETE FROM public.store_metrics_daily WHERE store_id = 's_zz_ci_a'");
+    await pg.query("DELETE FROM public.orders WHERE store_id = 's_zz_ci_a'");
+
+    ownerAClient = createClient(API_URL, ANON_KEY, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+    const signInA = await ownerAClient.auth.signInWithPassword({
+      email: emailA,
+      password: pass,
+    });
+    if (signInA.error || !signInA.data.session) {
+      throw signInA.error ?? new Error("No se pudo iniciar sesión con Owner A");
+    }
+    ownerAToken = signInA.data.session.access_token;
+
+    ownerBClient = createClient(API_URL, ANON_KEY, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+    const signInB = await ownerBClient.auth.signInWithPassword({
+      email: emailB,
+      password: pass,
+    });
+    if (signInB.error || !signInB.data.session) {
+      throw signInB.error ?? new Error("No se pudo iniciar sesión con Owner B");
+    }
+  });
+
+  afterAll(async () => {
+    if (pg) {
+      await pg.end();
+    }
+  });
+
+  it("1. PostgREST: consulta exacta del panel (stores + categories + products) devuelve 200 y productos", async () => {
+    const url =
+      `${API_URL}/rest/v1/stores?select=${encodeURIComponent(PANEL_STORES_SELECT)}` +
+      `&owner_id=eq.${encodeURIComponent(ownerAId)}`;
+
+    const res = await fetch(url, {
+      headers: {
+        apikey: ANON_KEY,
+        Authorization: `Bearer ${ownerAToken}`,
+        Accept: "application/json",
+      },
+    });
+
+    const body = await res.json();
+    expect(res.status, `Respuesta PostgREST: ${JSON.stringify(body)}`).toBe(200);
+    expect(Array.isArray(body)).toBe(true);
+    expect(body).toHaveLength(1);
+    expect(body[0].id).toBe("s_zz_ci_a");
+    expect(body[0].categories).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: "cat_zz_ci_a1", name: "Novedades CI" }),
+      ]),
+    );
+    expect(body[0].products).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: "prod_zz_ci_a1", name: "Polo CI Prueba" }),
+      ]),
+    );
+  });
+
+  it("2. get_public_store devuelve la tienda pública zz-ci-tienda-a con sus productos", async () => {
+    const { data, error } = await anonClient.rpc("get_public_store", {
+      p_slug: "zz-ci-tienda-a",
+    });
+
+    expect(error).toBeNull();
+    expect(data).toBeTruthy();
+    expect(data.slug).toBe("zz-ci-tienda-a");
+    expect(Array.isArray(data.products)).toBe(true);
+    expect(data.products.length).toBeGreaterThanOrEqual(1);
+    expect(data.products[0]).toMatchObject({
+      id: "prod_zz_ci_a1",
+      name: "Polo CI Prueba",
+    });
+  });
+
+  it("3. record_store_event suma una vez, repetida no suma, y anon no puede leer store_events", async () => {
+    const sessionHash = "zz_ci_session_hash_000001";
+
+    const first = await anonClient.rpc("record_store_event", {
+      p_store_id: "s_zz_ci_a",
+      p_event_type: "store_view",
+      p_session_hash: sessionHash,
+    });
+    expect(first.error).toBeNull();
+
+    // Segunda llamada idéntica dentro de la ventana de 30 min -> debe deduplicarse
+    const second = await anonClient.rpc("record_store_event", {
+      p_store_id: "s_zz_ci_a",
+      p_event_type: "store_view",
+      p_session_hash: sessionHash,
+    });
+    expect(second.error).toBeNull();
+
+    const evCount = await pg.query(
+      "SELECT count(*)::int AS c FROM public.store_events WHERE store_id = 's_zz_ci_a' AND session_hash = $1",
+      [sessionHash],
+    );
+    expect(evCount.rows[0].c).toBe(1);
+
+    const daily = await pg.query(
+      "SELECT COALESCE(SUM(store_views), 0)::int AS views FROM public.store_metrics_daily WHERE store_id = 's_zz_ci_a'",
+    );
+    expect(daily.rows[0].views).toBe(1);
+
+    // anon NO debe poder leer store_events
+    const anonRead = await anonClient
+      .from("store_events")
+      .select("id")
+      .eq("store_id", "s_zz_ci_a");
+    expect(
+      anonRead.error !== null || (anonRead.data && anonRead.data.length === 0),
+    ).toBe(true);
+    expect(anonRead.error?.code).toBe("42501");
+  });
+
+  it("4. create_public_order crea pedido válido y rechaza variante borrada con error 22023 en español", async () => {
+    const okOrder = await anonClient.rpc("create_public_order", {
+      p_store_id: "s_zz_ci_a",
+      p_items: [
+        {
+          product_id: "prod_zz_ci_a1",
+          variation_id: "var_zz_ci_m",
+          qty: 2,
+        },
+      ],
+    });
+    expect(okOrder.error).toBeNull();
+    expect(okOrder.data).toBeTruthy();
+    expect(typeof okOrder.data.code).toBe("string");
+    expect(okOrder.data.code.length).toBeGreaterThanOrEqual(4);
+
+    // Variante inexistente/borrada -> debe fallar con SQLSTATE 22023 y mensaje en español
+    const badOrder = await anonClient.rpc("create_public_order", {
+      p_store_id: "s_zz_ci_a",
+      p_items: [
+        {
+          product_id: "prod_zz_ci_a1",
+          variation_id: "var_borrada_inexistente",
+          qty: 1,
+        },
+      ],
+    });
+    expect(badOrder.error).not.toBeNull();
+    expect(badOrder.error?.code).toBe("22023");
+    expect(badOrder.error?.message).toContain("ya no está disponible");
+  });
+
+  it("5. RLS: Dueño A no puede leer ni editar la tienda privada de Dueño B", async () => {
+    // Verificar que Dueño B sí lee su tienda privada
+    const bRead = await ownerBClient
+      .from("stores")
+      .select("id, name")
+      .eq("id", "s_zz_ci_b");
+    expect(bRead.error).toBeNull();
+    expect(bRead.data).toHaveLength(1);
+
+    // Dueño A intenta leer la tienda privada de B -> 0 filas
+    const aReadB = await ownerAClient
+      .from("stores")
+      .select("id, name")
+      .eq("id", "s_zz_ci_b");
+    expect(aReadB.error).toBeNull();
+    expect(aReadB.data).toEqual([]);
+
+    // Dueño A intenta editar el nombre de la tienda de B -> 0 filas afectadas
+    await ownerAClient
+      .from("stores")
+      .update({ name: "HACKEADA POR A" })
+      .eq("id", "s_zz_ci_b");
+
+    const checkB = await pg.query(
+      "SELECT name FROM public.stores WHERE id = 's_zz_ci_b'",
+    );
+    expect(checkB.rows[0].name).toBe("ZZ CI Tienda B Privada");
+  });
+
+  it("6. Regla anti-ambigüedad PostgREST: ninguna tabla tiene FK a stores y a products/categories dentro de su PK", async () => {
+    const res = await pg.query(`
+      WITH pk_cols AS (
+        SELECT c.conrelid, unnest(c.conkey) AS attnum
+        FROM pg_constraint c
+        JOIN pg_class t ON t.oid = c.conrelid
+        JOIN pg_namespace n ON n.oid = t.relnamespace
+        WHERE n.nspname = 'public' AND c.contype = 'p'
+      ),
+      fk_in_pk AS (
+        SELECT
+          c.conrelid::regclass::text AS table_name,
+          c.confrelid::regclass::text AS ref_table
+        FROM pg_constraint c
+        JOIN pg_class t ON t.oid = c.conrelid
+        JOIN pg_namespace n ON n.oid = t.relnamespace
+        WHERE n.nspname = 'public'
+          AND c.contype = 'f'
+          AND EXISTS (
+            SELECT 1
+            FROM unnest(c.conkey) AS k(attnum)
+            JOIN pk_cols p ON p.conrelid = c.conrelid AND p.attnum = k.attnum
+          )
+      )
+      SELECT table_name, array_agg(DISTINCT ref_table ORDER BY ref_table) AS referenced_tables
+      FROM fk_in_pk
+      GROUP BY table_name
+      HAVING 'stores' = ANY(array_agg(DISTINCT ref_table))
+         AND (
+           'products' = ANY(array_agg(DISTINCT ref_table))
+           OR 'categories' = ANY(array_agg(DISTINCT ref_table))
+         );
+    `);
+
+    expect(
+      res.rows,
+      `Tablas puente ambiguas detectadas para PostgREST: ${JSON.stringify(res.rows)}`,
+    ).toEqual([]);
+  });
+});

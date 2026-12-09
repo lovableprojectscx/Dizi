@@ -6,7 +6,12 @@ export default defineConfig({
   test: {
     environment: "node",
     globals: true,
-    exclude: ["**/node_modules/**", "**/dist/**", "**/tests/e2e/**"],
+    exclude: [
+      "**/node_modules/**",
+      "**/dist/**",
+      "**/tests/e2e/**",
+      "**/tests/backend-real/**",
+    ],
     env: {
       VITE_SUPABASE_URL:
         process.env.VITE_SUPABASE_URL || "https://example.supabase.co",

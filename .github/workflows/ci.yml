@@ -2,9 +2,10 @@ name: CI Dizi
 
 on:
   push:
-    branches: [master]
+    branches: [master, "ci-*"]
   pull_request:
     branches: [master]
+  workflow_dispatch:
 
 jobs:
   quality:
@@ -28,8 +29,69 @@ jobs:
       - name: Run static analysis (lint)
         run: npm run lint
 
+      - name: Run TypeScript typecheck
+        run: npx tsc --noEmit
+
       - name: Run unit tests with Vitest
         run: npx vitest run
 
       - name: Run production build
         run: npm run build
+
+  backend-real:
+    name: Backend Real (Supabase local + PostgREST)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Setup Supabase CLI
+        uses: supabase/setup-cli@v3
+        with:
+          version: 3.5.0
+
+      - name: Start Supabase local (all migrations + seed)
+        run: supabase start -x studio,imgproxy,edge-runtime,logflare,vector,mailpit,realtime,postgres-meta,supavisor
+
+      - name: Export local Supabase credentials and run backend-real suite
+        shell: bash
+        run: |
+          set -euo pipefail
+          eval "$(supabase status -o env)"
+          export SUPABASE_LOCAL_URL="$API_URL"
+          export SUPABASE_LOCAL_ANON_KEY="$ANON_KEY"
+          export SUPABASE_LOCAL_SERVICE_ROLE_KEY="$SERVICE_ROLE_KEY"
+          export SUPABASE_LOCAL_DB_URL="$DB_URL"
+          npm run test:backend-real
+
+      - name: Smoke-check Nivel 3 SQL script (solo lectura)
+        shell: bash
+        run: |
+          set -euo pipefail
+          eval "$(supabase status -o env)"
+          DB_URL="$DB_URL" node --input-type=commonjs -e '
+            const fs = require("fs");
+            const { Client } = require("pg");
+            (async () => {
+              const sql = fs.readFileSync("scripts/verify-post-migration.sql", "utf8");
+              const c = new Client({ connectionString: process.env.DB_URL });
+              await c.connect();
+              const res = await c.query(sql);
+              console.log("verify-post-migration.sql rows:", res.rows.length);
+              if (res.rows.length > 0) console.table(res.rows);
+              await c.end();
+            })().catch((e) => { console.error(e); process.exit(1); });
+          '
+
+      - name: Stop Supabase local
+        if: always()
+        run: supabase stop --no-backup
