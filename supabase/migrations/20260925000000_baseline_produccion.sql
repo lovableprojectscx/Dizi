@@ -166,6 +166,15 @@ CREATE TABLE IF NOT EXISTS public.stores (
   updated_at timestamp with time zone DEFAULT now()
 );
 
+-- View: public.v_expiring_subscriptions (definición real de producción, pg_get_viewdef 2026-12-09)
+CREATE OR REPLACE VIEW public.v_expiring_subscriptions AS
+ SELECT id, name, plan, plan_expires_at, subscription_status,
+    EXTRACT(day FROM plan_expires_at - now()) AS days_until_expiry
+   FROM public.stores s
+  WHERE subscription_status = 'active'::text AND plan_expires_at IS NOT NULL
+    AND plan_expires_at < (now() + '7 days'::interval)
+  ORDER BY plan_expires_at;
+
 -- 2. Constraints
 ALTER TABLE public.categories DROP CONSTRAINT IF EXISTS categories_pkey;
 ALTER TABLE public.categories ADD CONSTRAINT categories_pkey PRIMARY KEY (id);
@@ -1167,7 +1176,7 @@ GRANT ALL ON TABLE public.stores TO anon, authenticated, service_role;
 GRANT ALL ON TABLE public.v_expiring_subscriptions TO anon, authenticated, service_role;
 
 -- 10. Function Privileges (como estaban antes de la Fase 0)
-GRANT EXECUTE ON FUNCTION public.activate_subscription(text, text, integer, text, numeric) TO anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.activate_subscription(text, text, integer, numeric) TO anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.activate_subscription(text, text, integer, numeric, boolean, timestamp with time zone) TO anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.activate_subscription_with_invite(text, text) TO anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.cancel_subscription(text, text) TO anon, authenticated, service_role;
