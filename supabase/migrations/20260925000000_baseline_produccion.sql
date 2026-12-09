@@ -1176,7 +1176,7 @@ GRANT ALL ON TABLE public.stores TO anon, authenticated, service_role;
 GRANT ALL ON TABLE public.v_expiring_subscriptions TO anon, authenticated, service_role;
 
 -- 10. Function Privileges (como estaban antes de la Fase 0)
-GRANT EXECUTE ON FUNCTION public.activate_subscription(text, text, integer, text, numeric) TO anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.activate_subscription(text, text, integer, numeric) TO anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.activate_subscription(text, text, integer, numeric, boolean, timestamp with time zone) TO anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.activate_subscription_with_invite(text, text) TO anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.cancel_subscription(text, text) TO anon, authenticated, service_role;
