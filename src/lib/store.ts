@@ -706,7 +706,9 @@ export const useApp = create<AppState>()(
           const runStoresQuery = async () => {
             let query = supabase
               .from("stores")
-              .select("*, categories(*), products(*)");
+              .select(
+                "*, categories!categories_store_id_fkey(*), products!products_store_id_fkey(*)",
+              );
 
             // Si el usuario es un comerciante (no super_admin), solo cargar sus tiendas
             if (user && role !== "super_admin") {
