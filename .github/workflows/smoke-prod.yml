@@ -1,0 +1,111 @@
+name: Smoke Producción (Nivel 2)
+
+on:
+  deployment_status:
+  workflow_dispatch:
+
+jobs:
+  smoke-catalogo:
+    name: Smoke Catálogo y Landing (solo lectura)
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'deployment_status' &&
+       github.event.deployment_status.state == 'success' &&
+       github.event.deployment.environment == 'Production')
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Playwright Chromium
+        run: npx playwright install chromium --with-deps
+
+      - name: Run production catalog smoke (DiziSmokeBot/1.0)
+        env:
+          PW_BASE_URL: https://dizi.idenza.site
+        run: >-
+          npx playwright test tests/e2e/smoke-prod.spec.ts
+          --project=movil-android
+          --grep "Catálogo y Landing"
+
+      - name: Upload failure screenshots and traces
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-catalogo-failures
+          path: test-results/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  smoke-panel:
+    name: Smoke Panel zz-smoke (solo lectura)
+    needs: smoke-catalogo
+    if: >-
+      always() &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event_name == 'deployment_status' &&
+        github.event.deployment_status.state == 'success' &&
+        github.event.deployment.environment == 'Production'))
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check if smoke credentials are configured
+        id: check_secrets
+        shell: bash
+        env:
+          HAS_EMAIL: ${{ secrets.SMOKE_EMAIL != '' }}
+          HAS_PASSWORD: ${{ secrets.SMOKE_PASSWORD != '' }}
+        run: |
+          if [ "$HAS_EMAIL" = "true" ] && [ "$HAS_PASSWORD" = "true" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice title=Smoke Panel saltado::SMOKE_EMAIL o SMOKE_PASSWORD no están configurados en GitHub Secrets. El humo del panel se salta sin fallar."
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Checkout repository
+        if: steps.check_secrets.outputs.enabled == 'true'
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        if: steps.check_secrets.outputs.enabled == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install dependencies
+        if: steps.check_secrets.outputs.enabled == 'true'
+        run: npm ci
+
+      - name: Install Playwright Chromium
+        if: steps.check_secrets.outputs.enabled == 'true'
+        run: npx playwright install chromium --with-deps
+
+      - name: Run production panel smoke (solo lectura)
+        if: steps.check_secrets.outputs.enabled == 'true'
+        env:
+          PW_BASE_URL: https://dizi.idenza.site
+          SMOKE_EMAIL: ${{ secrets.SMOKE_EMAIL }}
+          SMOKE_PASSWORD: ${{ secrets.SMOKE_PASSWORD }}
+        run: >-
+          npx playwright test tests/e2e/smoke-prod.spec.ts
+          --project=movil-android
+          --grep "Panel"
+
+      - name: Upload failure screenshots and traces
+        if: failure() && steps.check_secrets.outputs.enabled == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-panel-failures
+          path: test-results/
+          if-no-files-found: ignore
+          retention-days: 7
