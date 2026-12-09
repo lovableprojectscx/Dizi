@@ -141,7 +141,7 @@ describe("Nivel 1 — Contrato contra Supabase local real (PostgREST + Auth + RP
 
   it("2. get_public_store devuelve la tienda pública zz-ci-tienda-a con sus productos", async () => {
     const { data, error } = await anonClient.rpc("get_public_store", {
-      p_slug: "zz-ci-tienda-a",
+      store_slug: "zz-ci-tienda-a",
     });
 
     expect(error).toBeNull();
