@@ -105,7 +105,13 @@ jobs:
               await c.connect();
               const res = await c.query(sql);
               console.log("verify-post-migration.sql rows:", res.rows.length);
-              if (res.rows.length > 0) console.table(res.rows);
+              if (res.rows.length > 0) {
+                console.table(res.rows);
+                const summary = res.rows.map((r) => `${r.check_name}:${r.object_name}`).join(", ");
+                console.log(`::error title=verify-post-migration.sql detected issues::${res.rows.length} problema(s): ${summary}`);
+                await c.end();
+                process.exit(1);
+              }
               await c.end();
             })().catch((e) => { console.error(e); process.exit(1); });
           '
