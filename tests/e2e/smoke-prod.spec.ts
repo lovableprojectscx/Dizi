@@ -15,10 +15,12 @@ const SMOKE_STORES = [
 
 // User-Agent con "bot" para que src/lib/store-events.ts:16,65-73,86 (BOT_UA_REGEX)
 // no registre visitas ni eventos falsos en las métricas de las tiendas reales.
+// Seguridad (repo público): trace y video en 'off' para no exponer contraseñas ni sesiones;
+// solo se guardan capturas (.png) en caso de fallo.
 test.use({
   userAgent: SMOKE_BOT_UA,
-  video: "retain-on-failure",
-  trace: "retain-on-failure",
+  video: "off",
+  trace: "off",
   screenshot: "only-on-failure",
 });
 
@@ -163,7 +165,22 @@ test.describe("Nivel 2 · Smoke Producción — Panel con cuenta fija zz-smoke (
     const { badResponses, consoleErrors, pageErrors } =
       attachNetworkAndConsoleGuards(page);
 
-    let storesStatuses: number[] = [];
+    // Bloqueo estricto de escrituras contra Supabase REST y Storage (solo lectura; /auth/v1/ queda libre)
+    const attemptedWrites: string[] = [];
+    const blockWriteRoute = async (route: Parameters<Parameters<Page["route"]>[1]>[0]) => {
+      const req = route.request();
+      const method = req.method().toUpperCase();
+      if (method !== "GET" && method !== "HEAD") {
+        attemptedWrites.push(`${method} ${req.url()}`);
+        await route.abort("blockedbyclient");
+        return;
+      }
+      await route.continue();
+    };
+    await page.route("**/rest/v1/**", blockWriteRoute);
+    await page.route("**/storage/v1/**", blockWriteRoute);
+
+    const storesStatuses: number[] = [];
     page.on("response", (res) => {
       if (res.url().includes("/rest/v1/stores")) {
         storesStatuses.push(res.status());
@@ -205,6 +222,10 @@ test.describe("Nivel 2 · Smoke Producción — Panel con cuenta fija zz-smoke (
       ).toHaveCount(0);
     }
 
+    expect(
+      attemptedWrites,
+      `El humo del panel intentó escribir en rest/v1 o storage/v1: ${attemptedWrites.join("; ")}`,
+    ).toEqual([]);
     expect(badResponses, `Respuestas 4xx/5xx: ${badResponses.join("; ")}`).toEqual([]);
     expect(consoleErrors, `Errores de consola: ${consoleErrors.join("; ")}`).toEqual([]);
     expect(pageErrors, `Excepciones de página: ${pageErrors.join("; ")}`).toEqual([]);
