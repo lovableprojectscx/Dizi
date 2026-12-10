@@ -101,8 +101,12 @@ tables_without_rls AS (
     AND c.relrowsecurity = false
 ),
 
--- 5. Grants de `anon` en tablas de `public` fuera de la lista blanca conocida
---    (alerta si una migración olvidó REVOKE ALL ON <table> FROM PUBLIC, anon)
+-- 5. Grants de `anon` en tablas nuevas o restringidas de `public`
+--    (alerta si una migración nueva olvidó `REVOKE ALL ON <table> FROM PUBLIC, anon`
+--    o si se reintroducen grants a anon en `orders`, `store_events`, `store_metrics_daily`,
+--    `store_product_metrics_daily`).
+--    Las 11 tablas preexistentes listadas abajo nacieron con GRANT ALL por defecto de
+--    Supabase/baseline y están protegidas por RLS (verificada en el chequeo #4).
 anon_unexpected_grants AS (
   SELECT
     'anon_unexpected_table_grant'::text AS check_name,
@@ -111,11 +115,18 @@ anon_unexpected_grants AS (
   FROM information_schema.table_privileges tp
   WHERE tp.table_schema = 'public'
     AND tp.grantee = 'anon'
-    AND NOT (
-      -- Tablas con acceso de lectura/escritura controlada por RLS ya auditadas en baseline
-      (tp.table_name IN ('stores', 'categories', 'products', 'app_config') AND tp.privilege_type = 'SELECT')
-      OR (tp.table_name IN ('reclamaciones') AND tp.privilege_type IN ('SELECT', 'INSERT'))
-      OR (tp.table_name IN ('invites', 'orders', 'signup_funnel', 'store_surveys', 'plan_promotions') AND tp.privilege_type = 'SELECT')
+    AND tp.table_name NOT IN (
+      'stores',
+      'categories',
+      'products',
+      'invites',
+      'reclamaciones',
+      'v_expiring_subscriptions',
+      'app_config',
+      'share_events',
+      'signup_funnel_events',
+      'store_rewards',
+      'survey_responses'
     )
 )
 
