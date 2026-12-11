@@ -113,15 +113,21 @@ export function BonoNavidenoDialog({
             <X className="h-5 w-5" aria-hidden="true" />
           </DialogClose>
 
-          <img
-            src={BONO_NAVIDENO_IMAGE_SRC}
-            alt={BONO_NAVIDENO_IMAGE_ALT}
-            width={BONO_NAVIDENO_IMAGE_WIDTH}
-            height={BONO_NAVIDENO_IMAGE_HEIGHT}
-            decoding="async"
-            data-testid="bono-navideno-image"
-            className="block w-full h-auto max-h-[66dvh] object-contain mx-auto select-none"
-          />
+          <div
+            data-testid="bono-navideno-image-frame"
+            className="w-full aspect-[4/5] max-h-[66dvh] bg-[#1a1835] flex items-center justify-center overflow-hidden"
+          >
+            <img
+              src={BONO_NAVIDENO_IMAGE_SRC}
+              alt={BONO_NAVIDENO_IMAGE_ALT}
+              width={BONO_NAVIDENO_IMAGE_WIDTH}
+              height={BONO_NAVIDENO_IMAGE_HEIGHT}
+              decoding="async"
+              fetchPriority="high"
+              data-testid="bono-navideno-image"
+              className="block w-full h-full object-contain select-none"
+            />
+          </div>
         </div>
 
         <div className="px-4 pt-3 pb-4 bg-[#1a1835] border-t border-white/10 flex flex-col gap-2">

@@ -47,6 +47,11 @@ export interface BonoNavidenoEligibilityOptions {
   now?: Date;
 }
 
+export interface BonoNavidenoPreloadOptions extends BonoNavidenoEligibilityOptions {
+  storeId?: string | null;
+  storage?: Pick<Storage, "getItem"> | null;
+}
+
 /**
  * Devuelve la fecha calendario `YYYY-MM-DD` en zona horaria `America/Lima`.
  */
@@ -163,4 +168,64 @@ export function buildBonoNavidenoWhatsAppUrl(
 ): string {
   const message = buildBonoNavidenoWhatsAppMessage(store, origin);
   return buildWaUrl(DIZI_SUPPORT_PHONE, message);
+}
+
+/**
+ * Decide si conviene precargar el flyer apenas monta el panel (sin esperar al diálogo).
+ * - Si ya tenemos los datos de la tienda: solo precarga si es elegible y aún no lo vio hoy.
+ * - Si la tienda todavía está cargando (`!store`): precarga solo si la promo está vigente,
+ *   no hay impersonación y (si se conoce `storeId`) no lo vio hoy.
+ */
+export function shouldPreloadBonoNavideno(
+  store: BonoNavidenoStoreInput | null | undefined,
+  config: AppConfigState = { pausaActiva: false, pausaDesde: null, semillaFin: null },
+  options: BonoNavidenoPreloadOptions = {},
+): boolean {
+  const now = options.now ?? new Date();
+  if (options.impersonating) return false;
+  if (!isBonoNavidenoActive(now)) return false;
+
+  const targetStoreId = store?.id ?? options.storeId ?? null;
+  if (targetStoreId && hasSeenBonoNavidenoToday(targetStoreId, now, options.storage)) {
+    return false;
+  }
+
+  if (!store) {
+    return true;
+  }
+
+  return shouldShowBonoNavideno(store, config, {
+    impersonating: options.impersonating,
+    now,
+  });
+}
+
+let preloadedBonoImage = false;
+
+/**
+ * Precarga el flyer del bono navideño en `<head>` (`<link rel="preload" as="image">`)
+ * y en caché de imagen del navegador (`new Image()`), de forma idempotente.
+ */
+export function preloadBonoNavidenoImage(): void {
+  if (typeof document === "undefined" || typeof window === "undefined") return;
+
+  if (!document.querySelector('link[rel="preload"][data-preload="bono-navideno"]')) {
+    const link = document.createElement("link");
+    link.rel = "preload";
+    link.as = "image";
+    link.href = BONO_NAVIDENO_IMAGE_SRC;
+    link.setAttribute("fetchpriority", "high");
+    link.setAttribute("data-preload", "bono-navideno");
+    document.head.appendChild(link);
+  }
+
+  if (!preloadedBonoImage) {
+    preloadedBonoImage = true;
+    const img = new window.Image();
+    img.decoding = "async";
+    if ("fetchPriority" in img) {
+      (img as HTMLImageElement & { fetchPriority: string }).fetchPriority = "high";
+    }
+    img.src = BONO_NAVIDENO_IMAGE_SRC;
+  }
 }
