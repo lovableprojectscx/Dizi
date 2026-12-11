@@ -573,4 +573,56 @@ describe("Nivel 1 — Contrato contra Supabase local real (PostgREST + Auth + RP
     expect(data.deleted_source_daily).toBeGreaterThanOrEqual(1);
     expect(data.deleted_search_daily).toBeGreaterThanOrEqual(1);
   });
+
+  it("12. F66 PR 2: aislamiento RLS en las 4 tablas diarias (Owner A lee lo suyo, Owner B recibe [], anon bloqueado)", async () => {
+    // Asegurar al menos una fila de cada tabla diaria en s_zz_ci_a
+    const rView = await anonClient.rpc("record_store_event", {
+      p_store_id: "s_zz_ci_a",
+      p_event_type: "product_view",
+      p_session_hash: "zz_ci_pr2_rls_000001",
+      p_product_id: "prod_zz_ci_a1",
+      p_source: "instagram",
+      p_device: "celular",
+      p_entry: "catalogo",
+    });
+    expect(rView.error).toBeNull();
+
+    const rSearch = await anonClient.rpc("record_store_event", {
+      p_store_id: "s_zz_ci_a",
+      p_event_type: "search",
+      p_session_hash: "zz_ci_pr2_rls_000001",
+      p_search_term: "termino rls pr2",
+      p_zero_results: true,
+    });
+    expect(rSearch.error).toBeNull();
+
+    const tables = [
+      "store_metrics_daily",
+      "store_product_metrics_daily",
+      "store_source_daily",
+      "store_search_daily",
+    ] as const;
+
+    for (const table of tables) {
+      const ownerARes = await ownerAClient
+        .from(table)
+        .select("*")
+        .eq("store_id", "s_zz_ci_a");
+      expect(ownerARes.error, `${table} Owner A`).toBeNull();
+      expect(ownerARes.data!.length, `${table} Owner A rows`).toBeGreaterThanOrEqual(1);
+
+      const ownerBRes = await ownerBClient
+        .from(table)
+        .select("*")
+        .eq("store_id", "s_zz_ci_a");
+      expect(ownerBRes.error, `${table} Owner B`).toBeNull();
+      expect(ownerBRes.data, `${table} Owner B no debe ver datos de A`).toEqual([]);
+
+      const anonRes = await anonClient
+        .from(table)
+        .select("*")
+        .eq("store_id", "s_zz_ci_a");
+      expect(anonRes.error, `${table} anon debe estar bloqueado`).toBeTruthy();
+    }
+  });
 });
