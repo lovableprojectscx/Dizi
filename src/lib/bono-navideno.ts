@@ -3,7 +3,7 @@
  * @description Fuente única de verdad para el popup "Bono navideño" en el panel (F69).
  * Reglas:
  * - Elegibilidad: !hasPaidActivePlan(store, config, now) && !esInterna(store) && !impersonating && store.active !== false.
- * - Fecha límite en UNA constante (America/Lima): 15 dic 2026 23:59:59 (-05:00).
+ * - Fecha límite en UNA constante (America/Lima): 24 dic 2026 23:59:59 (-05:00).
  * - Frecuencia: máximo 1 vez al día por tienda (fecha calendario Lima en localStorage).
  * - Enlace WhatsApp: buildWaUrl + DIZI_SUPPORT_PHONE + nombre y enlace de la tienda.
  */
@@ -14,14 +14,14 @@ import type { Store } from "@/lib/types";
 import { DIZI_SUPPORT_PHONE, buildWaUrl } from "@/lib/whatsapp";
 
 /** Fecha y hora límite oficial del bono navideño (America/Lima, UTC-5). */
-export const BONO_NAVIDENO_ENDS_AT = "2026-12-15T23:59:59-05:00";
+export const BONO_NAVIDENO_ENDS_AT = "2026-12-24T23:59:59-05:00";
 
 /** Flyer optimizado en formato WebP (900x1125, 4:5). */
 export const BONO_NAVIDENO_IMAGE_SRC = "/images/promos/bono-navideno-2026.webp";
 export const BONO_NAVIDENO_IMAGE_WIDTH = 900;
 export const BONO_NAVIDENO_IMAGE_HEIGHT = 1125;
 export const BONO_NAVIDENO_IMAGE_ALT =
-  "Bono navideño DIZI: 50% en tu primer mes. Emprendedor S/ 9.95, Pro S/ 19.95, Ilimitado S/ 34.95. Válido hasta el 15 de diciembre.";
+  "Bono navideño DIZI: 50% en tu primer mes. Emprendedor S/ 9.95, Pro S/ 19.95, Ilimitado S/ 34.95. Válido hasta el 24 de diciembre.";
 
 const STORAGE_KEY_PREFIX = "dizi_bono_navideno_seen_";
 
@@ -64,7 +64,7 @@ export function getLimaDateKey(now: Date = new Date()): string {
 
 /**
  * Retorna `true` si la promoción del bono navideño sigue vigente en el instante `now`.
- * Deja de mostrarse automáticamente después del 15 dic 2026 23:59:59 hora Lima.
+ * Deja de mostrarse automáticamente después del 24 dic 2026 23:59:59 hora Lima.
  */
 export function isBonoNavidenoActive(now: Date = new Date()): boolean {
   if (!(now instanceof Date) || Number.isNaN(now.getTime())) {

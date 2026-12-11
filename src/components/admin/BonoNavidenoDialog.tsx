@@ -2,7 +2,7 @@
  * @file BonoNavidenoDialog.tsx
  * @description Popup promocional "Bono navideño" (F69) en el panel de administración.
  * Muestra el flyer optimizado 4:5, botón "Activar por WhatsApp" y cierre accesible.
- * Máximo 1 vez al día por tienda (fecha Lima en localStorage); se apaga solo tras el 15 dic 23:59 Lima.
+ * Máximo 1 vez al día por tienda (fecha Lima en localStorage); se apaga solo tras el 24 dic 23:59 Lima.
  */
 
 import { useState } from "react";
@@ -98,7 +98,7 @@ export function BonoNavidenoDialog({
         <DialogHeader className="sr-only">
           <DialogTitle>Bono navideño: 50% en tu primer mes</DialogTitle>
           <DialogDescription>
-            Aprovecha el 50% de descuento en tu primer mes en planes Emprendedor, Pro o Ilimitado. Válido hasta el 15 de diciembre de 2026.
+            Aprovecha el 50% de descuento en tu primer mes en planes Emprendedor, Pro o Ilimitado. Válido hasta el 24 de diciembre de 2026.
           </DialogDescription>
         </DialogHeader>
 

@@ -152,13 +152,13 @@ describe("F69 — Bono navideño (lógica pura)", () => {
   });
 
   describe("E2: Fecha límite en UNA constante (America/Lima)", () => {
-    it("la constante apunta al 15 dic 2026 23:59:59 hora Lima (-05:00)", () => {
-      expect(BONO_NAVIDENO_ENDS_AT).toBe("2026-12-15T23:59:59-05:00");
+    it("la constante apunta al 24 dic 2026 23:59:59 hora Lima (-05:00)", () => {
+      expect(BONO_NAVIDENO_ENDS_AT).toBe("2026-12-24T23:59:59-05:00");
     });
 
-    it("está activo hasta el último segundo del 15 dic Lima y se apaga al segundo siguiente", () => {
-      const lastSecondLima = new Date("2026-12-15T23:59:59-05:00");
-      const firstSecondAfterLima = new Date("2026-12-16T00:00:00-05:00"); // 2026-12-16T05:00:00Z
+    it("está activo el 24 dic 23:59 Lima y se apaga el 25 dic 00:00 Lima", () => {
+      const lastSecondLima = new Date("2026-12-24T23:59:59-05:00");
+      const firstSecondAfterLima = new Date("2026-12-25T00:00:00-05:00"); // 2026-12-25T05:00:00Z
 
       expect(isBonoNavidenoActive(lastSecondLima)).toBe(true);
       expect(isBonoNavidenoActive(firstSecondAfterLima)).toBe(false);
@@ -218,6 +218,7 @@ describe("F69 — Bono navideño (lógica pura)", () => {
       expect(BONO_NAVIDENO_IMAGE_ALT).toContain("S/ 9.95");
       expect(BONO_NAVIDENO_IMAGE_ALT).toContain("S/ 19.95");
       expect(BONO_NAVIDENO_IMAGE_ALT).toContain("S/ 34.95");
+      expect(BONO_NAVIDENO_IMAGE_ALT).toContain("24 de diciembre");
     });
   });
 });

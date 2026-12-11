@@ -323,9 +323,7 @@ test.describe("F69 · Popup Bono navideño en el panel", () => {
     await expect(bonoDialog).toBeVisible({ timeout: 5000 });
   });
 
-  test("E4: tienda pagando al día, interna o después del 15 dic 23:59 Lima NO ven el popup", async ({
-    page,
-  }) => {
+  test("E4: tienda pagando al día NO ve el popup", async ({ page }) => {
     // Caso 1: pagando al día
     await setupF69Mocks(page, {
       storeOverrides: {
@@ -339,17 +337,36 @@ test.describe("F69 · Popup Bono navideño en el panel", () => {
     await expect(page.getByTestId("bono-navideno-dialog")).toHaveCount(0);
   });
 
-  test("E5: deja de salir sola después del 15 dic 2026 23:59 Lima", async ({ page }) => {
-    await setupF69Mocks(page, {
-      fixedNowIso: "2026-12-16T05:00:00.000Z", // 16 dic 00:00:00 Lima
+  test("E5: el 24 dic 23:59 Lima se ve y el 25 dic 00:00 Lima deja de salir solo", async ({
+    browser,
+  }) => {
+    const ctxActive = await browser.newContext();
+    const pageActive = await ctxActive.newPage();
+    await setupF69Mocks(pageActive, {
+      fixedNowIso: "2026-12-25T04:59:00.000Z", // 24 dic 23:59:00 Lima
       storeOverrides: {
         plan: "semilla",
         subscription_status: "active",
         plan_expires_at: null,
       },
     });
-    await page.goto("/admin/dashboard", { waitUntil: "domcontentloaded" });
-    await expect(page.getByText("Tienda Prueba F69").first()).toBeVisible({ timeout: 10000 });
-    await expect(page.getByTestId("bono-navideno-dialog")).toHaveCount(0);
+    await pageActive.goto("/admin/dashboard", { waitUntil: "domcontentloaded" });
+    await expect(pageActive.getByTestId("bono-navideno-dialog")).toBeVisible({ timeout: 10000 });
+    await ctxActive.close();
+
+    const ctxExpired = await browser.newContext();
+    const pageExpired = await ctxExpired.newPage();
+    await setupF69Mocks(pageExpired, {
+      fixedNowIso: "2026-12-25T05:00:00.000Z", // 25 dic 00:00:00 Lima
+      storeOverrides: {
+        plan: "semilla",
+        subscription_status: "active",
+        plan_expires_at: null,
+      },
+    });
+    await pageExpired.goto("/admin/dashboard", { waitUntil: "domcontentloaded" });
+    await expect(pageExpired.getByText("Tienda Prueba F69").first()).toBeVisible({ timeout: 10000 });
+    await expect(pageExpired.getByTestId("bono-navideno-dialog")).toHaveCount(0);
+    await ctxExpired.close();
   });
 });
