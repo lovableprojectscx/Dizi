@@ -19,7 +19,7 @@ import {
   publicSelectProducts,
   isLoggedInStoreOwner,
 } from "@/lib/public-supabase";
-import { recordStoreEvent } from "@/lib/store-events";
+import { normalizeSearchTerm, recordStoreEvent } from "@/lib/store-events";
 import { loadFontOnDemand } from "@/lib/fonts";
 import {
   computePriceBounds,
@@ -1536,23 +1536,25 @@ export function PublicCatalog({
         storeId,
         eventType: "whatsapp_click",
         productId: productId ?? null,
+        entry: mode === "bio" ? "bio" : "catalogo",
         isMockup,
         isOwner: isLoggedInStoreOwner(storeId),
       });
     },
-    [isMockup],
+    [isMockup, mode],
   );
 
-  // F66: registrar visita real única (store_view) al cargar el catálogo
+  // F66 PR 1 / PR 1b: registrar bio_view en /bio/<slug> y store_view solo en /t/<slug>
   useEffect(() => {
     if (!store?.id) return;
     recordStoreEvent({
       storeId: store.id,
-      eventType: "store_view",
+      eventType: mode === "bio" ? "bio_view" : "store_view",
+      entry: mode === "bio" ? "bio" : "catalogo",
       isMockup,
       isOwner: isLoggedInStoreOwner(store.id),
     });
-  }, [store?.id, isMockup]);
+  }, [store?.id, mode, isMockup]);
 
   // F66: registrar vista de producto (product_view) al abrir el detalle en cualquier diseño
   useEffect(() => {
@@ -1561,10 +1563,11 @@ export function PublicCatalog({
       storeId: store.id,
       eventType: "product_view",
       productId: viewingProduct.id,
+      entry: mode === "bio" ? "bio" : "catalogo",
       isMockup,
       isOwner: isLoggedInStoreOwner(store.id),
     });
-  }, [store?.id, viewingProduct?.id, isMockup]);
+  }, [store?.id, viewingProduct?.id, mode, isMockup]);
 
   /* ── Subscription state ─────────────────────────── */
   const effectiveProductLimit = getEffectiveProductLimit(store);
@@ -2148,6 +2151,7 @@ export function PublicCatalog({
   const [featuredRenderLimit, setFeaturedRenderLimit] = useState(INITIAL_FEATURED_LIMIT);
   const [isCategoryFetching, setIsCategoryFetching] = useState(false);
   const [isPriceFetching, setIsPriceFetching] = useState(false);
+  const [isServerSearching, setIsServerSearching] = useState(false);
   const hasActiveHeroBanner = activeBanners.length > 0;
   const isInitialFilterMountRef = useRef(true);
 
@@ -2359,10 +2363,19 @@ export function PublicCatalog({
 
   // Búsqueda en servidor al escribir en el buscador con debounce
   useEffect(() => {
-    if (isMockup || !store?.slug || allProducts.length >= totalProductsCount) return;
+    if (isMockup || !store?.slug || allProducts.length >= totalProductsCount) {
+      setIsServerSearching(false);
+      return;
+    }
 
     const trimmedQuery = query.trim();
-    if (trimmedQuery.length < 2) return;
+    if (trimmedQuery.length < 2) {
+      setIsServerSearching(false);
+      return;
+    }
+
+    let cancelled = false;
+    setIsServerSearching(true);
 
     const timer = setTimeout(async () => {
       try {
@@ -2374,7 +2387,7 @@ export function PublicCatalog({
           p_search_query: trimmedQuery,
         });
 
-        if (!error && Array.isArray(data) && data.length > 0) {
+        if (!cancelled && !error && Array.isArray(data) && data.length > 0) {
           const newBatch: Product[] = data.map(mapRpcProduct);
 
           setAllProducts((prev) => {
@@ -2385,11 +2398,42 @@ export function PublicCatalog({
         }
       } catch (err) {
         console.error("[serverSearch] Error buscando en servidor:", err);
+      } finally {
+        if (!cancelled) {
+          setIsServerSearching(false);
+        }
       }
     }, 300);
 
-    return () => clearTimeout(timer);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
   }, [query, activeCat, isMockup, store?.slug, allProducts.length, totalProductsCount]);
+
+  // F66 PR 1b: registrar búsqueda normalizada con debounce (~1,2 s) y zero_results
+  const rawFilteredCountRef = useRef(rawFiltered.length);
+  rawFilteredCountRef.current = rawFiltered.length;
+
+  useEffect(() => {
+    if (mode !== "catalog" || isMockup || !store?.id || isServerSearching) return;
+    const normalized = normalizeSearchTerm(query);
+    if (!normalized) return;
+
+    const timer = setTimeout(() => {
+      recordStoreEvent({
+        storeId: store.id,
+        eventType: "search",
+        entry: "catalogo",
+        term: normalized,
+        zeroResults: rawFilteredCountRef.current === 0,
+        isMockup,
+        isOwner: isLoggedInStoreOwner(store.id),
+      });
+    }, 1200);
+
+    return () => clearTimeout(timer);
+  }, [query, mode, isMockup, store?.id, isServerSearching]);
 
   // Consulta en servidor por rango de precios para catálogos grandes (>36 productos)
   const activePriceMin = activePriceFilter ? activePriceFilter[0] : null;
@@ -2723,6 +2767,15 @@ export function PublicCatalog({
         ? `${formatPrice(total)}${hasQuoteItems ? " + artículos a cotizar" : ""}`
         : "A consultar";
     incClicks(store.id);
+    recordStoreEvent({
+      storeId: store.id,
+      eventType: "order_sent",
+      entry: mode === "bio" ? "bio" : "catalogo",
+      items: cartCount,
+      value: total,
+      isMockup,
+      isOwner: isLoggedInStoreOwner(store.id),
+    });
 
     const single = activeSellers.length === 1 ? activeSellers[0] : null;
     const isSingleExtra = single && !single.isMain;

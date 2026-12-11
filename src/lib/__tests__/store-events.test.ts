@@ -1,9 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  STORE_ATTRIBUTION_STORAGE_KEY,
   STORE_SESSION_STORAGE_KEY,
   _resetStoreEventMemorySessionForTests,
+  detectDeviceType,
+  detectTrafficSource,
+  getOrCreateSessionAttribution,
   getOrCreateStoreSessionHash,
   isBotUserAgent,
+  normalizeSearchTerm,
   recordStoreEvent,
   shouldSkipStoreEvent,
 } from "../store-events";
@@ -19,7 +24,7 @@ function createMemoryStorage(initial: Record<string, string> = {}) {
   };
 }
 
-describe("store-events (F66 PR 1)", () => {
+describe("store-events (F66 PR 1 + PR 1b)", () => {
   beforeEach(() => {
     _resetStoreEventMemorySessionForTests();
   });
@@ -61,6 +66,134 @@ describe("store-events (F66 PR 1)", () => {
     });
   });
 
+  describe("detectTrafficSource (F66 PR 1b)", () => {
+    const origin = "https://dizi.idenza.site";
+
+    it("detecta fuentes desde utm_source, fbclid, ttclid y gclid", () => {
+      expect(detectTrafficSource({ search: "?utm_source=instagram", currentOrigin: origin })).toBe("instagram");
+      expect(detectTrafficSource({ search: "?utm_source=IG", currentOrigin: origin })).toBe("instagram");
+      expect(detectTrafficSource({ search: "?utm_source=tiktok", currentOrigin: origin })).toBe("tiktok");
+      expect(detectTrafficSource({ search: "?utm_source=facebook", currentOrigin: origin })).toBe("facebook");
+      expect(detectTrafficSource({ search: "?utm_source=whatsapp", currentOrigin: origin })).toBe("whatsapp");
+      expect(detectTrafficSource({ search: "?utm_source=google", currentOrigin: origin })).toBe("google");
+      expect(detectTrafficSource({ search: "?utm_source=newsletter_xyz", currentOrigin: origin })).toBe("otro");
+      expect(detectTrafficSource({ search: "?fbclid=IwAR123", userAgent: "Mozilla/5.0", currentOrigin: origin })).toBe("facebook");
+      expect(
+        detectTrafficSource({
+          search: "?fbclid=IwAR123",
+          userAgent: "Mozilla/5.0 Instagram 320.0",
+          currentOrigin: origin,
+        }),
+      ).toBe("instagram");
+      expect(detectTrafficSource({ search: "?ttclid=E_C_P_123", currentOrigin: origin })).toBe("tiktok");
+      expect(detectTrafficSource({ search: "?gclid=CjwKCA", currentOrigin: origin })).toBe("google");
+    });
+
+    it("detecta fuentes desde referrers reales de redes y buscadores", () => {
+      expect(detectTrafficSource({ referrer: "https://l.instagram.com/", currentOrigin: origin })).toBe("instagram");
+      expect(detectTrafficSource({ referrer: "https://www.tiktok.com/@tienda", currentOrigin: origin })).toBe("tiktok");
+      expect(detectTrafficSource({ referrer: "https://lm.facebook.com/l.php?u=x", currentOrigin: origin })).toBe("facebook");
+      expect(detectTrafficSource({ referrer: "https://web.whatsapp.com/", currentOrigin: origin })).toBe("whatsapp");
+      expect(detectTrafficSource({ referrer: "https://www.google.com.pe/search?q=zapatos", currentOrigin: origin })).toBe("google");
+      expect(detectTrafficSource({ referrer: "https://blog.ejemplo.com/post", currentOrigin: origin })).toBe("otro");
+    });
+
+    it("ignora referrer interno (ej. /bio/ del mismo origen) y cae a directo o WebView in-app", () => {
+      expect(
+        detectTrafficSource({
+          search: "",
+          referrer: "https://dizi.idenza.site/bio/mi-tienda",
+          userAgent: "Mozilla/5.0 Chrome/125.0",
+          currentOrigin: origin,
+        }),
+      ).toBe("directo");
+
+      expect(
+        detectTrafficSource({
+          search: "",
+          referrer: "",
+          userAgent: "Mozilla/5.0 (Linux; Android 14) Instagram 320.0",
+          currentOrigin: origin,
+        }),
+      ).toBe("instagram");
+
+      expect(
+        detectTrafficSource({
+          search: "",
+          referrer: "",
+          userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/125.0",
+          currentOrigin: origin,
+        }),
+      ).toBe("directo");
+    });
+  });
+
+  describe("detectDeviceType (F66 PR 1b)", () => {
+    it("clasifica celular, tablet y pc correctamente", () => {
+      expect(
+        detectDeviceType(
+          "Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 Chrome/125.0 Mobile Safari/537.36",
+        ),
+      ).toBe("celular");
+      expect(
+        detectDeviceType("Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) Mobile/15E148"),
+      ).toBe("celular");
+      expect(
+        detectDeviceType("Mozilla/5.0 (iPad; CPU OS 17_4 like Mac OS X) AppleWebKit/605.1.15"),
+      ).toBe("tablet");
+      expect(
+        detectDeviceType("Mozilla/5.0 (Linux; Android 13; SM-X200) AppleWebKit/537.36 Chrome/125.0 Safari/537.36"),
+      ).toBe("tablet");
+      expect(
+        detectDeviceType("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/125.0"),
+      ).toBe("pc");
+    });
+  });
+
+  describe("getOrCreateSessionAttribution (1 vez por sesión)", () => {
+    it("fija fuente, dispositivo y entry en la primera página (/bio) y los conserva al pasar a /t", () => {
+      const storage = createMemoryStorage();
+
+      const first = getOrCreateSessionAttribution({
+        entry: "bio",
+        search: "?utm_source=instagram",
+        referrer: "",
+        userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 17_4) Mobile/15E148",
+        currentOrigin: "https://dizi.idenza.site",
+        storage,
+      });
+
+      expect(first).toEqual({ source: "instagram", device: "celular", entry: "bio" });
+      expect(storage.getItem(STORE_ATTRIBUTION_STORAGE_KEY)).toBeTruthy();
+
+      // Al navegar a /t/<slug> sin utm_source ni referrer externo, conserva la atribución original
+      const second = getOrCreateSessionAttribution({
+        entry: "catalogo",
+        search: "",
+        referrer: "https://dizi.idenza.site/bio/mi-tienda",
+        userAgent: "Mozilla/5.0 (Windows NT 10.0)",
+        currentOrigin: "https://dizi.idenza.site",
+        storage,
+      });
+
+      expect(second).toEqual({ source: "instagram", device: "celular", entry: "bio" });
+    });
+  });
+
+  describe("normalizeSearchTerm (F66 PR 1b)", () => {
+    it("normaliza a minúsculas sin tildes, quita símbolos raros, recorta a 40 chars y descarta cortos", () => {
+      expect(normalizeSearchTerm("  Zapatillas!! Niño-Águila #2026  ")).toBe("zapatillas nino aguila 2026");
+      expect(normalizeSearchTerm("Café   Orgánico")).toBe("cafe organico");
+      expect(normalizeSearchTerm("a")).toBeNull();
+      expect(normalizeSearchTerm("   !!!   ")).toBeNull();
+      expect(normalizeSearchTerm("")).toBeNull();
+
+      const longTerm = normalizeSearchTerm("zapatillas deportivas urbanas impermeables tallas grandes peru");
+      expect(longTerm).not.toBeNull();
+      expect(longTerm!.length).toBeLessThanOrEqual(40);
+    });
+  });
+
   describe("isBotUserAgent y shouldSkipStoreEvent", () => {
     it("detecta bots conocidos y permite navegadores reales", () => {
       expect(isBotUserAgent("Mozilla/5.0 (compatible; Googlebot/2.1)")).toBe(true);
@@ -85,21 +218,25 @@ describe("store-events (F66 PR 1)", () => {
   });
 
   describe("recordStoreEvent", () => {
-    it("despacha record_store_event con parámetros exactos y deduplica store_view en la misma sesión", () => {
+    it("despacha record_store_event con atribución (source, device, entry) y deduplica store_view", () => {
       const storage = createMemoryStorage();
       const rpcImpl = vi.fn().mockResolvedValue({ data: null, error: null });
 
       const sent1 = recordStoreEvent({
         storeId: "store-abc",
         eventType: "store_view",
-        userAgent: "Mozilla/5.0 Mobile",
+        entry: "catalogo",
+        search: "?utm_source=instagram",
+        userAgent: "Mozilla/5.0 (iPhone) Mobile",
         storage,
         rpcImpl,
       });
       const sent2 = recordStoreEvent({
         storeId: "store-abc",
         eventType: "store_view",
-        userAgent: "Mozilla/5.0 Mobile",
+        entry: "catalogo",
+        search: "?utm_source=instagram",
+        userAgent: "Mozilla/5.0 (iPhone) Mobile",
         storage,
         rpcImpl,
       });
@@ -112,7 +249,154 @@ describe("store-events (F66 PR 1)", () => {
         p_event_type: "store_view",
         p_session_hash: storage.getItem(STORE_SESSION_STORAGE_KEY),
         p_product_id: null,
+        p_source: "instagram",
+        p_device: "celular",
+        p_entry: "catalogo",
       });
+    });
+
+    it("permite bio_view seguido de store_view en la misma sesión conservando source y entry='bio'", () => {
+      const storage = createMemoryStorage();
+      const rpcImpl = vi.fn().mockResolvedValue({ data: null, error: null });
+
+      expect(
+        recordStoreEvent({
+          storeId: "store-abc",
+          eventType: "bio_view",
+          entry: "bio",
+          search: "?utm_source=tiktok",
+          userAgent: "Mozilla/5.0 (Linux; Android 14) Mobile",
+          storage,
+          rpcImpl,
+        }),
+      ).toBe(true);
+
+      // Segundo bio_view en la misma sesión -> deduplicado
+      expect(
+        recordStoreEvent({
+          storeId: "store-abc",
+          eventType: "bio_view",
+          entry: "bio",
+          search: "",
+          userAgent: "Mozilla/5.0 (Linux; Android 14) Mobile",
+          storage,
+          rpcImpl,
+        }),
+      ).toBe(false);
+
+      // Luego entra a /t/<slug> -> dispara store_view conservando source='tiktok' y entry='bio'
+      expect(
+        recordStoreEvent({
+          storeId: "store-abc",
+          eventType: "store_view",
+          entry: "catalogo",
+          search: "",
+          userAgent: "Mozilla/5.0 (Linux; Android 14) Mobile",
+          storage,
+          rpcImpl,
+        }),
+      ).toBe(true);
+
+      expect(rpcImpl).toHaveBeenCalledTimes(2);
+      expect(rpcImpl).toHaveBeenNthCalledWith(
+        1,
+        "record_store_event",
+        expect.objectContaining({
+          p_event_type: "bio_view",
+          p_source: "tiktok",
+          p_device: "celular",
+          p_entry: "bio",
+        }),
+      );
+      expect(rpcImpl).toHaveBeenNthCalledWith(
+        2,
+        "record_store_event",
+        expect.objectContaining({
+          p_event_type: "store_view",
+          p_source: "tiktok",
+          p_device: "celular",
+          p_entry: "bio",
+        }),
+      );
+    });
+
+    it("envía search normalizado con zero_results y deduplica por término en la sesión", () => {
+      const storage = createMemoryStorage();
+      const rpcImpl = vi.fn().mockResolvedValue({ data: null, error: null });
+
+      expect(
+        recordStoreEvent({
+          storeId: "store-abc",
+          eventType: "search",
+          term: "  Polos Básicos!! ",
+          zeroResults: true,
+          userAgent: "Mozilla/5.0 (Windows NT 10.0)",
+          storage,
+          rpcImpl,
+        }),
+      ).toBe(true);
+
+      // Mismo término ya normalizado -> deduplicado
+      expect(
+        recordStoreEvent({
+          storeId: "store-abc",
+          eventType: "search",
+          term: "polos basicos",
+          zeroResults: true,
+          userAgent: "Mozilla/5.0 (Windows NT 10.0)",
+          storage,
+          rpcImpl,
+        }),
+      ).toBe(false);
+
+      // Término muy corto -> omitido
+      expect(
+        recordStoreEvent({
+          storeId: "store-abc",
+          eventType: "search",
+          term: "a",
+          zeroResults: false,
+          userAgent: "Mozilla/5.0 (Windows NT 10.0)",
+          storage,
+          rpcImpl,
+        }),
+      ).toBe(false);
+
+      expect(rpcImpl).toHaveBeenCalledTimes(1);
+      expect(rpcImpl).toHaveBeenCalledWith(
+        "record_store_event",
+        expect.objectContaining({
+          p_event_type: "search",
+          p_term: "polos basicos",
+          p_zero_results: true,
+        }),
+      );
+    });
+
+    it("envía order_sent con p_items y p_value validados", () => {
+      const storage = createMemoryStorage();
+      const rpcImpl = vi.fn().mockResolvedValue({ data: null, error: null });
+
+      expect(
+        recordStoreEvent({
+          storeId: "store-abc",
+          eventType: "order_sent",
+          items: 3,
+          value: 149.9,
+          userAgent: "Mozilla/5.0 (iPhone) Mobile",
+          storage,
+          rpcImpl,
+        }),
+      ).toBe(true);
+
+      expect(rpcImpl).toHaveBeenCalledWith(
+        "record_store_event",
+        expect.objectContaining({
+          p_event_type: "order_sent",
+          p_items: 3,
+          p_value: 149.9,
+        }),
+      );
     });
 
     it("deduplica product_view por producto pero permite productos distintos y add_to_cart repetidos", () => {
@@ -149,8 +433,6 @@ describe("store-events (F66 PR 1)", () => {
           rpcImpl,
         }),
       ).toBe(true);
-
-      // add_to_cart y whatsapp_click no se bloquean por dedup de sesión completa (el servidor deduplica en 60s)
       expect(
         recordStoreEvent({
           storeId: "store-abc",
@@ -263,7 +545,6 @@ describe("store-events (F66 PR 1)", () => {
         }),
       ).not.toThrow();
 
-      // Dar un tick para confirmar que no hay unhandledRejection
       await Promise.resolve();
       expect(rpcRejected).toHaveBeenCalledTimes(1);
       expect(rpcThrows).toHaveBeenCalledTimes(1);
