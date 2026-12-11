@@ -165,13 +165,31 @@ test.describe("Nivel 2 · Smoke Producción — Panel con cuenta fija zz-smoke (
     const { badResponses, consoleErrors, pageErrors } =
       attachNetworkAndConsoleGuards(page);
 
-    // Bloqueo estricto de escrituras contra Supabase REST y Storage (solo lectura; /auth/v1/ queda libre)
+    // Bloqueo estricto de escrituras contra Supabase REST y Storage:
+    // - Toda escritura (POST/PATCH/PUT/DELETE) a /rest/v1/<tabla> y /storage/v1/* se aborta.
+    // - /auth/v1/* queda libre para login/sesión.
+    // - Para /rest/v1/rpc/* solo se permite una lista blanca explícita de RPCs que el panel
+    //   puede invocar al cargar:
+    //     * claim_trial_rewards (src/routes/admin.dashboard.tsx:74 -> src/lib/trial-rewards.ts:106;
+    //       escribe en store_rewards / plan_expires_at de forma idempotente; aceptable en zz-smoke)
+    //     * check_slug_available (src/routes/admin.configuracion.tsx:229; solo lectura)
+    const ALLOWED_PANEL_LOAD_RPCS = new Set([
+      "claim_trial_rewards",
+      "check_slug_available",
+    ]);
+
     const attemptedWrites: string[] = [];
     const blockWriteRoute = async (route: Parameters<Parameters<Page["route"]>[1]>[0]) => {
       const req = route.request();
       const method = req.method().toUpperCase();
       if (method !== "GET" && method !== "HEAD") {
-        attemptedWrites.push(`${method} ${req.url()}`);
+        const urlObj = new URL(req.url());
+        const rpcMatch = urlObj.pathname.match(/\/rest\/v1\/rpc\/([^/]+)$/);
+        if (method === "POST" && rpcMatch && ALLOWED_PANEL_LOAD_RPCS.has(rpcMatch[1])) {
+          await route.continue();
+          return;
+        }
+        attemptedWrites.push(`${method} ${urlObj.pathname}`);
         await route.abort("blockedbyclient");
         return;
       }
