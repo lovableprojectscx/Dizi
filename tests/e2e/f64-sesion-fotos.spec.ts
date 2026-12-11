@@ -263,7 +263,7 @@ test.describe("F64 · Sesión, hora del dispositivo y subida de fotos", () => {
       mimeType: "image/png",
       buffer: TINY_PNG_BUF,
     });
-    await expect(page.getByText("Logo cargado. Haz clic en Guardar para confirmar.")).toBeVisible();
+    await expect(page.getByText("Logo listo. Pulsa Guardar cambios para aplicarlo.")).toBeVisible();
     await page.getByRole("button", { name: /Guardar/i }).first().click();
 
     await expect(

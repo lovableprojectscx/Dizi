@@ -183,12 +183,16 @@ async function setupAdminMocks(page: Page, opts: MockAdminOptions = {}) {
   };
 
   await page.addInitScript(
-    ({ sess, host }) => {
+    ({ sess, host, storeId }) => {
       const ref = host.split(".")[0];
       localStorage.setItem(`sb-${ref}-auth-token`, JSON.stringify(sess));
       localStorage.setItem("dizi_semilla_notice_dismissed_v1", "1");
+      const todayLima = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Lima" }).format(
+        new Date(),
+      );
+      localStorage.setItem(`dizi_bono_navideno_seen_${storeId}`, todayLima);
     },
-    { sess: session, host: SUPA_HOST },
+    { sess: session, host: SUPA_HOST, storeId: storeData.id },
   );
 
   await page.route(`https://${SUPA_HOST}/**`, async (route) => {
