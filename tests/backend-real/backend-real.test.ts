@@ -591,7 +591,7 @@ describe("Nivel 1 — Contrato contra Supabase local real (PostgREST + Auth + RP
       p_store_id: "s_zz_ci_a",
       p_event_type: "search",
       p_session_hash: "zz_ci_pr2_rls_000001",
-      p_search_term: "termino rls pr2",
+      p_term: "termino rls pr2",
       p_zero_results: true,
     });
     expect(rSearch.error).toBeNull();
