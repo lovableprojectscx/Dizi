@@ -208,3 +208,28 @@ export function shouldShowSemillaNotice(
 
   return expiresMs + GRACE_PERIOD_MS < now.getTime();
 }
+
+/**
+ * Indica si el diálogo único de aviso Semilla está pendiente de mostrarse para esta tienda.
+ * Usado por el layout del panel para evitar abrir dos modales simultáneos (F69).
+ */
+export function isSemillaNoticePending(
+  store: (SemillaNoticeStoreInput & { id?: string }) | null | undefined,
+  config: Pick<AppConfigState, "semillaFin"> | null | undefined,
+  now: Date = new Date(),
+  storage?: Pick<Storage, "getItem"> | null,
+): boolean {
+  if (!store?.id || !config?.semillaFin) return false;
+  if (!shouldShowSemillaNotice(store, config, now)) return false;
+  if (!formatSemillaFin(config) || !formatDayBeforeSemillaFin(config)) return false;
+  if (daysUntilSemillaFin(config, now) === null) return false;
+  const storageKey = getSemillaNoticeStorageKey(store.id, config.semillaFin);
+  const targetStorage =
+    storage !== undefined ? storage : typeof window !== "undefined" ? window.localStorage : null;
+  if (!targetStorage) return true;
+  try {
+    return targetStorage.getItem(storageKey) !== "1";
+  } catch {
+    return true;
+  }
+}

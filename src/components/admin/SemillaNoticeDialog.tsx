@@ -28,6 +28,7 @@ import {
 export interface SemillaNoticeDialogProps {
   store: Store | undefined;
   config: AppConfigState;
+  onDismissed?: () => void;
 }
 
 function readSeenFromStorage(storageKey: string | null): boolean {
@@ -39,7 +40,7 @@ function readSeenFromStorage(storageKey: string | null): boolean {
   }
 }
 
-export function SemillaNoticeDialog({ store, config }: SemillaNoticeDialogProps) {
+export function SemillaNoticeDialog({ store, config, onDismissed }: SemillaNoticeDialogProps) {
   const [dismissedKey, setDismissedKey] = useState<string | null>(null);
 
   const eligible = shouldShowSemillaNotice(store, config);
@@ -69,6 +70,7 @@ export function SemillaNoticeDialog({ store, config }: SemillaNoticeDialogProps)
       // Ignorar errores si el navegador bloquea localStorage
     }
     setDismissedKey(storageKey);
+    onDismissed?.();
   };
 
   if (!isOpen || !fechaFin || !fechaDiaAnterior || daysLeft === null) {

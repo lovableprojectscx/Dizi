@@ -47,9 +47,11 @@ import {
   daysUntilSemillaFin,
   formatSemillaCountdown,
   formatSemillaFin,
+  isSemillaNoticePending,
   shouldShowSemillaNotice,
 } from "@/lib/semilla-notice";
 import { SemillaNoticeDialog } from "@/components/admin/SemillaNoticeDialog";
+import { BonoNavidenoDialog } from "@/components/admin/BonoNavidenoDialog";
 import { supabase } from "@/lib/supabase";
 import {
   Sheet,
@@ -112,6 +114,7 @@ function AdminLayout() {
   const setStore = useApp((s) => s.setCurrentStore);
   const router = useRouter();
   const [isMoreOpen, setIsMoreOpen] = useState(false);
+  const [, setSemillaDismissedTick] = useState(0);
 
   const pathname = useRouterState({ select: (r) => r.location.pathname });
   const isMoreActive =
@@ -167,6 +170,13 @@ function AdminLayout() {
 
   const isClockSkewActive = hasClockSkew || sessionError === "clock_skew";
   const isSessionExpiredActive = !isClockSkewActive && sessionError === "session_expired";
+  const isSemillaDialogPending = store ? isSemillaNoticePending(store, appConfig) : false;
+  const bonoBlockedByHigherPriority =
+    isClockSkewActive ||
+    isSessionExpiredActive ||
+    !store?.active ||
+    Boolean(impersonating) ||
+    isSemillaDialogPending;
 
   const handleClockSkewOrLoginAction = async () => {
     if (isClockSkewActive) {
@@ -457,7 +467,17 @@ function AdminLayout() {
               </Button>
             </div>
           )}
-          <SemillaNoticeDialog store={store} config={appConfig} />
+          <SemillaNoticeDialog
+            store={store}
+            config={appConfig}
+            onDismissed={() => setSemillaDismissedTick((t) => t + 1)}
+          />
+          <BonoNavidenoDialog
+            store={store}
+            config={appConfig}
+            impersonating={Boolean(impersonating)}
+            blockedByHigherPriority={bonoBlockedByHigherPriority}
+          />
           <header className="hidden md:flex h-14 border-b items-center px-3 gap-3 bg-card sticky top-0 z-20">
             <SidebarTrigger />
             <div className="flex-1" />
