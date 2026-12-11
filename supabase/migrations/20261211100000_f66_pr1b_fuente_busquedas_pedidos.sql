@@ -63,7 +63,7 @@ ALTER TABLE public.store_events
 
 ALTER TABLE public.store_events
   ADD CONSTRAINT store_events_device_check
-  CHECK (device IS NULL OR device IN ('celular', 'pc', 'tablet'));
+  CHECK (device IS NULL OR device IN ('celular', 'pc', 'tablet', 'otro'));
 
 ALTER TABLE public.store_events
   DROP CONSTRAINT IF EXISTS store_events_entry_check;
@@ -86,6 +86,7 @@ ALTER TABLE public.store_events
 ALTER TABLE public.store_metrics_daily
   ADD COLUMN IF NOT EXISTS bio_views int NOT NULL DEFAULT 0,
   ADD COLUMN IF NOT EXISTS orders_sent int NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS orders_items int NOT NULL DEFAULT 0,
   ADD COLUMN IF NOT EXISTS orders_value numeric(12,2) NOT NULL DEFAULT 0;
 
 ALTER TABLE public.store_metrics_daily
@@ -101,6 +102,13 @@ ALTER TABLE public.store_metrics_daily
 ALTER TABLE public.store_metrics_daily
   ADD CONSTRAINT store_metrics_daily_orders_sent_check
   CHECK (orders_sent >= 0);
+
+ALTER TABLE public.store_metrics_daily
+  DROP CONSTRAINT IF EXISTS store_metrics_daily_orders_items_check;
+
+ALTER TABLE public.store_metrics_daily
+  ADD CONSTRAINT store_metrics_daily_orders_items_check
+  CHECK (orders_items >= 0);
 
 ALTER TABLE public.store_metrics_daily
   DROP CONSTRAINT IF EXISTS store_metrics_daily_orders_value_check;
@@ -125,7 +133,7 @@ CREATE TABLE IF NOT EXISTS public.store_source_daily (
     'otro',
     'directo'
   )),
-  device text NOT NULL CHECK (device IN ('celular', 'pc', 'tablet')),
+  device text NOT NULL CHECK (device IN ('celular', 'pc', 'tablet', 'otro')),
   entry text NOT NULL DEFAULT 'catalogo' CHECK (entry IN ('bio', 'catalogo')),
   visits int NOT NULL DEFAULT 0 CHECK (visits >= 0),
   bio_views int NOT NULL DEFAULT 0 CHECK (bio_views >= 0),
@@ -244,6 +252,7 @@ DECLARE
   v_entry text := NULL;
   v_term text := NULL;
   v_zero_results boolean := false;
+  v_order_items int := 0;
   v_order_value numeric(12,2) := 0;
 BEGIN
   -- 1. Validar lista blanca de eventos y formato de session_hash (sin filtrar info)
@@ -308,11 +317,11 @@ BEGIN
     END IF;
   END IF;
 
-  -- 4b. Dispositivo (lista blanca; valor fuera de lista -> NULL)
+  -- 4b. Dispositivo (lista blanca; valor fuera de lista -> 'otro')
   IF p_device IS NOT NULL AND length(trim(p_device)) > 0 THEN
     v_device := lower(trim(p_device));
-    IF v_device NOT IN ('celular', 'pc', 'tablet') THEN
-      v_device := NULL;
+    IF v_device NOT IN ('celular', 'pc', 'tablet', 'otro') THEN
+      v_device := 'otro';
     END IF;
   END IF;
 
@@ -350,8 +359,14 @@ BEGIN
     v_zero_results := COALESCE(p_zero_results, false);
   END IF;
 
-  -- 4e. Pedido enviado: valor entre 0 y 100000; fuera de rango se ignora el valor (= 0)
+  -- 4e. Pedido enviado: items entre 0 y 1000, valor entre 0 y 100000; fuera de rango = 0
   IF p_event_type = 'order_sent' THEN
+    IF p_items IS NOT NULL AND p_items >= 0 AND p_items <= 1000 THEN
+      v_order_items := p_items;
+    ELSE
+      v_order_items := 0;
+    END IF;
+
     IF p_value IS NOT NULL AND p_value >= 0 AND p_value <= 100000 THEN
       v_order_value := round(p_value, 2);
     ELSE
@@ -466,6 +481,7 @@ BEGIN
       add_to_cart,
       whatsapp_clicks,
       orders_sent,
+      orders_items,
       orders_value
     )
     VALUES (
@@ -477,6 +493,7 @@ BEGIN
       CASE WHEN p_event_type = 'add_to_cart' THEN 1 ELSE 0 END,
       CASE WHEN p_event_type = 'whatsapp_click' THEN 1 ELSE 0 END,
       CASE WHEN p_event_type = 'order_sent' THEN 1 ELSE 0 END,
+      CASE WHEN p_event_type = 'order_sent' THEN v_order_items ELSE 0 END,
       CASE WHEN p_event_type = 'order_sent' THEN v_order_value ELSE 0 END
     )
     ON CONFLICT (store_id, metric_date) DO UPDATE
@@ -487,6 +504,7 @@ BEGIN
       add_to_cart = public.store_metrics_daily.add_to_cart + EXCLUDED.add_to_cart,
       whatsapp_clicks = public.store_metrics_daily.whatsapp_clicks + EXCLUDED.whatsapp_clicks,
       orders_sent = public.store_metrics_daily.orders_sent + EXCLUDED.orders_sent,
+      orders_items = public.store_metrics_daily.orders_items + EXCLUDED.orders_items,
       orders_value = public.store_metrics_daily.orders_value + EXCLUDED.orders_value;
   END IF;
 
@@ -516,10 +534,8 @@ BEGIN
   END IF;
 
   -- 8c. Resumen diario por fuente, dispositivo y página de entrada (store_source_daily)
-  IF p_event_type IN ('store_view', 'bio_view', 'whatsapp_click')
-     AND v_source IS NOT NULL
-     AND v_device IS NOT NULL
-     AND v_entry IS NOT NULL THEN
+  --     Registra SIEMPRE store_view / bio_view / whatsapp_click con COALESCE seguro
+  IF p_event_type IN ('store_view', 'bio_view', 'whatsapp_click') THEN
     INSERT INTO public.store_source_daily (
       store_id,
       metric_date,
@@ -533,9 +549,9 @@ BEGIN
     VALUES (
       p_store_id,
       v_lima_date,
-      v_source,
-      v_device,
-      v_entry,
+      COALESCE(v_source, 'directo'),
+      COALESCE(v_device, 'otro'),
+      COALESCE(v_entry, 'catalogo'),
       CASE WHEN p_event_type = 'store_view' THEN 1 ELSE 0 END,
       CASE WHEN p_event_type = 'bio_view' THEN 1 ELSE 0 END,
       CASE WHEN p_event_type = 'whatsapp_click' THEN 1 ELSE 0 END
@@ -660,6 +676,7 @@ NOTIFY pgrst, 'reload schema';
 -- 3. Quitar columnas nuevas de store_metrics_daily y store_events:
 -- ALTER TABLE public.store_metrics_daily
 --   DROP COLUMN IF EXISTS orders_value,
+--   DROP COLUMN IF EXISTS orders_items,
 --   DROP COLUMN IF EXISTS orders_sent,
 --   DROP COLUMN IF EXISTS bio_views;
 --

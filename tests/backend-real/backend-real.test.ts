@@ -501,13 +501,62 @@ describe("Nivel 1 — Contrato contra Supabase local real (PostgREST + Auth + RP
     expect(huge.error).toBeNull();
 
     const daily = await pg.query(
-      "SELECT orders_sent, orders_value::numeric::float8 AS orders_value FROM public.store_metrics_daily WHERE store_id = 's_zz_ci_a'",
+      "SELECT orders_sent, orders_items, orders_value::numeric::float8 AS orders_value FROM public.store_metrics_daily WHERE store_id = 's_zz_ci_a'",
     );
     expect(daily.rows[0].orders_sent).toBe(3);
+    expect(daily.rows[0].orders_items).toBe(5);
     expect(daily.rows[0].orders_value).toBeCloseTo(149.9, 2);
+
+    // p_items fuera de rango (> 1000 o negativo) se ignora como 0
+    const badItems = await anonClient.rpc("record_store_event", {
+      p_store_id: "s_zz_ci_a",
+      p_event_type: "order_sent",
+      p_session_hash: "zz_ci_pr1b_ord_000004",
+      p_items: 5000,
+      p_value: 20,
+    });
+    expect(badItems.error).toBeNull();
+    const dailyAfter = await pg.query(
+      "SELECT orders_sent, orders_items, orders_value::numeric::float8 AS orders_value FROM public.store_metrics_daily WHERE store_id = 's_zz_ci_a'",
+    );
+    expect(dailyAfter.rows[0].orders_sent).toBe(4);
+    expect(dailyAfter.rows[0].orders_items).toBe(5);
+    expect(dailyAfter.rows[0].orders_value).toBeCloseTo(169.9, 2);
   });
 
-  it("10. F66 PR 1b: cleanup_old_store_metrics purga store_source_daily y store_search_daily > 13 meses", async () => {
+  it("10. F66 PR 1b: evento sin device ni source suma igual en store_source_daily como (directo, otro, catalogo)", async () => {
+    const noMetaSession = "zz_ci_pr1b_nometa_001";
+
+    const svNoMeta = await anonClient.rpc("record_store_event", {
+      p_store_id: "s_zz_ci_a",
+      p_event_type: "store_view",
+      p_session_hash: noMetaSession,
+    });
+    expect(svNoMeta.error).toBeNull();
+
+    const waNoMeta = await anonClient.rpc("record_store_event", {
+      p_store_id: "s_zz_ci_a",
+      p_event_type: "whatsapp_click",
+      p_session_hash: noMetaSession,
+    });
+    expect(waNoMeta.error).toBeNull();
+
+    const row = await ownerAClient
+      .from("store_source_daily")
+      .select("source, device, entry, visits, bio_views, whatsapp_clicks")
+      .eq("store_id", "s_zz_ci_a")
+      .eq("source", "directo")
+      .eq("device", "otro")
+      .eq("entry", "catalogo");
+
+    expect(row.error).toBeNull();
+    expect(row.data).toHaveLength(1);
+    // Incluye también el store_view del test #3 (llamada legacy sin source/device)
+    expect(row.data![0].visits).toBeGreaterThanOrEqual(2);
+    expect(row.data![0].whatsapp_clicks).toBeGreaterThanOrEqual(1);
+  });
+
+  it("11. F66 PR 1b: cleanup_old_store_metrics purga store_source_daily y store_search_daily > 13 meses", async () => {
     await pg.query(`
       INSERT INTO public.store_source_daily (store_id, metric_date, source, device, entry, visits, bio_views, whatsapp_clicks)
       VALUES ('s_zz_ci_a', CURRENT_DATE - INTERVAL '14 months', 'google', 'pc', 'catalogo', 5, 0, 1)
