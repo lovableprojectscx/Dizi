@@ -50,9 +50,13 @@ se consulta producción (`pg_get_functiondef`, `pg_policies`, `information_schem
 
 ## 4. Reglas para cambiar la base de datos
 
-1. **Respaldo antes de cualquier cambio** en producción (ver encargo Fase 0). Sin respaldo verificado, no se toca.
-2. **Todo cambio de esquema, función o política va como archivo nuevo en `supabase/migrations/`**
-   con nombre `AAAAMMDDHHMMSS_descripcion.sql`. Se aplica con `npx.cmd supabase db query --linked --file supabase/migrations/<archivo>.sql` y se registra con `npx.cmd supabase migration repair --status applied <versión>` (`db push` está bloqueado por el historial de septiembre: no lo uses) para que quede registrado. **Prohibido** aplicar SQL suelto en el SQL Editor o desde scripts de `scratch/`.
+1. **Copia del mismo día antes de cualquier cambio en producción.** Jack corre "Respaldo DIZI" (doble clic) y confirma la carpeta `D:\DIZI-Respaldos\AAAA-MM-DD_HHmm` con "fallidos" solo de archivos conocidos (`s_urbanadropdemo/test_test.txt`). Sin copia del día, no se aplica nada.
+2. **Todo cambio de esquema, función o política va como archivo nuevo en `supabase/migrations/`** con nombre `AAAAMMDDHHMMSS_descripcion.sql`. Los agentes **no** lo aplican: lo aplica Claude, con el OK de Jack en el chat, **antes del merge** de la rama que depende de él, así:
+   a. Revisa el archivo línea por línea contra `pg_get_functiondef` / `information_schema` de producción.
+   b. Lo ejecuta completo dentro de `BEGIN … COMMIT` y en la misma transacción registra en `supabase_migrations.schema_migrations` la **misma versión y nombre del archivo**.
+   c. Verifica tablas, políticas, permisos (`has_table_privilege`, `has_function_privilege`) y una prueba funcional que se deshace sola (bloque `DO` que termina en `RAISE EXCEPTION`).
+   d. Deja constancia en `FUENTE-DE-VERDAD.md` y en el `diseno.md` del F.
+   **Prohibido** aplicar SQL suelto que no exista como archivo de migración en la rama revisada.
 3. Cada migración debe ser **idempotente** (`DROP ... IF EXISTS`, `CREATE OR REPLACE`) y traer al final,
    comentado, el SQL para revertirla.
 4. Funciones `SECURITY DEFINER` siempre con `SET search_path = public, pg_temp`.
@@ -68,6 +72,10 @@ se consulta producción (`pg_get_functiondef`, `pg_policies`, `information_schem
 - **Una regla de negocio vive en un solo lugar.** Si se toca un límite o precio, listar todos los lugares donde
   hoy está duplicado (ver FUENTE-DE-VERDAD §4) y decir cuáles se cambiaron.
 - No cambiar precios, límites de planes, textos comerciales ni promesas de la landing sin orden explícita de Jack.
+- **Regresión obligatoria en todo cambio de código** (además de las pruebas propias del encargo), en `movil-android`:
+  todas las specs `tests/e2e/f6*.spec.ts` existentes en master (F60 diseño, F63/F65 catálogo y carrito, F66 eventos, F67 panel, F68). El informe lista cuántas corrieron y cuántas pasaron; si una falla, se revierte primero.
+- **Catálogo público:** si el cambio toca cualquier archivo que use el catálogo (`src/components/public/**`, `src/lib/public-*`, `src/routes/t.*`, `src/routes/bio.*`, `get_public_store`), capturas antes/después a 375 px de **3 tiendas reales con diseños distintos** (solo lectura, sin tocar sus datos) + 1 `zz-audit-*`. Cualquier diferencia visible no pedida = PARADA.
+- **Datos de producción en el informe:** solo conteos o ejemplos enmascarados. Si el agente no tiene permiso para consultar producción, lo marca NO VERIFICADO y Claude lo verifica.
 
 ## 6. Reglas para documentar
 
@@ -106,6 +114,9 @@ Un archivo `INFORME-<tema>-<fecha>.md` en `encargos/` con:
 9. **Si git push pide autenticación:** detenerse de inmediato y avisar a Jack; el push a ramas lo hace el agente; a master solo entra por PR que Jack fusiona en GitHub. Prohibido ejecutar comandos como `git credential fill`, `credential-wincred`, `cmdkey` o cualquier comando que lea credenciales guardadas. Nunca pidas ni guardes un token o contraseña en archivos o chats.
 10. **Nunca borrar datos de producción con filtros amplios (%texto%); solo por ID o por patrón exacto de prueba.**
 11. **Después de cada push, verificar que GitHub Actions quede en verde.**
+12. **El Paso 0 siempre termina en PARADA,** aunque el encargo diga "corto". No se programa nada sin el OK de Claude.
+13. **Un prompt = un chat = una tarea.** Si un mismo prompt se pega en dos chats, el segundo se detiene al ver que la rama ya existe.
+14. **La prueba en seco debe usar la misma versión mayor que producción** (PostgreSQL 17 hoy); con otra versión, el resultado no vale.
 
 
 
