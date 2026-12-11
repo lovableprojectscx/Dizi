@@ -10,6 +10,7 @@ import {
   hasSeenBonoNavidenoToday,
   isBonoNavidenoActive,
   markBonoNavidenoSeenToday,
+  shouldPreloadBonoNavideno,
   shouldShowBonoNavideno,
   type BonoNavidenoStoreInput,
 } from "@/lib/bono-navideno";
@@ -219,6 +220,75 @@ describe("F69 — Bono navideño (lógica pura)", () => {
       expect(BONO_NAVIDENO_IMAGE_ALT).toContain("S/ 19.95");
       expect(BONO_NAVIDENO_IMAGE_ALT).toContain("S/ 34.95");
       expect(BONO_NAVIDENO_IMAGE_ALT).toContain("24 de diciembre");
+    });
+  });
+
+  describe("E5: Precarga temprana del flyer (shouldPreloadBonoNavideno)", () => {
+    it("precarga cuando la tienda es elegible y no lo vio hoy, o mientras carga la tienda si la promo sigue activa", () => {
+      const storage = makeMemoryStorage();
+      const semilla = makeStore({ id: "s-semilla", plan: "semilla" });
+      expect(
+        shouldPreloadBonoNavideno(semilla, CONFIG_DEFAULT, { now: NOW_ACTIVE, storage }),
+      ).toBe(true);
+
+      // Mientras stores aún no termina de cargar (!store): podría ser elegible
+      expect(
+        shouldPreloadBonoNavideno(undefined, CONFIG_DEFAULT, {
+          now: NOW_ACTIVE,
+          storeId: "s-semilla",
+          storage,
+        }),
+      ).toBe(true);
+    });
+
+    it("NO precarga si ya lo vio hoy, si paga al día, si es interna, si está impersonando o si ya venció", () => {
+      const storage = makeMemoryStorage();
+      markBonoNavidenoSeenToday("s-seen", NOW_ACTIVE, storage);
+
+      expect(
+        shouldPreloadBonoNavideno(makeStore({ id: "s-seen", plan: "semilla" }), CONFIG_DEFAULT, {
+          now: NOW_ACTIVE,
+          storage,
+        }),
+      ).toBe(false);
+      expect(
+        shouldPreloadBonoNavideno(undefined, CONFIG_DEFAULT, {
+          now: NOW_ACTIVE,
+          storeId: "s-seen",
+          storage,
+        }),
+      ).toBe(false);
+      expect(
+        shouldPreloadBonoNavideno(
+          makeStore({
+            id: "s-paid",
+            plan: "pro",
+            subscriptionStatus: "active",
+            planExpiresAt: "2027-01-10T12:00:00Z",
+          }),
+          CONFIG_DEFAULT,
+          { now: NOW_ACTIVE, storage },
+        ),
+      ).toBe(false);
+      expect(
+        shouldPreloadBonoNavideno(makeStore({ id: "s-int", esInterna: true }), CONFIG_DEFAULT, {
+          now: NOW_ACTIVE,
+          storage,
+        }),
+      ).toBe(false);
+      expect(
+        shouldPreloadBonoNavideno(makeStore({ id: "s-imp", plan: "semilla" }), CONFIG_DEFAULT, {
+          impersonating: true,
+          now: NOW_ACTIVE,
+          storage,
+        }),
+      ).toBe(false);
+      expect(
+        shouldPreloadBonoNavideno(makeStore({ id: "s-exp", plan: "semilla" }), CONFIG_DEFAULT, {
+          now: new Date("2026-12-25T00:00:00-05:00"),
+          storage,
+        }),
+      ).toBe(false);
     });
   });
 });

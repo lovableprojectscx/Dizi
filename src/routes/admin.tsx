@@ -52,6 +52,7 @@ import {
 } from "@/lib/semilla-notice";
 import { SemillaNoticeDialog } from "@/components/admin/SemillaNoticeDialog";
 import { BonoNavidenoDialog } from "@/components/admin/BonoNavidenoDialog";
+import { preloadBonoNavidenoImage, shouldPreloadBonoNavideno } from "@/lib/bono-navideno";
 import { supabase } from "@/lib/supabase";
 import {
   Sheet,
@@ -167,6 +168,18 @@ function AdminLayout() {
   const semillaFinFormatted = formatSemillaFin(appConfig);
   const semillaDaysLeft = daysUntilSemillaFin(appConfig);
   const isPhoneValid = store ? validatePhone(store.countryIso || "PE", store.phone).ok : true;
+
+  // F69: Precargar el flyer apenas monta el panel si la tienda podría ser elegible
+  const shouldPreloadBono = shouldPreloadBonoNavideno(store, appConfig, {
+    impersonating: Boolean(impersonating),
+    storeId,
+  });
+
+  useEffect(() => {
+    if (shouldPreloadBono) {
+      preloadBonoNavidenoImage();
+    }
+  }, [shouldPreloadBono]);
 
   const isClockSkewActive = hasClockSkew || sessionError === "clock_skew";
   const isSessionExpiredActive = !isClockSkewActive && sessionError === "session_expired";

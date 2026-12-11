@@ -215,6 +215,14 @@ test.describe("F69 · Popup Bono navideño en el panel", () => {
     await expect(img).toBeVisible();
     await expect(img).toHaveAttribute("src", "/images/promos/bono-navideno-2026.webp");
     await expect(img).toHaveAttribute("alt", /Bono navideño DIZI.*50%/i);
+    await expect(img).toHaveAttribute("decoding", "async");
+    await expect(img).toHaveAttribute("fetchpriority", "high");
+
+    // Verificar contenedor con aspect-ratio 4/5 reservado y precarga en <head>
+    const frame = page.getByTestId("bono-navideno-image-frame");
+    await expect(frame).toBeVisible();
+    const preloadCount = await page.locator('link[rel="preload"][data-preload="bono-navideno"]').count();
+    expect(preloadCount).toBe(1);
 
     // Verificar que la imagen cargó realmente (naturalWidth > 0)
     await expect
