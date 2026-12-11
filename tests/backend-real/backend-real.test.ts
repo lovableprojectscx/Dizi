@@ -77,6 +77,8 @@ describe("Nivel 1 — Contrato contra Supabase local real (PostgREST + Auth + RP
     // Limpiar eventos previos de esta corrida para determinismo
     await pg.query("DELETE FROM public.store_events WHERE store_id = 's_zz_ci_a'");
     await pg.query("DELETE FROM public.store_metrics_daily WHERE store_id = 's_zz_ci_a'");
+    await pg.query("DELETE FROM public.store_source_daily WHERE store_id = 's_zz_ci_a'");
+    await pg.query("DELETE FROM public.store_search_daily WHERE store_id = 's_zz_ci_a'");
     await pg.query("DELETE FROM public.orders WHERE store_id = 's_zz_ci_a'");
 
     ownerAClient = createClient(API_URL, ANON_KEY, {
@@ -294,5 +296,232 @@ describe("Nivel 1 — Contrato contra Supabase local real (PostgREST + Auth + RP
       res.rows,
       `Tablas puente ambiguas detectadas para PostgREST: ${JSON.stringify(res.rows)}`,
     ).toEqual([]);
+  });
+
+  it("7. F66 PR 1b: fuente (whitelist -> otro), entry, bio_view, store_source_daily y RLS", async () => {
+    const bioSession = "zz_ci_pr1b_bio_000001";
+
+    // bio_view con fuente fuera de lista -> debe guardarse como 'otro' y entry='bio'
+    const bioRes1 = await anonClient.rpc("record_store_event", {
+      p_store_id: "s_zz_ci_a",
+      p_event_type: "bio_view",
+      p_session_hash: bioSession,
+      p_source: "red_inventada_999",
+      p_device: "celular",
+      p_entry: "bio",
+    });
+    expect(bioRes1.error).toBeNull();
+
+    // Repetir bio_view en < 30 min -> debe deduplicarse
+    const bioRes2 = await anonClient.rpc("record_store_event", {
+      p_store_id: "s_zz_ci_a",
+      p_event_type: "bio_view",
+      p_session_hash: bioSession,
+      p_source: "red_inventada_999",
+      p_device: "celular",
+      p_entry: "bio",
+    });
+    expect(bioRes2.error).toBeNull();
+
+    // Misma sesión pasa al catálogo -> store_view + whatsapp_click con entry='bio'
+    const svRes = await anonClient.rpc("record_store_event", {
+      p_store_id: "s_zz_ci_a",
+      p_event_type: "store_view",
+      p_session_hash: bioSession,
+      p_source: "red_inventada_999",
+      p_device: "celular",
+      p_entry: "bio",
+    });
+    expect(svRes.error).toBeNull();
+
+    const waRes = await anonClient.rpc("record_store_event", {
+      p_store_id: "s_zz_ci_a",
+      p_event_type: "whatsapp_click",
+      p_session_hash: bioSession,
+      p_source: "red_inventada_999",
+      p_device: "celular",
+      p_entry: "bio",
+    });
+    expect(waRes.error).toBeNull();
+
+    // Dueño A lee su store_source_daily por PostgREST (RLS)
+    const ownerASource = await ownerAClient
+      .from("store_source_daily")
+      .select("source, device, entry, visits, bio_views, whatsapp_clicks")
+      .eq("store_id", "s_zz_ci_a")
+      .eq("source", "otro")
+      .eq("entry", "bio");
+    expect(ownerASource.error).toBeNull();
+    expect(ownerASource.data).toEqual([
+      {
+        source: "otro",
+        device: "celular",
+        entry: "bio",
+        visits: 1,
+        bio_views: 1,
+        whatsapp_clicks: 1,
+      },
+    ]);
+
+    // Dueño B no puede ver store_source_daily de A; anon recibe 42501
+    const ownerBSource = await ownerBClient
+      .from("store_source_daily")
+      .select("source")
+      .eq("store_id", "s_zz_ci_a");
+    expect(ownerBSource.error).toBeNull();
+    expect(ownerBSource.data).toEqual([]);
+
+    const anonSource = await anonClient
+      .from("store_source_daily")
+      .select("source")
+      .eq("store_id", "s_zz_ci_a");
+    expect(anonSource.error?.code).toBe("42501");
+  });
+
+  it("8. F66 PR 1b: búsquedas normalizadas, zero_results, dedup 30 min y RLS en store_search_daily", async () => {
+    const s1 = "zz_ci_pr1b_srch_00001";
+    const s2 = "zz_ci_pr1b_srch_00002";
+
+    const r1 = await anonClient.rpc("record_store_event", {
+      p_store_id: "s_zz_ci_a",
+      p_event_type: "search",
+      p_session_hash: s1,
+      p_source: "instagram",
+      p_device: "celular",
+      p_entry: "catalogo",
+      p_term: "  Zapatillas!! Niño-Águila #2026  ",
+      p_zero_results: true,
+    });
+    expect(r1.error).toBeNull();
+
+    // Repetición del mismo término en misma sesión -> deduplicado
+    const r2 = await anonClient.rpc("record_store_event", {
+      p_store_id: "s_zz_ci_a",
+      p_event_type: "search",
+      p_session_hash: s1,
+      p_source: "instagram",
+      p_device: "celular",
+      p_entry: "catalogo",
+      p_term: "zapatillas nino aguila 2026",
+      p_zero_results: true,
+    });
+    expect(r2.error).toBeNull();
+
+    // Segunda sesión con mismo término y resultados > 0 -> suma searches=2, zero_results=1
+    const r3 = await anonClient.rpc("record_store_event", {
+      p_store_id: "s_zz_ci_a",
+      p_event_type: "search",
+      p_session_hash: s2,
+      p_source: "google",
+      p_device: "pc",
+      p_entry: "catalogo",
+      p_term: "zapatillas nino aguila 2026",
+      p_zero_results: false,
+    });
+    expect(r3.error).toBeNull();
+
+    const ownerASearch = await ownerAClient
+      .from("store_search_daily")
+      .select("term, searches, zero_results")
+      .eq("store_id", "s_zz_ci_a")
+      .eq("term", "zapatillas nino aguila 2026");
+    expect(ownerASearch.error).toBeNull();
+    expect(ownerASearch.data).toEqual([
+      { term: "zapatillas nino aguila 2026", searches: 2, zero_results: 1 },
+    ]);
+
+    const ownerBSearch = await ownerBClient
+      .from("store_search_daily")
+      .select("term")
+      .eq("store_id", "s_zz_ci_a");
+    expect(ownerBSearch.error).toBeNull();
+    expect(ownerBSearch.data).toEqual([]);
+
+    const anonSearch = await anonClient
+      .from("store_search_daily")
+      .select("term")
+      .eq("store_id", "s_zz_ci_a");
+    expect(anonSearch.error?.code).toBe("42501");
+  });
+
+  it("9. F66 PR 1b: order_sent suma valor válido, ignora valores negativos/enormes y deduplica en 60s", async () => {
+    const o1 = "zz_ci_pr1b_ord_000001";
+    const o2 = "zz_ci_pr1b_ord_000002";
+    const o3 = "zz_ci_pr1b_ord_000003";
+
+    const ok1 = await anonClient.rpc("record_store_event", {
+      p_store_id: "s_zz_ci_a",
+      p_event_type: "order_sent",
+      p_session_hash: o1,
+      p_source: "tiktok",
+      p_device: "celular",
+      p_entry: "catalogo",
+      p_items: 3,
+      p_value: 149.9,
+    });
+    expect(ok1.error).toBeNull();
+
+    // Repetición en < 60 s de la misma sesión -> deduplicado
+    const dup1 = await anonClient.rpc("record_store_event", {
+      p_store_id: "s_zz_ci_a",
+      p_event_type: "order_sent",
+      p_session_hash: o1,
+      p_source: "tiktok",
+      p_device: "celular",
+      p_entry: "catalogo",
+      p_items: 3,
+      p_value: 149.9,
+    });
+    expect(dup1.error).toBeNull();
+
+    // Valor negativo -> se ignora el valor (orders_sent +1, orders_value +0)
+    const neg = await anonClient.rpc("record_store_event", {
+      p_store_id: "s_zz_ci_a",
+      p_event_type: "order_sent",
+      p_session_hash: o2,
+      p_source: "tiktok",
+      p_device: "celular",
+      p_entry: "catalogo",
+      p_items: 1,
+      p_value: -50,
+    });
+    expect(neg.error).toBeNull();
+
+    // Valor enorme (> 100000) -> se ignora el valor (orders_sent +1, orders_value +0)
+    const huge = await anonClient.rpc("record_store_event", {
+      p_store_id: "s_zz_ci_a",
+      p_event_type: "order_sent",
+      p_session_hash: o3,
+      p_source: "tiktok",
+      p_device: "celular",
+      p_entry: "catalogo",
+      p_items: 1,
+      p_value: 999999,
+    });
+    expect(huge.error).toBeNull();
+
+    const daily = await pg.query(
+      "SELECT orders_sent, orders_value::numeric::float8 AS orders_value FROM public.store_metrics_daily WHERE store_id = 's_zz_ci_a'",
+    );
+    expect(daily.rows[0].orders_sent).toBe(3);
+    expect(daily.rows[0].orders_value).toBeCloseTo(149.9, 2);
+  });
+
+  it("10. F66 PR 1b: cleanup_old_store_metrics purga store_source_daily y store_search_daily > 13 meses", async () => {
+    await pg.query(`
+      INSERT INTO public.store_source_daily (store_id, metric_date, source, device, entry, visits, bio_views, whatsapp_clicks)
+      VALUES ('s_zz_ci_a', CURRENT_DATE - INTERVAL '14 months', 'google', 'pc', 'catalogo', 5, 0, 1)
+      ON CONFLICT DO NOTHING;
+    `);
+    await pg.query(`
+      INSERT INTO public.store_search_daily (store_id, metric_date, term, searches, zero_results)
+      VALUES ('s_zz_ci_a', CURRENT_DATE - INTERVAL '14 months', 'termino viejo ci', 2, 1)
+      ON CONFLICT DO NOTHING;
+    `);
+
+    const { data, error } = await adminClient.rpc("cleanup_old_store_metrics");
+    expect(error).toBeNull();
+    expect(data.deleted_source_daily).toBeGreaterThanOrEqual(1);
+    expect(data.deleted_search_daily).toBeGreaterThanOrEqual(1);
   });
 });
