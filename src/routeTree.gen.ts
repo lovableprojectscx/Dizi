@@ -32,6 +32,7 @@ import { Route as AdminVendedoresRouteImport } from './routes/admin.vendedores'
 import { Route as AdminReclamacionesRouteImport } from './routes/admin.reclamaciones'
 import { Route as AdminProductosRouteImport } from './routes/admin.productos'
 import { Route as AdminPlanRouteImport } from './routes/admin.plan'
+import { Route as AdminMetricasRouteImport } from './routes/admin.metricas'
 import { Route as AdminMarketingRouteImport } from './routes/admin.marketing'
 import { Route as AdminLinkBioRouteImport } from './routes/admin.link-bio'
 import { Route as AdminEncuestaRouteImport } from './routes/admin.encuesta'
@@ -158,6 +159,11 @@ const AdminPlanRoute = AdminPlanRouteImport.update({
   path: '/plan',
   getParentRoute: () => AdminRoute,
 } as any)
+const AdminMetricasRoute = AdminMetricasRouteImport.update({
+  id: '/metricas',
+  path: '/metricas',
+  getParentRoute: () => AdminRoute,
+} as any)
 const AdminMarketingRoute = AdminMarketingRouteImport.update({
   id: '/marketing',
   path: '/marketing',
@@ -229,6 +235,7 @@ export interface FileRoutesByFullPath {
   '/admin/encuesta': typeof AdminEncuestaRoute
   '/admin/link-bio': typeof AdminLinkBioRoute
   '/admin/marketing': typeof AdminMarketingRoute
+  '/admin/metricas': typeof AdminMetricasRoute
   '/admin/plan': typeof AdminPlanRoute
   '/admin/productos': typeof AdminProductosRoute
   '/admin/reclamaciones': typeof AdminReclamacionesRoute
@@ -262,6 +269,7 @@ export interface FileRoutesByTo {
   '/admin/encuesta': typeof AdminEncuestaRoute
   '/admin/link-bio': typeof AdminLinkBioRoute
   '/admin/marketing': typeof AdminMarketingRoute
+  '/admin/metricas': typeof AdminMetricasRoute
   '/admin/plan': typeof AdminPlanRoute
   '/admin/productos': typeof AdminProductosRoute
   '/admin/reclamaciones': typeof AdminReclamacionesRoute
@@ -298,6 +306,7 @@ export interface FileRoutesById {
   '/admin/encuesta': typeof AdminEncuestaRoute
   '/admin/link-bio': typeof AdminLinkBioRoute
   '/admin/marketing': typeof AdminMarketingRoute
+  '/admin/metricas': typeof AdminMetricasRoute
   '/admin/plan': typeof AdminPlanRoute
   '/admin/productos': typeof AdminProductosRoute
   '/admin/reclamaciones': typeof AdminReclamacionesRoute
@@ -335,6 +344,7 @@ export interface FileRouteTypes {
     | '/admin/encuesta'
     | '/admin/link-bio'
     | '/admin/marketing'
+    | '/admin/metricas'
     | '/admin/plan'
     | '/admin/productos'
     | '/admin/reclamaciones'
@@ -368,6 +378,7 @@ export interface FileRouteTypes {
     | '/admin/encuesta'
     | '/admin/link-bio'
     | '/admin/marketing'
+    | '/admin/metricas'
     | '/admin/plan'
     | '/admin/productos'
     | '/admin/reclamaciones'
@@ -403,6 +414,7 @@ export interface FileRouteTypes {
     | '/admin/encuesta'
     | '/admin/link-bio'
     | '/admin/marketing'
+    | '/admin/metricas'
     | '/admin/plan'
     | '/admin/productos'
     | '/admin/reclamaciones'
@@ -598,6 +610,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminPlanRouteImport
       parentRoute: typeof AdminRoute
     }
+    '/admin/metricas': {
+      id: '/admin/metricas'
+      path: '/metricas'
+      fullPath: '/admin/metricas'
+      preLoaderRoute: typeof AdminMetricasRouteImport
+      parentRoute: typeof AdminRoute
+    }
     '/admin/marketing': {
       id: '/admin/marketing'
       path: '/marketing'
@@ -681,6 +700,7 @@ interface AdminRouteChildren {
   AdminEncuestaRoute: typeof AdminEncuestaRoute
   AdminLinkBioRoute: typeof AdminLinkBioRoute
   AdminMarketingRoute: typeof AdminMarketingRoute
+  AdminMetricasRoute: typeof AdminMetricasRoute
   AdminPlanRoute: typeof AdminPlanRoute
   AdminProductosRoute: typeof AdminProductosRoute
   AdminReclamacionesRoute: typeof AdminReclamacionesRoute
@@ -698,6 +718,7 @@ const AdminRouteChildren: AdminRouteChildren = {
   AdminEncuestaRoute: AdminEncuestaRoute,
   AdminLinkBioRoute: AdminLinkBioRoute,
   AdminMarketingRoute: AdminMarketingRoute,
+  AdminMetricasRoute: AdminMetricasRoute,
   AdminPlanRoute: AdminPlanRoute,
   AdminProductosRoute: AdminProductosRoute,
   AdminReclamacionesRoute: AdminReclamacionesRoute,

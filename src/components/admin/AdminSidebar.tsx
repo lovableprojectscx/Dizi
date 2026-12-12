@@ -32,6 +32,7 @@ import {
   Sparkles,
   LifeBuoy,
   Users,
+  BarChart3,
 } from "lucide-react";
 import { getEffectivePlan } from "@/lib/types";
 
@@ -50,9 +51,18 @@ export function AdminSidebar() {
   const storeId = useApp((s) => s.currentStoreId);
   const store = useApp((s) => s.stores.find((st) => st.id === storeId));
 
+  const effectivePlan = store ? getEffectivePlan(store) : "semilla";
+  const isPro = effectivePlan === "pro" || effectivePlan === "ilimitado";
+
   const section1: NavItem[] = [
     { title: "Inicio", url: "/admin/dashboard", icon: Home },
     { title: "Productos", url: "/admin/productos", icon: Package },
+    {
+      title: "Métricas",
+      url: "/admin/metricas",
+      icon: BarChart3,
+      badge: effectivePlan === "semilla" ? "Pro" : undefined,
+    },
   ];
 
   const section2: NavItem[] = [
@@ -60,9 +70,6 @@ export function AdminSidebar() {
     { title: "Link en Bio", url: "/admin/link-bio", icon: Link2 },
     { title: "Diseño", url: "/admin/diseno", icon: Palette },
   ];
-
-  const effectivePlan = store ? getEffectivePlan(store) : "semilla";
-  const isPro = effectivePlan === "pro" || effectivePlan === "ilimitado";
 
   const section3: NavItem[] = [
     { title: "Configuración", url: "/admin/configuracion", icon: Settings },

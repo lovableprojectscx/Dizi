@@ -39,6 +39,7 @@ import {
   Sparkles,
   PauseCircle,
   Clock,
+  BarChart3,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { getEffectivePlan, PLANS } from "@/lib/types";
@@ -119,6 +120,7 @@ function AdminLayout() {
 
   const pathname = useRouterState({ select: (r) => r.location.pathname });
   const isMoreActive =
+    pathname === "/admin/metricas" ||
     pathname === "/admin/configuracion" ||
     pathname === "/admin/diseno" ||
     pathname === "/admin/vendedores" ||
@@ -565,6 +567,30 @@ function AdminLayout() {
               </SheetHeader>
 
               <div className="grid grid-cols-1 gap-1.5 py-1">
+                <Link
+                  to="/admin/metricas"
+                  onClick={() => setIsMoreOpen(false)}
+                  className="flex items-center justify-between p-3 min-h-[52px] rounded-2xl hover:bg-muted/70 active:bg-muted transition-all border border-transparent hover:border-border"
+                >
+                  <div className="flex items-center gap-3">
+                    <div className="h-10 w-10 rounded-xl bg-indigo-100 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 flex items-center justify-center">
+                      <BarChart3 className="h-5 w-5" />
+                    </div>
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <p className="text-sm font-semibold text-foreground">Métricas</p>
+                        {store && getEffectivePlan(store) === "semilla" ? (
+                          <Badge className="bg-amber-100 text-amber-800 border-amber-200 text-[9px] font-extrabold py-0.5">
+                            Pro
+                          </Badge>
+                        ) : null}
+                      </div>
+                      <p className="text-xs text-muted-foreground">Visitas, productos vistos y clics a WhatsApp</p>
+                    </div>
+                  </div>
+                  <ChevronRight className="h-4 w-4 text-muted-foreground" />
+                </Link>
+
                 <Link
                   to="/admin/configuracion"
                   onClick={() => setIsMoreOpen(false)}
