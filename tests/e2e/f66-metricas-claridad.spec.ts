@@ -252,20 +252,23 @@ test.describe("F66 PR 2c · Claridad y 6 perfiles de negocio (390x844)", () => {
       "De cada 100 visitas, 16 te escribieron por WhatsApp.",
     );
 
-    // "¿Cómo se mide?" cerrado por defecto y botón >= 44px
+    // "¿Cómo se mide?" abierto la primera vez, y después de recargar queda cerrado por defecto
     const toggle = page.getByTestId("metrics-how-it-works-toggle");
     await expect(toggle).toBeVisible();
-    await expect(page.getByTestId("metrics-how-it-works-panel")).toHaveCount(0);
-    const box = await toggle.boundingBox();
-    expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
-
-    await toggle.click();
+    await expect(page.getByTestId("metrics-how-it-works-panel")).toBeVisible();
     await expect(page.getByTestId("metrics-how-it-works-panel")).toContainText(
       "Tus propias visitas no cuentan si tienes la sesión iniciada",
     );
     await expect(page.getByTestId("metrics-how-it-works-panel")).toContainText(
       "No son ventas cobradas; el pago lo coordinas tú",
     );
+    const box = await toggle.boundingBox();
+    expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
+
+    await page.reload();
+    await expect(page.getByTestId("metrics-how-it-works-panel")).toHaveCount(0);
+    await page.getByTestId("metrics-how-it-works-toggle").click();
+    await expect(page.getByTestId("metrics-how-it-works-panel")).toBeVisible();
 
     const shot = savePath("p1-ropa-emprendedor-390x844.png");
     if (shot) await page.screenshot({ path: shot, fullPage: true });
@@ -318,8 +321,10 @@ test.describe("F66 PR 2c · Claridad y 6 perfiles de negocio (390x844)", () => {
     );
     await expect(page.getByTestId("metrics-funnel-card")).toContainText("Pedidos enviados");
     await expect(page.getByTestId("metrics-funnel-card")).not.toContainText("Clics a WhatsApp");
-    await expect(page.getByTestId("metrics-entries-card")).toContainText("Desde tu Link en Bio");
-    await expect(page.getByTestId("metrics-entries-card")).toContainText("Abrieron el catálogo");
+    await expect(page.getByTestId("metrics-entries-card")).toContainText(
+      "Desde tu página de enlaces (Link en Bio)",
+    );
+    await expect(page.getByTestId("metrics-entries-card")).toContainText("Directo a tu catálogo");
 
     // Orden de botones UTM: WhatsApp, Instagram, TikTok, Facebook
     const utmButtons = page.locator('[data-testid^="copy-utm-"]');
@@ -374,11 +379,10 @@ test.describe("F66 PR 2c · Claridad y 6 perfiles de negocio (390x844)", () => {
     // Recomendación neutral + botón "Ver mis enlaces"
     await expect(page.getByTestId("recommendation-high_direct")).toContainText("WhatsApp o QR");
     await expect(page.getByTestId("recommendation-view-links")).toContainText("Ver mis enlaces");
-    // Dispositivo y Cómo entran en 1 línea compacta al ser 100%
+    // Dispositivo en 1 línea compacta al ser 100%; Cómo entran oculto cuando 100% es catálogo
     await expect(page.getByTestId("metrics-devices-card")).toHaveAttribute("data-compact", "true");
     await expect(page.getByTestId("metrics-devices-card")).toContainText("Celular 100%");
-    await expect(page.getByTestId("metrics-entries-card")).toHaveAttribute("data-compact", "true");
-    await expect(page.getByTestId("metrics-entries-card")).toContainText("Abrieron el catálogo 100%");
+    await expect(page.getByTestId("metrics-entries-card")).toHaveCount(0);
     // Texto actualizado en "Productos que casi nadie mira" (sin "en tus redes")
     await expect(page.getByTestId("metrics-least-viewed-card")).toContainText(
       "Revisa su foto y su nombre, o compártelos",
@@ -465,7 +469,7 @@ test.describe("F66 PR 2c · Claridad y 6 perfiles de negocio (390x844)", () => {
     );
     await expect(page.getByTestId("recommendation-copy-store-link")).toBeVisible();
     await expect(page.getByTestId("metrics-whatsapp-rate-hint")).toContainText(
-      "De cada 100 visitas, 19 te escribieron por WhatsApp.",
+      "De tus 16 visitas, 3 te escribieron por WhatsApp.",
     );
 
     const shot = savePath("p5-nueva-trial-2d-390x844.png");
@@ -504,19 +508,15 @@ test.describe("F66 PR 2c · Claridad y 6 perfiles de negocio (390x844)", () => {
     const shot7d = savePath("p6-no-tech-7d-390x844.png");
     if (shot7d) await page.screenshot({ path: shot7d, fullPage: true });
 
-    // Ir a "Por mes" y elegir mes anterior (Nov 2026) -> mensaje claro sin botón compartir
+    // Ir a "Por mes": el selector solo ofrece meses desde el mes de inicio (y si solo hay 1 mes, oculta el gráfico)
     await page.getByTestId("period-tab-month").click();
     const select = page.getByTestId("metrics-month-select");
     const options = await select.locator("option").evaluateAll((els) => els.map((e) => (e as HTMLOptionElement).value));
-    await select.selectOption(options[1]);
-
-    await expect(page.getByTestId("metrics-before-start-state")).toBeVisible();
-    await expect(page.getByTestId("metrics-before-start-state")).toContainText("Sin datos en");
-    await expect(page.getByTestId("metrics-before-start-state")).toContainText(
-      "Empezamos a medir tu tienda el",
-    );
-    await expect(page.getByTestId("empty-copy-store-link")).toHaveCount(0);
-    await expect(page.getByTestId("metrics-utm-share-block")).toHaveCount(0);
+    const expectedStartMonth = start.slice(0, 7);
+    expect(options.every((m) => m >= expectedStartMonth)).toBe(true);
+    if (options.length <= 1) {
+      await expect(page.getByTestId("metrics-monthly-chart")).toHaveCount(0);
+    }
 
     const shotNov = savePath("p6-no-tech-nov2026-390x844.png");
     if (shotNov) await page.screenshot({ path: shotNov, fullPage: false });
