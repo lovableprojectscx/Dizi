@@ -20,6 +20,7 @@ vi.mock("@/lib/supabase", () => ({
 
 import { renderToStaticMarkup } from "react-dom/server";
 import { ProfileHeader } from "../ProfileHeader";
+import { executeProfileShare } from "@/lib/category-link";
 import { PublicCatalog } from "../PublicCatalog";
 import { Store } from "@/lib/types";
 
@@ -162,6 +163,44 @@ describe("F50 v2 - Componente ProfileHeader (Diseño Perfil)", () => {
       expect(htmlMockup).not.toContain('data-testid="profile-info-button"');
       expect(htmlMockup).toContain("rounded-none border-b");
       expect(htmlMockup).not.toContain("sm:aspect-[3/1]");
+    });
+
+    it("F66 PR 3 · ProfileHeader.handleShare limpia utm_source heredado antes de compartir o copiar", async () => {
+      const shareMock = vi.fn().mockResolvedValue(undefined);
+      const writeTextMock = vi.fn().mockResolvedValue(undefined);
+
+      const usedUrl = await executeProfileShare(
+        BASE_STORE,
+        "https://dizi.idenza.site/t/atelier-lua?utm_source=instagram&p=prod-99#catalogo",
+        {
+          share: shareMock,
+          canShare: () => true,
+          clipboard: { writeText: writeTextMock } as unknown as Clipboard,
+        },
+      );
+
+      expect(usedUrl).toBe("https://dizi.idenza.site/t/atelier-lua?p=prod-99#catalogo");
+      expect(shareMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          url: "https://dizi.idenza.site/t/atelier-lua?p=prod-99#catalogo",
+        }),
+      );
+
+      // Fallback portapapeles sin navigator.share también limpia utm_source
+      const fallbackUrl = await executeProfileShare(
+        BASE_STORE,
+        "https://dizi.idenza.site/t/atelier-lua?utm_source=tiktok&p=prod-99#catalogo",
+        {
+          share: undefined as unknown as Navigator["share"],
+          canShare: undefined as unknown as Navigator["canShare"],
+          clipboard: { writeText: writeTextMock } as unknown as Clipboard,
+        },
+      );
+
+      expect(fallbackUrl).toBe("https://dizi.idenza.site/t/atelier-lua?p=prod-99#catalogo");
+      expect(writeTextMock).toHaveBeenCalledWith(
+        "https://dizi.idenza.site/t/atelier-lua?p=prod-99#catalogo",
+      );
     });
   });
 });

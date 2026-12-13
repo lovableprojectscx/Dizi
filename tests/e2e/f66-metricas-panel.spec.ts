@@ -397,7 +397,8 @@ test.describe("F66 PR 2 · Página Métricas en el panel", () => {
     await expect(page.getByTestId("metrics-month-select")).toBeVisible();
     await expect(page.getByTestId("metrics-monthly-chart")).toBeVisible();
 
-    // Copiar enlace UTM Instagram
+    // Abrir bloque opcional de enlaces por red y copiar enlace UTM Instagram
+    await page.getByTestId("metrics-utm-links-toggle").click();
     await page.getByTestId("copy-utm-instagram").click();
     await expect(page.getByTestId("copy-utm-instagram")).toContainText("Copiado");
   });

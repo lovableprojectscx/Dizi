@@ -75,6 +75,8 @@ describe("store-events (F66 PR 1 + PR 1b)", () => {
       expect(detectTrafficSource({ search: "?utm_source=tiktok", currentOrigin: origin })).toBe("tiktok");
       expect(detectTrafficSource({ search: "?utm_source=facebook", currentOrigin: origin })).toBe("facebook");
       expect(detectTrafficSource({ search: "?utm_source=whatsapp", currentOrigin: origin })).toBe("whatsapp");
+      expect(detectTrafficSource({ search: "?utm_source=qr", currentOrigin: origin })).toBe("qr");
+      expect(detectTrafficSource({ search: "?utm_source=QR", currentOrigin: origin })).toBe("qr");
       expect(detectTrafficSource({ search: "?utm_source=google", currentOrigin: origin })).toBe("google");
       expect(detectTrafficSource({ search: "?utm_source=newsletter_xyz", currentOrigin: origin })).toBe("otro");
       expect(detectTrafficSource({ search: "?fbclid=IwAR123", userAgent: "Mozilla/5.0", currentOrigin: origin })).toBe("facebook");
@@ -116,6 +118,16 @@ describe("store-events (F66 PR 1 + PR 1b)", () => {
           currentOrigin: origin,
         }),
       ).toBe("instagram");
+
+      expect(
+        detectTrafficSource({
+          search: "",
+          referrer: "",
+          userAgent:
+            "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/21F90 WAiOS/2.24.11",
+          currentOrigin: origin,
+        }),
+      ).toBe("whatsapp");
 
       expect(
         detectTrafficSource({
@@ -250,6 +262,32 @@ describe("store-events (F66 PR 1 + PR 1b)", () => {
         p_session_hash: storage.getItem(STORE_SESSION_STORAGE_KEY),
         p_product_id: null,
         p_source: "instagram",
+        p_device: "celular",
+        p_entry: "catalogo",
+      });
+    });
+
+    it("envía p_source='qr' cuando la visita entra con ?utm_source=qr (F66 PR 3)", () => {
+      const storage = createMemoryStorage();
+      const rpcImpl = vi.fn().mockResolvedValue({ data: null, error: null });
+
+      const sent = recordStoreEvent({
+        storeId: "store-qr",
+        eventType: "store_view",
+        entry: "catalogo",
+        search: "?utm_source=qr",
+        userAgent: "Mozilla/5.0 (Linux; Android 14; Pixel 7) Chrome/125.0 Mobile",
+        storage,
+        rpcImpl,
+      });
+
+      expect(sent).toBe(true);
+      expect(rpcImpl).toHaveBeenCalledWith("record_store_event", {
+        p_store_id: "store-qr",
+        p_event_type: "store_view",
+        p_session_hash: storage.getItem(STORE_SESSION_STORAGE_KEY),
+        p_product_id: null,
+        p_source: "qr",
         p_device: "celular",
         p_entry: "catalogo",
       });

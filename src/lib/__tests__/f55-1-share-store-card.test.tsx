@@ -226,4 +226,15 @@ describe("F55.1 · ShareStoreCard — Bloque único y compacto para compartir en
     await claimTrialRewards(store.id, supabase);
     expect(claimTrialRewards).toHaveBeenCalledWith(store.id, supabase);
   });
+
+  it("E7 · F66 PR 3: botón 'Enviar por WhatsApp' con utm_source=whatsapp junto al compartir, sin etiquetar Link ni Compartir", () => {
+    for (const count of [4, 2, 0]) {
+      const store = makeStore(count);
+      const html = renderToStaticMarkup(<ShareStoreCard store={store} />);
+      expect(html).toContain('data-testid="share-store-whatsapp-button"');
+      expect(html).toContain("Enviar por WhatsApp");
+      expect(html).toContain("https://wa.me/?text=");
+      expect(html).toContain("utm_source%3Dwhatsapp");
+    }
+  });
 });
