@@ -13,11 +13,15 @@ import { Link } from "@tanstack/react-router";
 import {
   ArrowDown,
   BarChart3,
+  Calendar,
   Check,
+  ChevronDown,
+  ChevronUp,
   Copy,
   Eye,
   EyeOff,
   Globe,
+  HelpCircle,
   Lightbulb,
   Link2,
   Lock,
@@ -47,9 +51,12 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import {
   buildTodayRecommendations,
   buildUtmShareLinks,
+  buildWhatsappRateHint,
   computeStoreMetricsSummary,
   fetchStoreMetricsData,
   formatDateRangeLabel,
+  formatDayMonthEs,
+  formatMonthLabel,
   getAvailableMonths,
   getMetricsAccessTier,
   getMetricsDateRange,
@@ -351,7 +358,7 @@ function UtmShareButtons({
   const links = useMemo(() => buildUtmShareLinks(slug, origin), [slug, origin]);
 
   return (
-    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
       {links.map((item) => {
         const isCopied = copiedId === item.id;
         return (
@@ -464,11 +471,13 @@ function SimpleStoreLinkBlock({
 function TodayActionsBlock({
   recommendations,
   copiedId,
-  onCopyInstagram,
+  onScrollToLinks,
+  onCopyStoreLink,
 }: {
   recommendations: TodayRecommendation[];
   copiedId: string | null;
-  onCopyInstagram: () => void;
+  onScrollToLinks: () => void;
+  onCopyStoreLink: () => void;
 }) {
   if (recommendations.length === 0) return null;
 
@@ -485,7 +494,8 @@ function TodayActionsBlock({
       </CardHeader>
       <CardContent className="grid grid-cols-1 md:grid-cols-2 gap-3">
         {recommendations.map((rec) => {
-          const isInstagramCopied = rec.actionType === "copy_instagram" && copiedId === "instagram_rec";
+          const isStoreLinkCopied =
+            rec.actionType === "copy_store_link" && copiedId === "store_link_rec";
           return (
             <div
               key={rec.id}
@@ -502,19 +512,31 @@ function TodayActionsBlock({
                     {rec.actionLabel}
                   </Link>
                 </Button>
+              ) : rec.actionType === "scroll_links" ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  data-testid="recommendation-view-links"
+                  onClick={onScrollToLinks}
+                  className="min-h-[44px] w-full sm:w-auto self-start font-semibold gap-2"
+                >
+                  <ArrowDown className="h-4 w-4" />
+                  {rec.actionLabel}
+                </Button>
               ) : (
                 <Button
                   type="button"
                   variant="outline"
                   size="sm"
-                  data-testid="recommendation-copy-instagram"
-                  onClick={onCopyInstagram}
+                  data-testid="recommendation-copy-store-link"
+                  onClick={onCopyStoreLink}
                   className="min-h-[44px] w-full sm:w-auto self-start font-semibold gap-2"
                 >
-                  {isInstagramCopied ? (
+                  {isStoreLinkCopied ? (
                     <>
                       <Check className="h-4 w-4 text-emerald-600" />
-                      Copiado
+                      Enlace copiado
                     </>
                   ) : (
                     <>
@@ -563,6 +585,7 @@ export function AdminMetricasPage() {
   const [loading, setLoading] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [howItWorksOpen, setHowItWorksOpen] = useState<boolean>(false);
 
   const tier = useMemo(
     () => getMetricsAccessTier(store, appConfig),
@@ -644,14 +667,12 @@ export function AdminMetricasPage() {
     [markCopied],
   );
 
-  const handleCopyInstagramRecommendation = useCallback(async () => {
+  const handleCopyStoreLinkRecommendation = useCallback(async () => {
     if (!store) return;
-    const links = buildUtmShareLinks(store.slug, getStoreOrigin());
-    const ig = links.find((l) => l.id === "instagram");
-    if (!ig) return;
-    const ok = await copyTextToClipboard(ig.url);
+    const url = buildPublicStoreUrl(store.slug, getStoreOrigin());
+    const ok = await copyTextToClipboard(url);
     if (ok) {
-      markCopied("instagram_rec", "Enlace para Instagram copiado");
+      markCopied("store_link_rec", "Enlace de tu tienda copiado");
     } else {
       toast.error("No se pudo copiar el enlace");
     }
@@ -703,6 +724,27 @@ export function AdminMetricasPage() {
           summary.kpis.ordersValue,
         ].some((m) => m.deltaPct !== null)
     : true;
+
+  const whatsappRateHint = summary
+    ? buildWhatsappRateHint(
+        summary.kpis.storeViews.value,
+        summary.kpis.whatsappClicks.value,
+      )
+    : null;
+
+  const isPrevPeriodBeforeStart = Boolean(
+    summary?.firstMetricDate && range.prevFrom < summary.firstMetricDate,
+  );
+
+  const singleDevice100 =
+    summary && summary.devices.length === 1 && summary.devices[0].pct === 100
+      ? summary.devices[0]
+      : null;
+
+  const singleEntry100 =
+    summary && summary.entries.length === 1 && summary.entries[0].pct === 100
+      ? summary.entries[0]
+      : null;
 
   return (
     <div className="max-w-5xl mx-auto p-4 sm:p-6 space-y-5 pb-24 sm:pb-10">
@@ -813,6 +855,77 @@ export function AdminMetricasPage() {
             </div>
           )}
 
+          {/* Línea discreta "Midiendo desde..." + botón "¿Cómo se mide?" (cerrado por defecto) */}
+          {summary ? (
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                {summary.firstMetricDate ? (
+                  <span
+                    data-testid="metrics-since-date"
+                    className="inline-flex items-center gap-1.5"
+                  >
+                    <Calendar className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+                    Midiendo desde el {formatDayMonthEs(summary.firstMetricDate)}
+                  </span>
+                ) : (
+                  <span />
+                )}
+                <button
+                  type="button"
+                  data-testid="metrics-how-it-works-toggle"
+                  aria-expanded={howItWorksOpen}
+                  onClick={() => setHowItWorksOpen((prev) => !prev)}
+                  className="inline-flex items-center gap-1 min-h-[44px] px-1 text-xs font-semibold text-dizi-indigo hover:underline"
+                >
+                  <HelpCircle className="h-3.5 w-3.5 shrink-0" />
+                  ¿Cómo se mide?
+                  {howItWorksOpen ? (
+                    <ChevronUp className="h-3.5 w-3.5 shrink-0" />
+                  ) : (
+                    <ChevronDown className="h-3.5 w-3.5 shrink-0" />
+                  )}
+                </button>
+              </div>
+
+              {howItWorksOpen ? (
+                <Card
+                  data-testid="metrics-how-it-works-panel"
+                  className="border-border/70 bg-muted/30"
+                >
+                  <CardContent className="p-3.5 sm:p-4">
+                    <ul className="space-y-1.5 text-xs text-muted-foreground leading-relaxed">
+                      <li>
+                        • <span className="font-semibold text-foreground">Visitas:</span> cada vez
+                        que un cliente abre tu catálogo. Tus propias visitas no cuentan si tienes la
+                        sesión iniciada. Si recarga en menos de 30 minutos, cuenta una sola vez.
+                      </li>
+                      <li>
+                        •{" "}
+                        <span className="font-semibold text-foreground">
+                          Productos vistos y Al carrito:
+                        </span>{" "}
+                        cuántas veces abrieron un producto y cuántas lo agregaron al carrito.
+                      </li>
+                      <li>
+                        • <span className="font-semibold text-foreground">WhatsApp:</span> todos
+                        los toques a tus botones de WhatsApp. Incluye los pedidos enviados.
+                      </li>
+                      <li>
+                        • <span className="font-semibold text-foreground">Valor estimado:</span>{" "}
+                        suma de los carritos que te enviaron. No son ventas cobradas; el pago lo
+                        coordinas tú.
+                      </li>
+                      <li>
+                        • <span className="font-semibold text-foreground">Directo:</span> entraron
+                        con tu enlace normal, desde un QR o sin etiqueta de red.
+                      </li>
+                    </ul>
+                  </CardContent>
+                </Card>
+              ) : null}
+            </div>
+          ) : null}
+
           {/* Error de red */}
           {errorMsg ? (
             <Card data-testid="metrics-error" className="border-destructive/40">
@@ -835,7 +948,23 @@ export function AdminMetricasPage() {
 
           {/* Contenido principal */}
           {summary ? (
-            !summary.hasAnyDataInPeriod ? (
+            summary.isBeforeFirstMetricDate && summary.firstMetricDate ? (
+              /* Mes completo anterior al inicio de medición (sin botón de compartir) */
+              <Card
+                data-testid="metrics-before-start-state"
+                className="border-dashed border-border"
+              >
+                <CardContent className="p-5 sm:p-6 text-center space-y-2">
+                  <Calendar className="h-8 w-8 mx-auto text-muted-foreground/70" />
+                  <h2 className="font-heading text-base font-bold text-foreground">
+                    Sin datos en {formatMonthLabel(range.selectedMonth || "")}.
+                  </h2>
+                  <p className="text-sm text-muted-foreground max-w-md mx-auto">
+                    Empezamos a medir tu tienda el {formatDayMonthEs(summary.firstMetricDate)}.
+                  </p>
+                </CardContent>
+              </Card>
+            ) : !summary.hasAnyDataInPeriod ? (
               /* Estado vacío: acción directa con botón + enlaces para redes, ocultando tarjetas/gráficos en 0 */
               <Card data-testid="metrics-empty-state" className="border-dashed border-border">
                 <CardContent className="p-5 sm:p-6 space-y-5">
@@ -901,7 +1030,9 @@ export function AdminMetricasPage() {
                     data-testid="metrics-no-prev-note"
                     className="text-xs text-muted-foreground bg-muted/50 border border-border/60 rounded-lg px-3 py-2"
                   >
-                    Todavía no hay datos del período anterior para comparar.
+                    {isPrevPeriodBeforeStart && summary.firstMetricDate
+                      ? `Todavía no hay datos del período anterior para comparar porque empezamos a medir el ${formatDayMonthEs(summary.firstMetricDate)}.`
+                      : "Todavía no hay datos del período anterior para comparar."}
                   </p>
                 ) : null}
 
@@ -987,6 +1118,7 @@ export function AdminMetricasPage() {
                       period={effectivePeriod}
                       isCurrentMonthPartial={range.isCurrentMonthPartial}
                       hideWhenNoPrev={!hasPreviousPeriodData}
+                      note="Incluidos en WhatsApp"
                     />
                     <KpiCard
                       testId="kpi-orders-value"
@@ -1000,17 +1132,29 @@ export function AdminMetricasPage() {
                       isMoney
                       currencySymbol={currencySymbol}
                       hideWhenNoPrev={!hasPreviousPeriodData}
-                      note="Estimado, según carritos enviados"
+                      note="Carritos enviados (no confirma pago)"
                     />
                   </div>
                 )}
+
+                {/* Línea "¿Voy bien?" bajo las tarjetas cuando hay >= 10 visitas (Emprendedor y Pro) */}
+                {whatsappRateHint ? (
+                  <p
+                    data-testid="metrics-whatsapp-rate-hint"
+                    className="text-xs font-medium text-foreground/90 bg-emerald-50/70 dark:bg-emerald-950/20 border border-emerald-200/70 dark:border-emerald-900/50 rounded-lg px-3 py-2 flex items-center gap-2"
+                  >
+                    <MessageCircle className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+                    <span>{whatsappRateHint}</span>
+                  </p>
+                ) : null}
 
                 {/* Bloque "Qué te conviene hacer hoy" (Pro/prueba, solo si aplica al menos 1 regla) */}
                 {tier === "full" && recommendations.length > 0 ? (
                   <TodayActionsBlock
                     recommendations={recommendations}
                     copiedId={copiedId}
-                    onCopyInstagram={handleCopyInstagramRecommendation}
+                    onScrollToLinks={handleScrollToLinks}
+                    onCopyStoreLink={handleCopyStoreLinkRecommendation}
                   />
                 ) : null}
 
@@ -1025,7 +1169,7 @@ export function AdminMetricasPage() {
                     <CardDescription className="text-xs">
                       {effectivePeriod === "month"
                         ? "Comparativa mensual de los últimos 6 meses"
-                        : `${formatDateRangeLabel(range.from, range.to)} (hora Lima)`}
+                        : `${formatDateRangeLabel(summary.dailySeriesFrom, range.to)} (hora Lima)`}
                     </CardDescription>
                   </CardHeader>
                   <CardContent className="pt-2">
@@ -1082,7 +1226,7 @@ export function AdminMetricasPage() {
                           Recorrido de tus clientes
                         </CardTitle>
                         <CardDescription className="text-xs">
-                          Cómo avanzan desde que abren tu catálogo hasta que te escriben por WhatsApp.
+                          Cómo avanzan desde que abren tu catálogo hasta que te envían un pedido.
                         </CardDescription>
                       </CardHeader>
                       <CardContent className="space-y-3">
@@ -1139,35 +1283,67 @@ export function AdminMetricasPage() {
                         </CardContent>
                       </Card>
 
-                      <Card data-testid="metrics-devices-card" className="border-border/70">
-                        <CardHeader className="pb-2">
-                          <CardTitle className="text-sm font-heading flex items-center gap-2">
-                            <Smartphone className="h-4 w-4 text-dizi-indigo" />
+                      {singleDevice100 ? (
+                        <div
+                          data-testid="metrics-devices-card"
+                          data-compact="true"
+                          className="rounded-xl border border-border/70 bg-card px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs self-start"
+                        >
+                          <span className="inline-flex items-center gap-1.5 text-muted-foreground font-medium">
+                            <Smartphone className="h-3.5 w-3.5 text-dizi-indigo shrink-0" />
                             Desde qué dispositivo
-                          </CardTitle>
-                        </CardHeader>
-                        <CardContent>
-                          <BreakdownList
-                            items={summary.devices}
-                            emptyText="Aún no hay datos de dispositivos."
-                          />
-                        </CardContent>
-                      </Card>
+                          </span>
+                          <span className="font-semibold text-foreground whitespace-nowrap">
+                            {singleDevice100.label} 100% ({formatNumber(singleDevice100.count)})
+                          </span>
+                        </div>
+                      ) : (
+                        <Card data-testid="metrics-devices-card" className="border-border/70">
+                          <CardHeader className="pb-2">
+                            <CardTitle className="text-sm font-heading flex items-center gap-2">
+                              <Smartphone className="h-4 w-4 text-dizi-indigo" />
+                              Desde qué dispositivo
+                            </CardTitle>
+                          </CardHeader>
+                          <CardContent>
+                            <BreakdownList
+                              items={summary.devices}
+                              emptyText="Aún no hay datos de dispositivos."
+                            />
+                          </CardContent>
+                        </Card>
+                      )}
 
-                      <Card data-testid="metrics-entries-card" className="border-border/70">
-                        <CardHeader className="pb-2">
-                          <CardTitle className="text-sm font-heading flex items-center gap-2">
-                            <Link2 className="h-4 w-4 text-dizi-indigo" />
+                      {singleEntry100 ? (
+                        <div
+                          data-testid="metrics-entries-card"
+                          data-compact="true"
+                          className="rounded-xl border border-border/70 bg-card px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs self-start"
+                        >
+                          <span className="inline-flex items-center gap-1.5 text-muted-foreground font-medium">
+                            <Link2 className="h-3.5 w-3.5 text-dizi-indigo shrink-0" />
                             Cómo entran
-                          </CardTitle>
-                        </CardHeader>
-                        <CardContent>
-                          <BreakdownList
-                            items={summary.entries}
-                            emptyText="Aún no hay entradas registradas."
-                          />
-                        </CardContent>
-                      </Card>
+                          </span>
+                          <span className="font-semibold text-foreground whitespace-nowrap">
+                            {singleEntry100.label} 100% ({formatNumber(singleEntry100.count)})
+                          </span>
+                        </div>
+                      ) : (
+                        <Card data-testid="metrics-entries-card" className="border-border/70">
+                          <CardHeader className="pb-2">
+                            <CardTitle className="text-sm font-heading flex items-center gap-2">
+                              <Link2 className="h-4 w-4 text-dizi-indigo" />
+                              Cómo entran
+                            </CardTitle>
+                          </CardHeader>
+                          <CardContent>
+                            <BreakdownList
+                              items={summary.entries}
+                              emptyText="Aún no hay entradas registradas."
+                            />
+                          </CardContent>
+                        </Card>
+                      )}
                     </div>
 
                     {/* Top productos vistos y al carrito */}
@@ -1221,8 +1397,8 @@ export function AdminMetricasPage() {
                             Productos que casi nadie mira
                           </CardTitle>
                           <CardDescription className="text-xs">
-                            Tus productos visibles con menos vistas en este período. Prueba mejorar su
-                            foto o compartirlos en tus redes.
+                            Tus productos visibles con menos vistas en este período. Revisa su foto
+                            y su nombre, o compártelos.
                           </CardDescription>
                         </CardHeader>
                         <CardContent>
