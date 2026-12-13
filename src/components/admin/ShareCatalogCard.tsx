@@ -9,6 +9,7 @@ import React, { useState, useEffect, Suspense } from "react";
 import { Link } from "@tanstack/react-router";
 import QRCode from "qrcode";
 import { toast } from "sonner";
+import { withUtmSource } from "@/lib/category-link";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -55,14 +56,14 @@ export function ShareCatalogCard({
 
   useEffect(() => {
     if (!catalogUrl || !bioUrl) return;
-    QRCode.toDataURL(catalogUrl, {
+    QRCode.toDataURL(withUtmSource(catalogUrl, "qr"), {
       width: 400,
       margin: 1,
       color: { dark: "#0f172a", light: "#ffffff" },
     })
       .then(setCatalogQr)
       .catch(() => {});
-    QRCode.toDataURL(bioUrl, {
+    QRCode.toDataURL(withUtmSource(bioUrl, "qr"), {
       width: 400,
       margin: 1,
       color: { dark: "#0f172a", light: "#ffffff" },

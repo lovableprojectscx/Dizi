@@ -487,6 +487,7 @@ const SOURCE_LABELS: Record<string, string> = {
   facebook: "Facebook",
   whatsapp: "WhatsApp",
   google: "Google",
+  qr: "Código QR",
   directo: "Directo",
   otro: "Otro",
 };
@@ -770,7 +771,7 @@ export function buildTodayRecommendations(
       id: "high_direct",
       title: `El ${directSource.pct}% de tus visitas llegan como «Directo»`,
       description:
-        "Si compartes en redes, usa el enlace de cada red para saber cuál te trae más clientes. Si tus clientes llegan por WhatsApp o QR, es normal que salga Directo.",
+        "Abrieron tu enlace directo o desde un lugar que no muestra el origen. Instagram, Facebook, TikTok, tus QR y los botones de WhatsApp de DIZI se detectan solos.",
       actionType: "scroll_links",
       actionLabel: "Ver mis enlaces",
       directPct: directSource.pct,

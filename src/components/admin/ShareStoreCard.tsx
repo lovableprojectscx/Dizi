@@ -13,6 +13,8 @@ import React, { useState, useEffect, useRef, useMemo, Suspense } from "react";
 import { Link } from "@tanstack/react-router";
 import QRCode from "qrcode";
 import { toast } from "sonner";
+import { withUtmSource } from "@/lib/category-link";
+import { WhatsAppIcon } from "@/components/icons/WhatsAppIcon";
 import {
   Share2,
   Copy,
@@ -61,7 +63,12 @@ export function ShareStoreCard({ store, className }: ShareStoreCardProps) {
     ? window.location.origin
     : "https://dizi.la";
   const catalogUrl = `${origin}/t/${store.slug}`;
+  const whatsappCatalogUrl = withUtmSource(catalogUrl, "whatsapp");
+  const qrCatalogUrl = withUtmSource(catalogUrl, "qr");
   const shareText = `¡Ya tenemos nuestro catálogo! 🎉 Mira todos nuestros productos y pide por WhatsApp aquí: ${catalogUrl}`;
+  const whatsappShareUrl = `https://wa.me/?text=${encodeURIComponent(
+    `¡Mira nuestro catálogo digital de ${store.name}! 🛍️ Pide por WhatsApp aquí: ${whatsappCatalogUrl}`,
+  )}`;
 
   // Productos con foto real
   const eligibleProducts = useMemo(() => {
@@ -80,15 +87,15 @@ export function ShareStoreCard({ store, className }: ShareStoreCardProps) {
 
   // Generar QR para el diálogo de QR
   useEffect(() => {
-    if (!catalogUrl) return;
-    QRCode.toDataURL(catalogUrl, {
+    if (!qrCatalogUrl) return;
+    QRCode.toDataURL(qrCatalogUrl, {
       width: 400,
       margin: 1,
       color: { dark: "#0f172a", light: "#ffffff" },
     })
       .then(setQrDataUrl)
       .catch(() => {});
-  }, [catalogUrl]);
+  }, [qrCatalogUrl]);
 
   // Cargar recursos y dibujar miniatura en canvas (solo cuando hay >= 3 productos)
   useEffect(() => {
@@ -322,20 +329,37 @@ export function ShareStoreCard({ store, className }: ShareStoreCardProps) {
                 </p>
               </div>
 
-              <Button
-                type="button"
-                onClick={handleMainShare}
-                disabled={sharing}
-                data-testid="main-share-button"
-                className="w-full sm:w-auto min-h-[42px] px-5 rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground font-bold text-[14px] sm:text-[15px] shadow-xs gap-2 transition-all cursor-pointer"
-              >
-                {sharing ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <Share2 className="h-4 w-4" />
-                )}
-                <span>Compartir</span>
-              </Button>
+              <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2">
+                <Button
+                  type="button"
+                  onClick={handleMainShare}
+                  disabled={sharing}
+                  data-testid="main-share-button"
+                  className="w-full sm:w-auto min-h-[42px] px-5 rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground font-bold text-[14px] sm:text-[15px] shadow-xs gap-2 transition-all cursor-pointer"
+                >
+                  {sharing ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Share2 className="h-4 w-4" />
+                  )}
+                  <span>Compartir</span>
+                </Button>
+                <Button
+                  asChild
+                  variant="outline"
+                  className="w-full sm:w-auto min-h-[42px] px-4 rounded-xl border-emerald-600/40 bg-emerald-50/70 hover:bg-emerald-100/80 text-emerald-800 hover:text-emerald-900 dark:border-emerald-700/50 dark:bg-emerald-950/30 dark:text-emerald-300 dark:hover:bg-emerald-950/50 font-semibold text-[13px] sm:text-[14px] shadow-none gap-2 transition-all cursor-pointer"
+                >
+                  <a
+                    href={whatsappShareUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    data-testid="share-store-whatsapp-button"
+                  >
+                    <WhatsAppIcon className="h-4 w-4 shrink-0" />
+                    <span>Enviar por WhatsApp</span>
+                  </a>
+                </Button>
+              </div>
             </div>
           </div>
         ) : (
@@ -344,38 +368,55 @@ export function ShareStoreCard({ store, className }: ShareStoreCardProps) {
             <p className="text-[13px] font-medium text-muted-foreground leading-snug">
               Envía el enlace directo a tus clientes por WhatsApp o redes sociales
             </p>
-            {hasZeroProducts ? (
+            <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2 shrink-0">
+              {hasZeroProducts ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={handleMainShare}
+                  disabled={sharing}
+                  data-testid="main-share-button"
+                  className="w-full sm:w-auto min-h-[42px] px-5 rounded-xl border-border/80 bg-background hover:bg-muted text-foreground font-semibold text-[14px] sm:text-[15px] shadow-none gap-2 shrink-0 transition-all cursor-pointer"
+                >
+                  {sharing ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Share2 className="h-4 w-4" />
+                  )}
+                  <span>Compartir</span>
+                </Button>
+              ) : (
+                <Button
+                  type="button"
+                  onClick={handleMainShare}
+                  disabled={sharing}
+                  data-testid="main-share-button"
+                  className="w-full sm:w-auto min-h-[42px] px-5 rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground font-bold text-[14px] sm:text-[15px] shadow-xs gap-2 shrink-0 transition-all cursor-pointer"
+                >
+                  {sharing ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Share2 className="h-4 w-4" />
+                  )}
+                  <span>Compartir</span>
+                </Button>
+              )}
               <Button
-                type="button"
+                asChild
                 variant="outline"
-                onClick={handleMainShare}
-                disabled={sharing}
-                data-testid="main-share-button"
-                className="w-full sm:w-auto min-h-[42px] px-5 rounded-xl border-border/80 bg-background hover:bg-muted text-foreground font-semibold text-[14px] sm:text-[15px] shadow-none gap-2 shrink-0 transition-all cursor-pointer"
+                className="w-full sm:w-auto min-h-[42px] px-4 rounded-xl border-emerald-600/40 bg-emerald-50/70 hover:bg-emerald-100/80 text-emerald-800 hover:text-emerald-900 dark:border-emerald-700/50 dark:bg-emerald-950/30 dark:text-emerald-300 dark:hover:bg-emerald-950/50 font-semibold text-[13px] sm:text-[14px] shadow-none gap-2 shrink-0 transition-all cursor-pointer"
               >
-                {sharing ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <Share2 className="h-4 w-4" />
-                )}
-                <span>Compartir</span>
+                <a
+                  href={whatsappShareUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  data-testid="share-store-whatsapp-button"
+                >
+                  <WhatsAppIcon className="h-4 w-4 shrink-0" />
+                  <span>Enviar por WhatsApp</span>
+                </a>
               </Button>
-            ) : (
-              <Button
-                type="button"
-                onClick={handleMainShare}
-                disabled={sharing}
-                data-testid="main-share-button"
-                className="w-full sm:w-auto min-h-[42px] px-5 rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground font-bold text-[14px] sm:text-[15px] shadow-xs gap-2 shrink-0 transition-all cursor-pointer"
-              >
-                {sharing ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <Share2 className="h-4 w-4" />
-                )}
-                <span>Compartir</span>
-              </Button>
-            )}
+            </div>
           </div>
         )}
 

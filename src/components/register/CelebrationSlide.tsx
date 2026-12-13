@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { Check, Copy, ExternalLink, PackagePlus, Share2, Sparkles } from "lucide-react";
 import { WhatsAppIcon } from "@/components/icons/WhatsAppIcon";
 import { DIZI_SUPPORT_PHONE, buildWaUrl } from "@/lib/whatsapp";
+import { withUtmSource } from "@/lib/category-link";
 import { PLANS, type PlanId } from "@/lib/types";
 import { toast } from "sonner";
 
@@ -44,8 +45,9 @@ export function CelebrationSlide({
     }
   };
 
+  const whatsappPublicUrl = withUtmSource(publicUrl, "whatsapp");
   const whatsappShareUrl = `https://wa.me/?text=${encodeURIComponent(
-    `¡Ya tengo mi catálogo digital de ${storeName}! Míralo aquí: ${publicUrl}`,
+    `¡Ya tengo mi catálogo digital de ${storeName}! Míralo aquí: ${whatsappPublicUrl}`,
   )}`;
 
   const cleanName = storeName.trim() || "Tu negocio";
