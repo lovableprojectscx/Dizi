@@ -11,9 +11,12 @@ import {
   fetchAllPaginated,
   formatDateRangeLabel,
   formatDayMonthEs,
+  formatLimaTimeHHMM,
   getAvailableMonths,
   getMetricsAccessTier,
   getMetricsDateRange,
+  getPartialMeasuredDaysInfo,
+  shouldShowEntriesBreakdown,
   shiftDateKey,
   type StoreMetricsPayload,
 } from "@/lib/store-metrics";
@@ -259,8 +262,18 @@ describe("F66 PR 2 — store-metrics (compuerta, Lima, cálculos y paginación)"
       expect(summary.devices[0]).toMatchObject({ key: "celular", label: "Celular", count: 90, pct: 90 });
       expect(summary.entries).toEqual(
         expect.arrayContaining([
-          expect.objectContaining({ key: "bio", label: "Desde tu Link en Bio", count: 60, pct: 60 }),
-          expect.objectContaining({ key: "catalogo", label: "Abrieron el catálogo", count: 40, pct: 40 }),
+          expect.objectContaining({
+            key: "bio",
+            label: "Desde tu página de enlaces (Link en Bio)",
+            count: 60,
+            pct: 60,
+          }),
+          expect.objectContaining({
+            key: "catalogo",
+            label: "Directo a tu catálogo",
+            count: 40,
+            pct: 40,
+          }),
         ]),
       );
       expect(summary.funnel.map((f) => [f.key, f.count, f.pctOfVisits])).toEqual([
@@ -679,10 +692,12 @@ describe("F66 PR 2 — store-metrics (compuerta, Lima, cálculos y paginación)"
       expect(ordersStep.count).toBe(48);
     });
 
-    it("Línea '¿Voy bien?': oculta con 9 visitas y visible con 10 visitas", () => {
+    it("Línea '¿Voy bien?': oculta con 9 visitas, conteo exacto < 100 y por cada 100 con >= 100", () => {
       expect(buildWhatsappRateHint(9, 3)).toBeNull();
-      expect(buildWhatsappRateHint(10, 2)).toBe("De cada 100 visitas, 20 te escribieron por WhatsApp.");
+      expect(buildWhatsappRateHint(10, 2)).toBe("De tus 10 visitas, 2 te escribieron por WhatsApp.");
+      expect(buildWhatsappRateHint(14, 3)).toBe("De tus 14 visitas, 3 te escribieron por WhatsApp.");
       expect(buildWhatsappRateHint(146, 24)).toBe("De cada 100 visitas, 16 te escribieron por WhatsApp.");
+      expect(buildWhatsappRateHint(150, 24)).toBe("De cada 100 visitas, 16 te escribieron por WhatsApp.");
     });
 
     it("Recomendaciones frontera: 19 vs 20 visitas y Directo 40% vs 41%", () => {
@@ -740,6 +755,132 @@ describe("F66 PR 2 — store-metrics (compuerta, Lima, cálculos y paginación)"
       const links = buildUtmShareLinks("mi-tienda", "https://dizi.idenza.site");
       expect(links.map((l) => l.id)).toEqual(["whatsapp", "instagram", "tiktok", "facebook"]);
       expect(links.map((l) => l.label)).toEqual(["WhatsApp", "Instagram", "TikTok", "Facebook"]);
+    });
+  });
+
+  describe("F66 PR 2e — Meses desde inicio, nota días medidos, Cómo entran y hora Lima", () => {
+    it("Meses disponibles y serie mensual solo incluyen meses desde firstMetricDate", () => {
+      const dec13 = new Date("2026-12-13T17:00:00Z");
+
+      // Inicio 8 dic -> solo Dic 2026
+      const decMonths = getAvailableMonths(dec13, 12, "2026-12-08");
+      expect(decMonths.map((m) => m.key)).toEqual(["2026-12"]);
+
+      // Inicio 15 nov -> Nov 2026 y Dic 2026
+      const novMonths = getAvailableMonths(dec13, 12, "2026-11-15");
+      expect(novMonths.map((m) => m.key)).toEqual(["2026-12", "2026-11"]);
+
+      // Sin firstMetricDate -> los 12 meses
+      expect(getAvailableMonths(dec13, 12, null)).toHaveLength(12);
+
+      const decRange = getMetricsDateRange("month", "2026-12", dec13);
+      const summary1Month = computeStoreMetricsSummary(
+        {
+          daily: [{ metric_date: "2026-12-08", store_views: 30, whatsapp_clicks: 5 }],
+          products: [],
+          sources: [],
+          searches: [],
+          firstMetricDate: "2026-12-08",
+        },
+        decRange,
+        [],
+        dec13,
+      );
+      expect(summary1Month.monthlySeries.map((m) => m.monthKey)).toEqual(["2026-12"]);
+
+      const summary2Months = computeStoreMetricsSummary(
+        {
+          daily: [
+            { metric_date: "2026-11-20", store_views: 40, whatsapp_clicks: 6 },
+            { metric_date: "2026-12-10", store_views: 55, whatsapp_clicks: 9 },
+          ],
+          products: [],
+          sources: [],
+          searches: [],
+          firstMetricDate: "2026-11-20",
+        },
+        decRange,
+        [],
+        dec13,
+      );
+      expect(summary2Months.monthlySeries.map((m) => m.monthKey)).toEqual(["2026-11", "2026-12"]);
+    });
+
+    it("Nota de días medidos en 7d y 30d cuando el período empieza antes de firstMetricDate", () => {
+      const dec13 = new Date("2026-12-13T17:00:00Z");
+      const r7 = getMetricsDateRange("7d", undefined, dec13); // 2026-12-07..2026-12-13
+      const r30 = getMetricsDateRange("30d", undefined, dec13); // 2026-11-14..2026-12-13
+      const rMonth = getMetricsDateRange("month", "2026-12", dec13);
+
+      // Inicio 8 dic -> 6 días medidos en 7d y 30d
+      expect(getPartialMeasuredDaysInfo(r7, "2026-12-08")).toEqual({
+        daysCount: 6,
+        firstMetricDate: "2026-12-08",
+        message: "Solo hay 6 días medidos (desde el 8 de dic)",
+      });
+      expect(getPartialMeasuredDaysInfo(r30, "2026-12-08")?.message).toBe(
+        "Solo hay 6 días medidos (desde el 8 de dic)",
+      );
+
+      // Inicio hoy (13 dic) -> singular "1 día medido"
+      expect(getPartialMeasuredDaysInfo(r7, "2026-12-13")?.message).toBe(
+        "Solo hay 1 día medido (desde el 13 de dic)",
+      );
+
+      // Inicio 1 dic -> 7d completo (null), 30d parcial (13 días)
+      expect(getPartialMeasuredDaysInfo(r7, "2026-12-01")).toBeNull();
+      expect(getPartialMeasuredDaysInfo(r30, "2026-12-01")?.message).toBe(
+        "Solo hay 13 días medidos (desde el 1 de dic)",
+      );
+
+      // En "Por mes" nunca aplica
+      expect(getPartialMeasuredDaysInfo(rMonth, "2026-12-08")).toBeNull();
+    });
+
+    it("'Cómo entran': oculto si 100% catálogo y visible si hay visitas desde Link en Bio", () => {
+      const dec13 = new Date("2026-12-13T17:00:00Z");
+      const r7 = getMetricsDateRange("7d", undefined, dec13);
+
+      const onlyCatalog = computeStoreMetricsSummary(
+        {
+          daily: [{ metric_date: "2026-12-13", store_views: 20, whatsapp_clicks: 3 }],
+          products: [],
+          sources: [
+            { source: "directo", device: "celular", entry: "catalogo", visits: 20, bio_views: 0, whatsapp_clicks: 3 },
+          ],
+          searches: [],
+        },
+        r7,
+        [],
+        dec13,
+      );
+      expect(shouldShowEntriesBreakdown(onlyCatalog.entries)).toBe(false);
+      expect(shouldShowEntriesBreakdown([])).toBe(false);
+
+      const withBio = computeStoreMetricsSummary(
+        {
+          daily: [{ metric_date: "2026-12-13", store_views: 25, bio_views: 10, whatsapp_clicks: 4 }],
+          products: [],
+          sources: [
+            { source: "instagram", device: "celular", entry: "bio", visits: 10, bio_views: 10, whatsapp_clicks: 2 },
+            { source: "directo", device: "celular", entry: "catalogo", visits: 15, bio_views: 0, whatsapp_clicks: 2 },
+          ],
+          searches: [],
+        },
+        r7,
+        [],
+        dec13,
+      );
+      expect(shouldShowEntriesBreakdown(withBio.entries)).toBe(true);
+      expect(withBio.entries.map((e) => e.label)).toEqual([
+        "Directo a tu catálogo",
+        "Desde tu página de enlaces (Link en Bio)",
+      ]);
+    });
+
+    it("formatLimaTimeHHMM formatea siempre en America/Lima 24h", () => {
+      expect(formatLimaTimeHHMM(new Date("2026-12-13T17:05:00Z"))).toBe("12:05");
+      expect(formatLimaTimeHHMM(new Date("2026-12-14T05:05:00Z"))).toBe("00:05");
     });
   });
 });

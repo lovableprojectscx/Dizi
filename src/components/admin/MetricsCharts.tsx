@@ -41,25 +41,29 @@ export default function MetricsCharts({
             data={monthlySeries}
             margin={{ top: 8, right: 8, left: -18, bottom: 0 }}
           >
-            <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" vertical={false} />
+            <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
             <XAxis
               dataKey="label"
-              tick={{ fontSize: 11, fill: "hsl(var(--muted-foreground))" }}
+              tick={{ fontSize: 11, fill: "var(--muted-foreground)" }}
               tickLine={false}
               axisLine={false}
             />
             <YAxis
               allowDecimals={false}
-              tick={{ fontSize: 11, fill: "hsl(var(--muted-foreground))" }}
+              tick={{ fontSize: 11, fill: "var(--muted-foreground)" }}
               tickLine={false}
               axisLine={false}
             />
             <Tooltip
+              wrapperStyle={{ zIndex: 30 }}
               contentStyle={{
-                backgroundColor: "hsl(var(--card))",
-                borderColor: "hsl(var(--border))",
+                backgroundColor: "var(--card)",
+                color: "var(--card-foreground)",
+                border: "1px solid var(--border)",
                 borderRadius: "12px",
                 fontSize: "12px",
+                boxShadow: "0 8px 24px rgba(15, 23, 42, 0.12)",
+                opacity: 1,
               }}
             />
             <Legend wrapperStyle={{ fontSize: "12px", paddingTop: "8px" }} />
@@ -102,26 +106,30 @@ export default function MetricsCharts({
               <stop offset="95%" stopColor="#16A34A" stopOpacity={0.02} />
             </linearGradient>
           </defs>
-          <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" vertical={false} />
+          <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
           <XAxis
             dataKey="label"
-            tick={{ fontSize: 11, fill: "hsl(var(--muted-foreground))" }}
+            tick={{ fontSize: 11, fill: "var(--muted-foreground)" }}
             tickLine={false}
             axisLine={false}
             minTickGap={16}
           />
           <YAxis
             allowDecimals={false}
-            tick={{ fontSize: 11, fill: "hsl(var(--muted-foreground))" }}
+            tick={{ fontSize: 11, fill: "var(--muted-foreground)" }}
             tickLine={false}
             axisLine={false}
           />
           <Tooltip
+            wrapperStyle={{ zIndex: 30 }}
             contentStyle={{
-              backgroundColor: "hsl(var(--card))",
-              borderColor: "hsl(var(--border))",
+              backgroundColor: "var(--card)",
+              color: "var(--card-foreground)",
+              border: "1px solid var(--border)",
               borderRadius: "12px",
               fontSize: "12px",
+              boxShadow: "0 8px 24px rgba(15, 23, 42, 0.12)",
+              opacity: 1,
             }}
           />
           <Legend wrapperStyle={{ fontSize: "12px", paddingTop: "8px" }} />

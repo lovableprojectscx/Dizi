@@ -160,6 +160,17 @@ async function setupMetricsMocks(page: Page, opts: MockOpts = {}) {
     ? []
     : [
         {
+          metric_date: shiftDateKey(today, -35),
+          store_views: 55,
+          bio_views: 15,
+          product_views: 40,
+          add_to_cart: 10,
+          whatsapp_clicks: 6,
+          orders_sent: 2,
+          orders_items: 4,
+          orders_value: 180.0,
+        },
+        {
           metric_date: shiftDateKey(today, -10),
           store_views: 80,
           bio_views: 20,

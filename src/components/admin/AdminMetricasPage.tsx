@@ -56,10 +56,13 @@ import {
   fetchStoreMetricsData,
   formatDateRangeLabel,
   formatDayMonthEs,
+  formatLimaTimeHHMM,
   formatMonthLabel,
   getAvailableMonths,
   getMetricsAccessTier,
   getMetricsDateRange,
+  getPartialMeasuredDaysInfo,
+  shouldShowEntriesBreakdown,
   type BreakdownItem,
   type KpiMetric,
   type MetricsPeriod,
@@ -281,9 +284,9 @@ function BreakdownList({
     <div className="space-y-3">
       {items.map((item) => (
         <div key={item.key} className="space-y-1">
-          <div className="flex items-center justify-between gap-2 text-sm">
-            <span className="font-medium text-foreground truncate">{item.label}</span>
-            <span className="text-xs font-semibold text-muted-foreground whitespace-nowrap">
+          <div className="flex items-baseline justify-between gap-2 text-sm">
+            <span className="font-medium text-foreground leading-snug">{item.label}</span>
+            <span className="text-xs font-semibold text-muted-foreground whitespace-nowrap shrink-0">
               {formatNumber(item.count)} ({item.pct}%)
             </span>
           </div>
@@ -333,7 +336,9 @@ function TopProductsList({
               className="h-11 w-11 rounded-lg object-cover border border-border/60 bg-muted shrink-0"
             />
             <div className="min-w-0 flex-1">
-              <p className="text-sm font-semibold text-foreground truncate">{item.name}</p>
+              <p className="text-sm font-semibold text-foreground line-clamp-2 leading-snug">
+                {item.name}
+              </p>
               <p className="text-xs text-muted-foreground">
                 {formatNumber(count)} {label}
               </p>
@@ -570,22 +575,31 @@ function MetricsLoadingSkeleton() {
   );
 }
 
+const HOW_IT_WORKS_SEEN_KEY = "dizi_metrics_how_it_works_seen_v1";
+const METRICS_TOAST_CLASS = "mb-[72px] md:mb-0";
+
+function readHowItWorksInitialOpen(): boolean {
+  try {
+    if (typeof window === "undefined") return false;
+    return window.localStorage.getItem(HOW_IT_WORKS_SEEN_KEY) !== "1";
+  } catch {
+    return false;
+  }
+}
+
 export function AdminMetricasPage() {
   const storeId = useApp((s) => s.currentStoreId);
   const store = useApp((s) => s.stores.find((st) => st.id === storeId));
   const isValidating = useApp((s) => s.isValidating);
   const appConfig = useAppConfig();
 
-  const availableMonths = useMemo(() => getAvailableMonths(new Date(), 12), []);
   const [period, setPeriod] = useState<MetricsPeriod>("7d");
-  const [selectedMonth, setSelectedMonth] = useState<string>(
-    availableMonths[0]?.key || "",
-  );
   const [payload, setPayload] = useState<StoreMetricsPayload | null>(null);
   const [loading, setLoading] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
-  const [howItWorksOpen, setHowItWorksOpen] = useState<boolean>(false);
+  const [howItWorksOpen, setHowItWorksOpen] = useState<boolean>(readHowItWorksInitialOpen);
+  const [lastUpdatedLima, setLastUpdatedLima] = useState<string | null>(null);
 
   const tier = useMemo(
     () => getMetricsAccessTier(store, appConfig),
@@ -595,40 +609,94 @@ export function AdminMetricasPage() {
   // En Emprendedor forzamos siempre 7d
   const effectivePeriod: MetricsPeriod = tier === "basic" ? "7d" : period;
 
-  const range = useMemo(
-    () => getMetricsDateRange(effectivePeriod, selectedMonth),
-    [effectivePeriod, selectedMonth],
+  const earliestDateForMonths = useMemo(() => {
+    if (!payload) return null;
+    if (payload.firstMetricDate) return payload.firstMetricDate;
+    let earliest: string | null = null;
+    for (const row of payload.daily) {
+      if (row.metric_date && (!earliest || row.metric_date < earliest)) {
+        earliest = row.metric_date;
+      }
+    }
+    return earliest;
+  }, [payload]);
+
+  const availableMonths = useMemo(
+    () => getAvailableMonths(new Date(), 12, earliestDateForMonths),
+    [earliestDateForMonths],
+  );
+  const [selectedMonth, setSelectedMonth] = useState<string>(
+    () => getAvailableMonths(new Date(), 12)[0]?.key || "",
   );
 
-  const loadMetrics = useCallback(async () => {
-    if (!store?.id || tier === "locked") {
-      setPayload(null);
-      setLoading(false);
-      setErrorMsg(null);
-      return;
-    }
-
-    setLoading(true);
-    setErrorMsg(null);
-    try {
-      const data = await fetchStoreMetricsData(store.id, tier, range);
-      setPayload(data);
-    } catch (err) {
-      console.error("[AdminMetricasPage] Error cargando métricas:", err);
-      setErrorMsg("No pudimos cargar tus métricas en este momento. Intenta de nuevo.");
-    } finally {
-      setLoading(false);
-    }
-  }, [store?.id, tier, range]);
+  const effectiveSelectedMonth = useMemo(() => {
+    if (availableMonths.some((m) => m.key === selectedMonth)) return selectedMonth;
+    return availableMonths[0]?.key || "";
+  }, [availableMonths, selectedMonth]);
 
   useEffect(() => {
-    loadMetrics();
+    if (availableMonths.length > 0 && !availableMonths.some((m) => m.key === selectedMonth)) {
+      setSelectedMonth(availableMonths[0].key);
+    }
+  }, [availableMonths, selectedMonth]);
+
+  const range = useMemo(
+    () => getMetricsDateRange(effectivePeriod, effectiveSelectedMonth),
+    [effectivePeriod, effectiveSelectedMonth],
+  );
+
+  const loadMetrics = useCallback(
+    async (manualRefresh = false) => {
+      if (!store?.id || tier === "locked") {
+        setPayload(null);
+        setLoading(false);
+        setErrorMsg(null);
+        return;
+      }
+
+      setLoading(true);
+      setErrorMsg(null);
+      try {
+        const data = await fetchStoreMetricsData(store.id, tier, range);
+        setPayload(data);
+        if (manualRefresh) {
+          setLastUpdatedLima(formatLimaTimeHHMM(new Date()));
+        }
+      } catch (err) {
+        console.error("[AdminMetricasPage] Error cargando métricas:", err);
+        setErrorMsg("No pudimos cargar tus métricas en este momento. Intenta de nuevo.");
+      } finally {
+        setLoading(false);
+      }
+    },
+    [store?.id, tier, range],
+  );
+
+  useEffect(() => {
+    loadMetrics(false);
   }, [loadMetrics]);
 
   const summary = useMemo(() => {
     if (!payload || !store) return null;
     return computeStoreMetricsSummary(payload, range, store.products || []);
   }, [payload, range, store]);
+
+  // Guardar en navegador que ya se mostró "¿Cómo se mide?" la primera vez
+  useEffect(() => {
+    if (tier === "locked" || !summary) return;
+    try {
+      if (typeof window !== "undefined") {
+        window.localStorage.setItem(HOW_IT_WORKS_SEEN_KEY, "1");
+      }
+    } catch {
+      // Ignorar si el navegador bloquea storage
+    }
+  }, [tier, summary]);
+
+  const partialMeasuredDays = useMemo(() => {
+    if (!summary) return null;
+    return getPartialMeasuredDaysInfo(range, summary.firstMetricDate);
+  }, [range, summary]);
 
   const recommendations = useMemo(() => {
     if (!summary || tier !== "full" || !summary.hasAnyDataInPeriod) return [];
@@ -637,7 +705,7 @@ export function AdminMetricasPage() {
 
   const markCopied = useCallback((id: string, successText: string) => {
     setCopiedId(id);
-    toast.success(successText);
+    toast.success(successText, { className: METRICS_TOAST_CLASS });
     window.setTimeout(() => {
       setCopiedId((prev) => (prev === id ? null : prev));
     }, 2200);
@@ -649,7 +717,7 @@ export function AdminMetricasPage() {
       if (ok) {
         markCopied(id, `Enlace para ${label} copiado`);
       } else {
-        toast.error("No se pudo copiar el enlace");
+        toast.error("No se pudo copiar el enlace", { className: METRICS_TOAST_CLASS });
       }
     },
     [markCopied],
@@ -661,7 +729,7 @@ export function AdminMetricasPage() {
       if (ok) {
         markCopied("store_link", "Enlace de tu tienda copiado");
       } else {
-        toast.error("No se pudo copiar el enlace");
+        toast.error("No se pudo copiar el enlace", { className: METRICS_TOAST_CLASS });
       }
     },
     [markCopied],
@@ -674,7 +742,7 @@ export function AdminMetricasPage() {
     if (ok) {
       markCopied("store_link_rec", "Enlace de tu tienda copiado");
     } else {
-      toast.error("No se pudo copiar el enlace");
+      toast.error("No se pudo copiar el enlace", { className: METRICS_TOAST_CLASS });
     }
   }, [store, markCopied]);
 
@@ -745,6 +813,12 @@ export function AdminMetricasPage() {
     summary && summary.entries.length === 1 && summary.entries[0].pct === 100
       ? summary.entries[0]
       : null;
+
+  const showEntriesCard = summary ? shouldShowEntriesBreakdown(summary.entries) : false;
+
+  const showMainChart = Boolean(
+    summary && (effectivePeriod !== "month" || summary.monthlySeries.length > 1),
+  );
 
   return (
     <div className="max-w-5xl mx-auto p-4 sm:p-6 space-y-5 pb-24 sm:pb-10">
@@ -831,19 +905,22 @@ export function AdminMetricasPage() {
                   >
                     Detalle del mes:
                   </label>
-                  <select
-                    id="metrics-month-select"
-                    data-testid="metrics-month-select"
-                    value={selectedMonth}
-                    onChange={(e) => setSelectedMonth(e.target.value)}
-                    className="min-h-[44px] rounded-xl border border-input bg-background px-3 text-sm font-medium text-foreground"
-                  >
-                    {availableMonths.map((m) => (
-                      <option key={m.key} value={m.key}>
-                        {m.label}
-                      </option>
-                    ))}
-                  </select>
+                  <div className="relative">
+                    <select
+                      id="metrics-month-select"
+                      data-testid="metrics-month-select"
+                      value={effectiveSelectedMonth}
+                      onChange={(e) => setSelectedMonth(e.target.value)}
+                      className="h-11 appearance-none rounded-xl border border-input bg-background pl-3 pr-9 py-0 text-sm font-medium text-foreground leading-none"
+                    >
+                      {availableMonths.map((m) => (
+                        <option key={m.key} value={m.key}>
+                          {m.label}
+                        </option>
+                      ))}
+                    </select>
+                    <ChevronDown className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                  </div>
                 </div>
               ) : null}
             </div>
@@ -854,6 +931,16 @@ export function AdminMetricasPage() {
               </p>
             </div>
           )}
+
+          {/* Nota bajo las pestañas cuando 7d o 30d empieza antes de firstMetricDate */}
+          {partialMeasuredDays ? (
+            <p
+              data-testid="metrics-partial-days-note"
+              className="text-xs font-medium text-muted-foreground"
+            >
+              {partialMeasuredDays.message}
+            </p>
+          ) : null}
 
           {/* Línea discreta "Midiendo desde..." + botón "¿Cómo se mide?" (cerrado por defecto) */}
           {summary ? (
@@ -916,8 +1003,9 @@ export function AdminMetricasPage() {
                         coordinas tú.
                       </li>
                       <li>
-                        • <span className="font-semibold text-foreground">Directo:</span> entraron
-                        con tu enlace normal, desde un QR o sin etiqueta de red.
+                        • <span className="font-semibold text-foreground">Directo =</span> entraron
+                        con el enlace normal de tu tienda o por un QR. Con ese enlace no sabemos de
+                        qué red vinieron; para saberlo usa los enlaces de abajo.
                       </li>
                     </ul>
                   </CardContent>
@@ -934,7 +1022,7 @@ export function AdminMetricasPage() {
                 <Button
                   type="button"
                   variant="outline"
-                  onClick={loadMetrics}
+                  onClick={() => loadMetrics(true)}
                   className="min-h-[44px]"
                 >
                   Reintentar
@@ -1158,34 +1246,38 @@ export function AdminMetricasPage() {
                   />
                 ) : null}
 
-                {/* Gráfico principal (lazy Recharts) */}
-                <Card className="border-border/70">
-                  <CardHeader className="pb-2">
-                    <CardTitle className="text-base font-heading">
-                      {effectivePeriod === "month"
-                        ? "Evolución por mes"
-                        : "Visitas y WhatsApp por día"}
-                    </CardTitle>
-                    <CardDescription className="text-xs">
-                      {effectivePeriod === "month"
-                        ? "Comparativa mensual de los últimos 6 meses"
-                        : `${formatDateRangeLabel(summary.dailySeriesFrom, range.to)} (hora Lima)`}
-                    </CardDescription>
-                  </CardHeader>
-                  <CardContent className="pt-2">
-                    <Suspense
-                      fallback={
-                        <div className="h-[240px] w-full rounded-xl bg-muted/60 animate-pulse" />
-                      }
-                    >
-                      <LazyMetricsCharts
-                        period={effectivePeriod}
-                        dailySeries={summary.dailySeries}
-                        monthlySeries={summary.monthlySeries}
-                      />
-                    </Suspense>
-                  </CardContent>
-                </Card>
+                {/* Gráfico principal (lazy Recharts; en Por mes se oculta si solo hay 1 mes) */}
+                {showMainChart ? (
+                  <Card className="border-border/70">
+                    <CardHeader className="pb-2">
+                      <CardTitle className="text-base font-heading">
+                        {effectivePeriod === "month"
+                          ? "Evolución por mes"
+                          : "Visitas y WhatsApp por día"}
+                      </CardTitle>
+                      <CardDescription className="text-xs">
+                        {effectivePeriod === "month"
+                          ? summary.monthlySeries.length >= 6
+                            ? "Comparativa mensual de los últimos 6 meses"
+                            : `Comparativa mensual de los últimos ${summary.monthlySeries.length} meses`
+                          : `${formatDateRangeLabel(summary.dailySeriesFrom, range.to)} (hora Lima)`}
+                      </CardDescription>
+                    </CardHeader>
+                    <CardContent className="pt-2">
+                      <Suspense
+                        fallback={
+                          <div className="h-[240px] w-full rounded-xl bg-muted/60 animate-pulse" />
+                        }
+                      >
+                        <LazyMetricsCharts
+                          period={effectivePeriod}
+                          dailySeries={summary.dailySeries}
+                          monthlySeries={summary.monthlySeries}
+                        />
+                      </Suspense>
+                    </CardContent>
+                  </Card>
+                ) : null}
 
                 {/* Upsell Pro para Emprendedor */}
                 {tier === "basic" ? (
@@ -1252,7 +1344,9 @@ export function AdminMetricasPage() {
                     </Card>
 
                     {/* De dónde vienen, Celular/PC y Link en Bio vs directo */}
-                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    <div
+                      className={`grid grid-cols-1 ${showEntriesCard ? "md:grid-cols-3" : "md:grid-cols-2"} gap-4`}
+                    >
                       <Card data-testid="metrics-sources-card" className="border-border/70">
                         <CardHeader className="pb-2">
                           <CardTitle className="text-sm font-heading flex items-center gap-2">
@@ -1267,9 +1361,9 @@ export function AdminMetricasPage() {
                           />
                           <div className="pt-2 border-t border-border/60 space-y-1.5">
                             <p className="text-[11px] text-muted-foreground leading-relaxed">
-                              Directo = entraron con tu enlace normal, desde un QR o sin etiqueta
-                              de red. Usa el enlace de cada red (también el de WhatsApp) para saber
-                              de dónde vienen.
+                              Directo = entraron con el enlace normal de tu tienda o por un QR. Con
+                              ese enlace no sabemos de qué red vinieron; para saberlo usa los enlaces
+                              de abajo.
                             </p>
                             <button
                               type="button"
@@ -1315,36 +1409,38 @@ export function AdminMetricasPage() {
                         </Card>
                       )}
 
-                      {singleEntry100 ? (
-                        <div
-                          data-testid="metrics-entries-card"
-                          data-compact="true"
-                          className="rounded-xl border border-border/70 bg-card px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs self-start"
-                        >
-                          <span className="inline-flex items-center gap-1.5 text-muted-foreground font-medium">
-                            <Link2 className="h-3.5 w-3.5 text-dizi-indigo shrink-0" />
-                            Cómo entran
-                          </span>
-                          <span className="font-semibold text-foreground whitespace-nowrap">
-                            {singleEntry100.label} 100% ({formatNumber(singleEntry100.count)})
-                          </span>
-                        </div>
-                      ) : (
-                        <Card data-testid="metrics-entries-card" className="border-border/70">
-                          <CardHeader className="pb-2">
-                            <CardTitle className="text-sm font-heading flex items-center gap-2">
-                              <Link2 className="h-4 w-4 text-dizi-indigo" />
+                      {showEntriesCard ? (
+                        singleEntry100 ? (
+                          <div
+                            data-testid="metrics-entries-card"
+                            data-compact="true"
+                            className="rounded-xl border border-border/70 bg-card px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs self-start"
+                          >
+                            <span className="inline-flex items-center gap-1.5 text-muted-foreground font-medium">
+                              <Link2 className="h-3.5 w-3.5 text-dizi-indigo shrink-0" />
                               Cómo entran
-                            </CardTitle>
-                          </CardHeader>
-                          <CardContent>
-                            <BreakdownList
-                              items={summary.entries}
-                              emptyText="Aún no hay entradas registradas."
-                            />
-                          </CardContent>
-                        </Card>
-                      )}
+                            </span>
+                            <span className="font-semibold text-foreground whitespace-nowrap">
+                              {singleEntry100.label} 100% ({formatNumber(singleEntry100.count)})
+                            </span>
+                          </div>
+                        ) : (
+                          <Card data-testid="metrics-entries-card" className="border-border/70">
+                            <CardHeader className="pb-2">
+                              <CardTitle className="text-sm font-heading flex items-center gap-2">
+                                <Link2 className="h-4 w-4 text-dizi-indigo" />
+                                Cómo entran
+                              </CardTitle>
+                            </CardHeader>
+                            <CardContent>
+                              <BreakdownList
+                                items={summary.entries}
+                                emptyText="Aún no hay entradas registradas."
+                              />
+                            </CardContent>
+                          </Card>
+                        )
+                      ) : null}
                     </div>
 
                     {/* Top productos vistos y al carrito */}
@@ -1471,32 +1567,51 @@ export function AdminMetricasPage() {
         </>
       )}
 
-      {/* Histórico total acumulado en una línea compacta al final de la página */}
+      {/* Total acumulado desde la creación de la tienda */}
       <div
         data-testid="metrics-historical-bar"
-        className="rounded-xl border border-border/60 bg-muted/30 px-2.5 sm:px-3 py-1.5 flex items-center justify-between gap-1.5 text-[11px] sm:text-xs text-muted-foreground"
+        className="rounded-xl border border-border/60 bg-muted/30 px-3 py-2.5 flex items-start justify-between gap-2 text-xs text-muted-foreground"
       >
-        <div className="flex items-center gap-1.5 min-w-0">
-          <BarChart3 className="h-3.5 w-3.5 text-dizi-indigo shrink-0" />
-          <span className="truncate">
-            <span className="font-semibold text-foreground">Histórico total:</span>{" "}
-            {formatNumber(store.views || 0)} visitas ·{" "}
-            {formatNumber(store.whatsappClicks || 0)} WhatsApp
-          </span>
+        <div className="flex items-start gap-2 min-w-0 flex-1">
+          <BarChart3 className="h-3.5 w-3.5 text-dizi-indigo shrink-0 mt-0.5" />
+          <div className="space-y-0.5 min-w-0">
+            <p className="leading-snug text-foreground/90">
+              <span className="font-semibold text-foreground">Desde que creaste tu tienda:</span>{" "}
+              {formatNumber(store.views || 0)} visitas ·{" "}
+              {formatNumber(store.whatsappClicks || 0)} WhatsApp
+            </p>
+            {summary?.firstMetricDate ? (
+              <p className="text-[11px] text-muted-foreground leading-snug">
+                Este total se cuenta desde antes; el detalle por día empezó el{" "}
+                {formatDayMonthEs(summary.firstMetricDate)}.
+              </p>
+            ) : null}
+          </div>
         </div>
         {tier !== "locked" ? (
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            onClick={loadMetrics}
-            disabled={loading}
-            aria-label="Actualizar métricas"
-            className="min-h-[44px] sm:min-h-[32px] px-2 text-xs gap-1 shrink-0"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
-            <span className="hidden sm:inline">Actualizar</span>
-          </Button>
+          <div className="flex flex-col items-end gap-0.5 shrink-0">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              data-testid="metrics-refresh-btn"
+              onClick={() => loadMetrics(true)}
+              disabled={loading}
+              aria-label="Actualizar métricas"
+              className="min-h-[44px] sm:min-h-[34px] px-2.5 text-xs gap-1.5 shrink-0"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
+              <span>Actualizar</span>
+            </Button>
+            {lastUpdatedLima ? (
+              <span
+                data-testid="metrics-updated-at"
+                className="text-[11px] font-medium text-emerald-700 dark:text-emerald-400 whitespace-nowrap"
+              >
+                Actualizado {lastUpdatedLima}
+              </span>
+            ) : null}
+          </div>
         ) : null}
       </div>
     </div>
