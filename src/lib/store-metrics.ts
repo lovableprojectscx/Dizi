@@ -76,6 +76,8 @@ export interface MetricsDateRange {
   /** Fecha inicial para leer `store_metrics_daily` (incluye período anterior o tendencia mensual). */
   dailyFetchFrom: string;
   selectedMonth?: string;
+  /** True cuando `period === "month"` y el mes seleccionado es el mes en curso (comparación 1..D vs 1..min(D, último día del mes anterior)). */
+  isCurrentMonthPartial?: boolean;
 }
 
 export interface KpiMetric {
@@ -141,6 +143,17 @@ export interface UtmShareLink {
   url: string;
 }
 
+export interface TodayRecommendation {
+  id: "zero_searches" | "high_direct";
+  title: string;
+  description: string;
+  actionType: "link_products" | "copy_instagram";
+  actionLabel: string;
+  term?: string;
+  count?: number;
+  directPct?: number;
+}
+
 export interface StoreMetricsPayload {
   daily: StoreMetricsDailyRow[];
   products: StoreProductMetricsRow[];
@@ -167,6 +180,7 @@ export interface StoreMetricsSummary {
   entries: BreakdownItem[];
   topViewedProducts: TopProductItem[];
   topCartProducts: TopProductItem[];
+  leastViewedProducts: TopProductItem[];
   zeroResultSearches: ZeroResultSearchItem[];
   funnel: FunnelStep[];
 }
@@ -242,6 +256,22 @@ export function formatShortDateLabel(dateKey: string): string {
   return `${day} ${mName}`;
 }
 
+/**
+ * Formatea un rango `YYYY-MM-DD`..`YYYY-MM-DD` en español humano:
+ * - Mismo mes: `"Del 5 al 11 de dic"`
+ * - Distinto mes: `"Del 28 de nov al 4 de dic"`
+ */
+export function formatDateRangeLabel(from: string, to: string): string {
+  const f = parseDateKey(from);
+  const t = parseDateKey(to);
+  const fMonth = SHORT_MONTHS_ES[(f.month || 1) - 1] || "";
+  const tMonth = SHORT_MONTHS_ES[(t.month || 1) - 1] || "";
+  if (f.year === t.year && f.month === t.month) {
+    return `Del ${f.day} al ${t.day} de ${tMonth}`;
+  }
+  return `Del ${f.day} de ${fMonth} al ${t.day} de ${tMonth}`;
+}
+
 export function formatMonthLabel(monthKey: string): string {
   const [y, m] = monthKey.split("-").map(Number);
   const mName = SHORT_MONTHS_ES[(m || 1) - 1] || "";
@@ -315,13 +345,24 @@ export function getMetricsDateRange(
   const chosen = available.find((m) => m.key === selectedMonth) || available[0];
   const [y, m] = chosen.key.split("-").map(Number);
 
+  const currentMonthKey = todayLima.slice(0, 7);
+  const isCurrentMonthPartial = chosen.key === currentMonthKey;
+
   const prevMonthDate = new Date(Date.UTC(y, m - 2, 1));
   const prevY = prevMonthDate.getUTCFullYear();
   const prevM = prevMonthDate.getUTCMonth() + 1;
   const prevKey = `${prevY}-${String(prevM).padStart(2, "0")}`;
   const prevLastDay = getLastDayOfMonth(prevY, prevM);
   const prevFrom = `${prevKey}-01`;
-  const prevTo = `${prevKey}-${String(prevLastDay).padStart(2, "0")}`;
+
+  let prevTo: string;
+  if (isCurrentMonthPartial) {
+    const { day: currentDay } = parseDateKey(todayLima);
+    const clampedPrevDay = Math.min(currentDay, prevLastDay);
+    prevTo = `${prevKey}-${String(clampedPrevDay).padStart(2, "0")}`;
+  } else {
+    prevTo = `${prevKey}-${String(prevLastDay).padStart(2, "0")}`;
+  }
 
   const oldestTrend = available[available.length - 1]?.from || prevFrom;
   const dailyFetchFrom = oldestTrend < prevFrom ? oldestTrend : prevFrom;
@@ -334,6 +375,7 @@ export function getMetricsDateRange(
     prevTo,
     dailyFetchFrom,
     selectedMonth: chosen.key,
+    isCurrentMonthPartial,
   };
 }
 
@@ -528,6 +570,101 @@ export function buildTopProducts(
   return { topViewed, topCart };
 }
 
+/**
+ * Devuelve los `limit` productos **visibles** con menos vistas en el período (incluye 0 vistas),
+ * cruzando `storeProducts` ya cargados en memoria contra `store_product_metrics_daily` (0 consultas nuevas).
+ */
+export function buildLeastViewedProducts(
+  rows: StoreProductMetricsRow[],
+  storeProducts: Product[],
+  limit = 5,
+): TopProductItem[] {
+  const totals = new Map<
+    string,
+    { productViews: number; addToCart: number; whatsappClicks: number }
+  >();
+
+  for (const row of rows) {
+    const acc = totals.get(row.product_id) || {
+      productViews: 0,
+      addToCart: 0,
+      whatsappClicks: 0,
+    };
+    acc.productViews += toNumber(row.product_views);
+    acc.addToCart += toNumber(row.add_to_cart);
+    acc.whatsappClicks += toNumber(row.whatsapp_clicks);
+    totals.set(row.product_id, acc);
+  }
+
+  const visibleProducts = storeProducts.filter((p) => p.visible !== false);
+
+  const items: TopProductItem[] = visibleProducts.map((product) => {
+    const acc = totals.get(product.id);
+    const rawImage = product.image || "";
+    const imageUrl = rawImage ? getThumbnailUrl(rawImage) : "/images/sin-foto.svg";
+    return {
+      productId: product.id,
+      name: product.name,
+      imageUrl,
+      productViews: acc?.productViews ?? 0,
+      addToCart: acc?.addToCart ?? 0,
+      whatsappClicks: acc?.whatsappClicks ?? 0,
+    };
+  });
+
+  return items
+    .sort(
+      (a, b) =>
+        a.productViews - b.productViews ||
+        a.addToCart - b.addToCart ||
+        a.name.localeCompare(b.name, "es"),
+    )
+    .slice(0, limit);
+}
+
+/**
+ * Reglas simples en frontend para el bloque "Qué te conviene hacer hoy" (Pro/prueba, máximo 2 tarjetas):
+ * a) Si hay búsquedas sin resultados -> sugerir subir el término más buscado.
+ * b) Si Directo > 40% y visitas >= 20 -> sugerir usar enlaces para redes (botón copiar enlace de Instagram).
+ */
+export function buildTodayRecommendations(
+  summary: Pick<StoreMetricsSummary, "zeroResultSearches" | "sources" | "kpis">,
+): TodayRecommendation[] {
+  const recommendations: TodayRecommendation[] = [];
+
+  if (summary.zeroResultSearches.length > 0) {
+    const top = summary.zeroResultSearches[0];
+    const count = top.zeroResults;
+    recommendations.push({
+      id: "zero_searches",
+      title:
+        count === 1
+          ? `1 persona buscó «${top.term}» y no lo encontró`
+          : `${count} personas buscaron «${top.term}» y no lo encontraron`,
+      description: "Si lo vendes o puedes conseguirlo, súbelo a tu catálogo para no perder esas ventas.",
+      actionType: "link_products",
+      actionLabel: "Subir producto",
+      term: top.term,
+      count,
+    });
+  }
+
+  const directSource = summary.sources.find((s) => s.key === "directo");
+  if (summary.kpis.storeViews.value >= 20 && directSource && directSource.pct > 40) {
+    recommendations.push({
+      id: "high_direct",
+      title: `El ${directSource.pct}% de tus visitas llegan como «Directo»`,
+      description:
+        "Cuando compartes tu enlace normal no sabemos de qué red vinieron. Usa tus enlaces para cada red y descubre cuál te trae más clientes.",
+      actionType: "copy_instagram",
+      actionLabel: "Copiar enlace para Instagram",
+      directPct: directSource.pct,
+    });
+  }
+
+  return recommendations.slice(0, 2);
+}
+
 export function buildZeroResultSearches(
   rows: StoreSearchDailyRow[],
   limit = 10,
@@ -645,6 +782,7 @@ export function computeStoreMetricsSummary(
   const entries = buildBreakdown(entryMap, ENTRY_LABELS);
 
   const { topViewed, topCart } = buildTopProducts(payload.products, storeProducts, 6);
+  const leastViewedProducts = buildLeastViewedProducts(payload.products, storeProducts, 5);
   const zeroResultSearches = buildZeroResultSearches(payload.searches, 10);
 
   const baseVisits = Math.max(curr.storeViews, 0);
@@ -706,6 +844,7 @@ export function computeStoreMetricsSummary(
     entries,
     topViewedProducts: topViewed,
     topCartProducts: topCart,
+    leastViewedProducts,
     zeroResultSearches,
     funnel,
   };
