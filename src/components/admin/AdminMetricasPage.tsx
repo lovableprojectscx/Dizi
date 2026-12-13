@@ -1,20 +1,25 @@
 /**
  * @file AdminMetricasPage.tsx
- * @description Página "Métricas" del panel de administración (`/admin/metricas`, F66 PR 2).
+ * @description Página "Métricas" del panel de administración (`/admin/metricas`, F66 PR 2 / PR 2b).
  *
  * Compuerta por plan:
  * - Semilla / vencida / pausa / cancelada: candado con botón a `/admin/plan` (0 queries a BD).
- * - Emprendedor: visitas + clics a WhatsApp de los últimos 7 días + upsell Pro.
+ * - Emprendedor: visitas + clics a WhatsApp de los últimos 7 días + enlace simple + upsell Pro.
  * - Pro / Ilimitado / Prueba (trial): dashboard completo (7d / 30d / Por mes).
  */
 
 import React, { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import {
+  ArrowDown,
   BarChart3,
   Check,
   Copy,
   Eye,
+  EyeOff,
+  Globe,
+  Lightbulb,
+  Link2,
   Lock,
   MessageCircle,
   Package,
@@ -28,21 +33,23 @@ import {
   TrendingDown,
   TrendingUp,
   Wallet,
-  Globe,
-  Link2,
 } from "lucide-react";
 import { toast } from "sonner";
 import { useApp } from "@/lib/store";
 import { useAppConfig } from "@/lib/access-state";
 import { getTrialStatus } from "@/lib/panel-home";
 import { handleImageError } from "@/lib/image-utils";
+import { buildPublicStoreUrl } from "@/lib/plan-panel-state";
+import { PLANS } from "@/lib/types";
 import { PanelHero } from "@/components/admin/PanelHero";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import {
+  buildTodayRecommendations,
   buildUtmShareLinks,
   computeStoreMetricsSummary,
   fetchStoreMetricsData,
+  formatDateRangeLabel,
   getAvailableMonths,
   getMetricsAccessTier,
   getMetricsDateRange,
@@ -50,6 +57,7 @@ import {
   type KpiMetric,
   type MetricsPeriod,
   type StoreMetricsPayload,
+  type TodayRecommendation,
   type TopProductItem,
 } from "@/lib/store-metrics";
 
@@ -66,32 +74,128 @@ function formatMoney(n: number, currencySymbol: string): string {
   }).format(n)}`;
 }
 
-function DeltaPill({ metric, label }: { metric: KpiMetric; label: string }) {
+async function copyTextToClipboard(text: string): Promise<boolean> {
+  let copied = false;
+  try {
+    if (navigator?.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      copied = true;
+    }
+  } catch {
+    copied = false;
+  }
+
+  if (!copied && typeof document !== "undefined") {
+    try {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.setAttribute("readonly", "");
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      copied = document.execCommand("copy");
+      document.body.removeChild(ta);
+    } catch {
+      copied = false;
+    }
+  }
+
+  return copied;
+}
+
+function getStoreOrigin(): string {
+  return typeof window !== "undefined" && window.location?.origin
+    ? window.location.origin
+    : "https://dizi.idenza.site";
+}
+
+function formatDeltaText({
+  metric,
+  period,
+  isCurrentMonthPartial,
+  isMoney,
+  currencySymbol = "S/",
+}: {
+  metric: KpiMetric;
+  period: MetricsPeriod;
+  isCurrentMonthPartial?: boolean;
+  isMoney?: boolean;
+  currencySymbol?: string;
+}): string {
+  const diff = metric.value - metric.previous;
+  const absDiff = Math.abs(diff);
+  const diffStr = isMoney ? formatMoney(absDiff, currencySymbol) : formatNumber(absDiff);
+  const pct = metric.deltaPct ?? 0;
+  const pctStr = pct > 0 ? `+${pct}%` : `${pct}%`;
+
+  if (period === "7d") {
+    if (diff > 0) return `+${diffStr} más que la semana pasada (${pctStr})`;
+    if (diff < 0) return `-${diffStr} menos que la semana pasada (${pctStr})`;
+    return "Igual que la semana pasada (0%)";
+  }
+
+  const label =
+    period === "30d"
+      ? "30 días previos"
+      : isCurrentMonthPartial
+        ? "mismos días del mes anterior"
+        : "mes anterior";
+
+  if (diff > 0) return `+${diffStr} (${pctStr}) vs ${label}`;
+  if (diff < 0) return `-${diffStr} (${pctStr}) vs ${label}`;
+  return `Igual (0%) vs ${label}`;
+}
+
+function DeltaPill({
+  metric,
+  period,
+  isCurrentMonthPartial,
+  isMoney,
+  currencySymbol,
+  hideWhenNoPrev,
+}: {
+  metric: KpiMetric;
+  period: MetricsPeriod;
+  isCurrentMonthPartial?: boolean;
+  isMoney?: boolean;
+  currencySymbol?: string;
+  hideWhenNoPrev?: boolean;
+}) {
   if (metric.deltaPct === null) {
+    if (hideWhenNoPrev) return null;
     return (
       <span className="text-[11px] text-muted-foreground">
-        Sin datos {label}
+        Sin datos previos
       </span>
     );
   }
   const positive = metric.deltaPct > 0;
   const negative = metric.deltaPct < 0;
+  const text = formatDeltaText({
+    metric,
+    period,
+    isCurrentMonthPartial,
+    isMoney,
+    currencySymbol,
+  });
+
   return (
     <span
       className={
         positive
-          ? "inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400"
+          ? "inline-flex items-start gap-1 text-[11px] font-semibold leading-snug text-emerald-700 dark:text-emerald-400"
           : negative
-            ? "inline-flex items-center gap-1 text-[11px] font-semibold text-rose-700 dark:text-rose-400"
-            : "inline-flex items-center gap-1 text-[11px] font-medium text-muted-foreground"
+            ? "inline-flex items-start gap-1 text-[11px] font-semibold leading-snug text-rose-700 dark:text-rose-400"
+            : "inline-flex items-start gap-1 text-[11px] font-medium leading-snug text-muted-foreground"
       }
     >
       {positive ? (
-        <TrendingUp className="h-3.5 w-3.5 shrink-0" />
+        <TrendingUp className="h-3.5 w-3.5 shrink-0 mt-0.5" />
       ) : negative ? (
-        <TrendingDown className="h-3.5 w-3.5 shrink-0" />
+        <TrendingDown className="h-3.5 w-3.5 shrink-0 mt-0.5" />
       ) : null}
-      {positive ? `+${metric.deltaPct}%` : `${metric.deltaPct}%`} vs {label}
+      <span>{text}</span>
     </span>
   );
 }
@@ -103,7 +207,11 @@ function KpiCard({
   icon: Icon,
   iconClass,
   metric,
-  compareLabel,
+  period,
+  isCurrentMonthPartial,
+  isMoney,
+  currencySymbol,
+  hideWhenNoPrev,
   note,
 }: {
   testId: string;
@@ -112,23 +220,37 @@ function KpiCard({
   icon: React.ComponentType<{ className?: string }>;
   iconClass: string;
   metric: KpiMetric;
-  compareLabel: string;
+  period: MetricsPeriod;
+  isCurrentMonthPartial?: boolean;
+  isMoney?: boolean;
+  currencySymbol?: string;
+  hideWhenNoPrev?: boolean;
   note?: string;
 }) {
   return (
     <Card data-testid={testId} className="border-border/70 shadow-xs">
-      <CardContent className="p-4 space-y-2">
+      <CardContent className="p-3.5 sm:p-4 space-y-2">
         <div className="flex items-center justify-between gap-2">
-          <p className="text-xs font-semibold text-muted-foreground">{title}</p>
+          <p className="text-xs font-semibold text-muted-foreground leading-tight">{title}</p>
           <span className={`h-8 w-8 rounded-lg flex items-center justify-center shrink-0 ${iconClass}`}>
             <Icon className="h-4 w-4" />
           </span>
         </div>
-        <p className="font-heading text-2xl font-bold tracking-tight text-foreground">
+        <p
+          data-testid={`${testId}-value`}
+          className="font-heading text-lg sm:text-2xl font-bold tracking-tight text-foreground whitespace-nowrap tabular-nums"
+        >
           {value}
         </p>
         <div className="flex flex-col gap-0.5">
-          <DeltaPill metric={metric} label={compareLabel} />
+          <DeltaPill
+            metric={metric}
+            period={period}
+            isCurrentMonthPartial={isCurrentMonthPartial}
+            isMoney={isMoney}
+            currencySymbol={currencySymbol}
+            hideWhenNoPrev={hideWhenNoPrev}
+          />
           {note ? (
             <p className="text-[11px] text-muted-foreground leading-snug">{note}</p>
           ) : null}
@@ -174,11 +296,13 @@ function TopProductsList({
   items,
   metricKey,
   metricLabel,
+  singularLabel,
   emptyText,
 }: {
   items: TopProductItem[];
   metricKey: "productViews" | "addToCart";
   metricLabel: string;
+  singularLabel?: string;
   emptyText: string;
 }) {
   if (items.length === 0) {
@@ -186,115 +310,221 @@ function TopProductsList({
   }
   return (
     <ul className="divide-y divide-border/60">
-      {items.map((item, idx) => (
-        <li key={item.productId} className="py-2.5 flex items-center gap-3">
-          <span className="text-xs font-bold text-muted-foreground w-5 text-center shrink-0">
-            {idx + 1}
-          </span>
-          <img
-            src={item.imageUrl}
-            alt={item.name}
-            loading="lazy"
-            onError={(e) => handleImageError(e, [item.imageUrl, "/images/sin-foto.svg"])}
-            className="h-11 w-11 rounded-lg object-cover border border-border/60 bg-muted shrink-0"
-          />
-          <div className="min-w-0 flex-1">
-            <p className="text-sm font-semibold text-foreground truncate">{item.name}</p>
-            <p className="text-xs text-muted-foreground">
-              {formatNumber(item[metricKey])} {metricLabel}
-            </p>
-          </div>
-        </li>
-      ))}
+      {items.map((item, idx) => {
+        const count = item[metricKey];
+        const label = count === 1 && singularLabel ? singularLabel : metricLabel;
+        return (
+          <li key={item.productId} className="py-2.5 flex items-center gap-3">
+            <span className="text-xs font-bold text-muted-foreground w-5 text-center shrink-0">
+              {idx + 1}
+            </span>
+            <img
+              src={item.imageUrl}
+              alt={item.name}
+              loading="lazy"
+              onError={(e) => handleImageError(e, [item.imageUrl, "/images/sin-foto.svg"])}
+              className="h-11 w-11 rounded-lg object-cover border border-border/60 bg-muted shrink-0"
+            />
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-semibold text-foreground truncate">{item.name}</p>
+              <p className="text-xs text-muted-foreground">
+                {formatNumber(count)} {label}
+              </p>
+            </div>
+          </li>
+        );
+      })}
     </ul>
   );
 }
 
-function UtmShareBlock({ slug }: { slug: string }) {
-  const [copiedId, setCopiedId] = useState<string | null>(null);
-  const origin =
-    typeof window !== "undefined" && window.location?.origin
-      ? window.location.origin
-      : "https://dizi.idenza.site";
-
+function UtmShareButtons({
+  slug,
+  copiedId,
+  onCopy,
+}: {
+  slug: string;
+  copiedId: string | null;
+  onCopy: (id: string, label: string, url: string) => void;
+}) {
+  const origin = getStoreOrigin();
   const links = useMemo(() => buildUtmShareLinks(slug, origin), [slug, origin]);
 
-  const handleCopy = async (id: string, label: string, url: string) => {
-    let copied = false;
-    try {
-      if (navigator?.clipboard?.writeText) {
-        await navigator.clipboard.writeText(url);
-        copied = true;
-      }
-    } catch {
-      copied = false;
-    }
-
-    if (!copied && typeof document !== "undefined") {
-      try {
-        const ta = document.createElement("textarea");
-        ta.value = url;
-        ta.setAttribute("readonly", "");
-        ta.style.position = "fixed";
-        ta.style.opacity = "0";
-        document.body.appendChild(ta);
-        ta.select();
-        copied = document.execCommand("copy");
-        document.body.removeChild(ta);
-      } catch {
-        copied = false;
-      }
-    }
-
-    if (copied) {
-      setCopiedId(id);
-      toast.success(`Enlace para ${label} copiado`);
-      window.setTimeout(() => {
-        setCopiedId((prev) => (prev === id ? null : prev));
-      }, 2200);
-    } else {
-      toast.error("No se pudo copiar el enlace");
-    }
-  };
-
   return (
-    <Card data-testid="metrics-utm-share-block" className="border-border/70">
+    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+      {links.map((item) => {
+        const isCopied = copiedId === item.id;
+        return (
+          <Button
+            key={item.id}
+            type="button"
+            variant="outline"
+            data-testid={`copy-utm-${item.id}`}
+            onClick={() => onCopy(item.id, item.label, item.url)}
+            className="min-h-[44px] h-auto py-2.5 px-3 justify-between gap-2 text-left"
+          >
+            <span className="text-sm font-semibold text-foreground truncate">
+              Para {item.label}
+            </span>
+            {isCopied ? (
+              <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-600 shrink-0">
+                <Check className="h-4 w-4" />
+                Copiado
+              </span>
+            ) : (
+              <Copy className="h-4 w-4 text-muted-foreground shrink-0" />
+            )}
+          </Button>
+        );
+      })}
+    </div>
+  );
+}
+
+function UtmShareBlock({
+  slug,
+  copiedId,
+  onCopy,
+}: {
+  slug: string;
+  copiedId: string | null;
+  onCopy: (id: string, label: string, url: string) => void;
+}) {
+  return (
+    <Card
+      id="metrics-share-links"
+      data-testid="metrics-utm-share-block"
+      className="border-border/70 scroll-mt-20"
+    >
       <CardHeader className="pb-3">
         <CardTitle className="text-base font-heading flex items-center gap-2">
           <Share2 className="h-4 w-4 text-dizi-indigo" />
-          Comparte tu enlace con etiqueta
+          Tus enlaces para cada red
         </CardTitle>
         <CardDescription className="text-xs sm:text-sm">
-          Copia y pega cada enlace en su red para ver aquí de dónde llegan tus clientes.
+          Copia y pega cada enlace en su red para saber aquí de dónde llegan tus clientes.
         </CardDescription>
       </CardHeader>
-      <CardContent className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-        {links.map((item) => {
-          const isCopied = copiedId === item.id;
+      <CardContent>
+        <UtmShareButtons slug={slug} copiedId={copiedId} onCopy={onCopy} />
+      </CardContent>
+    </Card>
+  );
+}
+
+function SimpleStoreLinkBlock({
+  slug,
+  copiedId,
+  onCopyStoreLink,
+}: {
+  slug: string;
+  copiedId: string | null;
+  onCopyStoreLink: (url: string) => void;
+}) {
+  const origin = getStoreOrigin();
+  const storeUrl = useMemo(() => buildPublicStoreUrl(slug, origin), [slug, origin]);
+  const isCopied = copiedId === "store_link";
+
+  return (
+    <Card data-testid="metrics-simple-share-block" className="border-border/70">
+      <CardContent className="p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="space-y-1">
+          <p className="text-sm font-heading font-semibold text-foreground flex items-center gap-2">
+            <Share2 className="h-4 w-4 text-dizi-indigo shrink-0" />
+            Comparte tu tienda
+          </p>
+          <p className="text-xs text-muted-foreground">
+            En Plan Pro verás de qué red llega cada cliente.
+          </p>
+        </div>
+        <Button
+          type="button"
+          variant="outline"
+          data-testid="copy-store-link"
+          onClick={() => onCopyStoreLink(storeUrl)}
+          className="min-h-[44px] w-full sm:w-auto font-semibold gap-2 shrink-0"
+        >
+          {isCopied ? (
+            <>
+              <Check className="h-4 w-4 text-emerald-600" />
+              Enlace copiado
+            </>
+          ) : (
+            <>
+              <Copy className="h-4 w-4" />
+              Copiar enlace de mi tienda
+            </>
+          )}
+        </Button>
+      </CardContent>
+    </Card>
+  );
+}
+
+function TodayActionsBlock({
+  recommendations,
+  copiedId,
+  onCopyInstagram,
+}: {
+  recommendations: TodayRecommendation[];
+  copiedId: string | null;
+  onCopyInstagram: () => void;
+}) {
+  if (recommendations.length === 0) return null;
+
+  return (
+    <Card
+      data-testid="metrics-today-actions"
+      className="border-indigo-200/80 dark:border-indigo-900/60 bg-indigo-50/40 dark:bg-indigo-950/20"
+    >
+      <CardHeader className="pb-2.5">
+        <CardTitle className="text-base font-heading flex items-center gap-2">
+          <Lightbulb className="h-4 w-4 text-dizi-indigo shrink-0" />
+          Qué te conviene hacer hoy
+        </CardTitle>
+      </CardHeader>
+      <CardContent className="grid grid-cols-1 md:grid-cols-2 gap-3">
+        {recommendations.map((rec) => {
+          const isInstagramCopied = rec.actionType === "copy_instagram" && copiedId === "instagram_rec";
           return (
-            <Button
-              key={item.id}
-              type="button"
-              variant="outline"
-              data-testid={`copy-utm-${item.id}`}
-              onClick={() => handleCopy(item.id, item.label, item.url)}
-              className="min-h-[44px] h-auto py-2.5 px-3 justify-between gap-2 text-left"
+            <div
+              key={rec.id}
+              data-testid={`recommendation-${rec.id}`}
+              className="rounded-xl border border-border/70 bg-card p-3.5 flex flex-col justify-between gap-3"
             >
-              <span className="flex flex-col min-w-0">
-                <span className="text-sm font-semibold text-foreground">{item.label}</span>
-                <span className="text-[11px] text-muted-foreground truncate">
-                  ?utm_source={item.id}
-                </span>
-              </span>
-              {isCopied ? (
-                <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-600 shrink-0">
-                  <Check className="h-4 w-4" />
-                  Copiado
-                </span>
+              <div className="space-y-1">
+                <p className="text-sm font-semibold text-foreground leading-snug">{rec.title}</p>
+                <p className="text-xs text-muted-foreground leading-relaxed">{rec.description}</p>
+              </div>
+              {rec.actionType === "link_products" ? (
+                <Button asChild size="sm" className="min-h-[44px] w-full sm:w-auto self-start font-semibold">
+                  <Link to="/admin/productos" data-testid="recommendation-upload-product">
+                    {rec.actionLabel}
+                  </Link>
+                </Button>
               ) : (
-                <Copy className="h-4 w-4 text-muted-foreground shrink-0" />
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  data-testid="recommendation-copy-instagram"
+                  onClick={onCopyInstagram}
+                  className="min-h-[44px] w-full sm:w-auto self-start font-semibold gap-2"
+                >
+                  {isInstagramCopied ? (
+                    <>
+                      <Check className="h-4 w-4 text-emerald-600" />
+                      Copiado
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="h-4 w-4" />
+                      {rec.actionLabel}
+                    </>
+                  )}
+                </Button>
               )}
-            </Button>
+            </div>
           );
         })}
       </CardContent>
@@ -332,6 +562,7 @@ export function AdminMetricasPage() {
   const [payload, setPayload] = useState<StoreMetricsPayload | null>(null);
   const [loading, setLoading] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const tier = useMemo(
     () => getMetricsAccessTier(store, appConfig),
@@ -376,6 +607,61 @@ export function AdminMetricasPage() {
     return computeStoreMetricsSummary(payload, range, store.products || []);
   }, [payload, range, store]);
 
+  const recommendations = useMemo(() => {
+    if (!summary || tier !== "full" || !summary.hasAnyDataInPeriod) return [];
+    return buildTodayRecommendations(summary);
+  }, [summary, tier]);
+
+  const markCopied = useCallback((id: string, successText: string) => {
+    setCopiedId(id);
+    toast.success(successText);
+    window.setTimeout(() => {
+      setCopiedId((prev) => (prev === id ? null : prev));
+    }, 2200);
+  }, []);
+
+  const handleCopyUtm = useCallback(
+    async (id: string, label: string, url: string) => {
+      const ok = await copyTextToClipboard(url);
+      if (ok) {
+        markCopied(id, `Enlace para ${label} copiado`);
+      } else {
+        toast.error("No se pudo copiar el enlace");
+      }
+    },
+    [markCopied],
+  );
+
+  const handleCopyStoreLink = useCallback(
+    async (url: string) => {
+      const ok = await copyTextToClipboard(url);
+      if (ok) {
+        markCopied("store_link", "Enlace de tu tienda copiado");
+      } else {
+        toast.error("No se pudo copiar el enlace");
+      }
+    },
+    [markCopied],
+  );
+
+  const handleCopyInstagramRecommendation = useCallback(async () => {
+    if (!store) return;
+    const links = buildUtmShareLinks(store.slug, getStoreOrigin());
+    const ig = links.find((l) => l.id === "instagram");
+    if (!ig) return;
+    const ok = await copyTextToClipboard(ig.url);
+    if (ok) {
+      markCopied("instagram_rec", "Enlace para Instagram copiado");
+    } else {
+      toast.error("No se pudo copiar el enlace");
+    }
+  }, [store, markCopied]);
+
+  const handleScrollToLinks = useCallback(() => {
+    if (typeof document === "undefined") return;
+    document.getElementById("metrics-share-links")?.scrollIntoView({ behavior: "smooth" });
+  }, []);
+
   if (!store) {
     return (
       <div className="max-w-5xl mx-auto p-4 sm:p-6 space-y-4">
@@ -392,6 +678,9 @@ export function AdminMetricasPage() {
 
   const trialStatus = getTrialStatus(store);
   const currencySymbol = "S/";
+  const proPriceLabel = `${formatMoney(PLANS.pro.price, currencySymbol)}/mes`;
+  const storePublicUrl = buildPublicStoreUrl(store.slug, getStoreOrigin());
+
   const heroBadge =
     tier === "locked"
       ? "Disponible en Emprendedor y Pro"
@@ -401,12 +690,19 @@ export function AdminMetricasPage() {
           ? "Plan Emprendedor · últimos 7 días"
           : "Métricas completas";
 
-  const compareLabel =
-    effectivePeriod === "7d"
-      ? "7 días previos"
-      : effectivePeriod === "30d"
-        ? "30 días previos"
-        : "mes anterior";
+  const hasPreviousPeriodData = summary
+    ? tier === "basic"
+      ? summary.kpis.storeViews.deltaPct !== null ||
+        summary.kpis.whatsappClicks.deltaPct !== null
+      : [
+          summary.kpis.storeViews,
+          summary.kpis.productViews,
+          summary.kpis.addToCart,
+          summary.kpis.whatsappClicks,
+          summary.kpis.ordersSent,
+          summary.kpis.ordersValue,
+        ].some((m) => m.deltaPct !== null)
+    : true;
 
   return (
     <div className="max-w-5xl mx-auto p-4 sm:p-6 space-y-5 pb-24 sm:pb-10">
@@ -415,34 +711,6 @@ export function AdminMetricasPage() {
         subtitle="Mira cuántas personas visitan tu catálogo, qué productos les interesan y cuántos te escriben por WhatsApp."
         badge={heroBadge}
       />
-
-      {/* Histórico total acumulado (siempre visible como referencia) */}
-      <div
-        data-testid="metrics-historical-bar"
-        className="rounded-xl border border-border/70 bg-card px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm"
-      >
-        <div className="flex items-center gap-2 text-muted-foreground">
-          <BarChart3 className="h-4 w-4 text-dizi-indigo shrink-0" />
-          <span className="font-semibold text-foreground">Histórico total:</span>
-          <span>
-            {formatNumber(store.views || 0)} visitas ·{" "}
-            {formatNumber(store.whatsappClicks || 0)} clics a WhatsApp
-          </span>
-        </div>
-        {tier !== "locked" ? (
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            onClick={loadMetrics}
-            disabled={loading}
-            className="min-h-[44px] sm:min-h-[36px] text-xs gap-1.5"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
-            Actualizar
-          </Button>
-        ) : null}
-      </div>
 
       {/* Estado CANDADO: Semilla, vencida, pausa o cancelada */}
       {tier === "locked" ? (
@@ -462,7 +730,10 @@ export function AdminMetricasPage() {
             </div>
             <ul className="text-left text-sm text-muted-foreground space-y-1.5 max-w-sm w-full bg-muted/40 rounded-xl p-4">
               <li>• Plan Emprendedor: visitas y clics a WhatsApp de los últimos 7 días.</li>
-              <li>• Plan Pro e Ilimitado: 30 días, por mes, top productos, fuentes, búsquedas y embudo.</li>
+              <li>
+                • Plan Pro e Ilimitado: 30 días, por mes, top productos, fuentes, búsquedas y
+                recorrido de tus clientes.
+              </li>
             </ul>
             <Button asChild size="lg" className="min-h-[44px] w-full sm:w-auto px-6 font-semibold">
               <Link to="/admin/plan" data-testid="metrics-locked-cta">
@@ -474,7 +745,7 @@ export function AdminMetricasPage() {
         </Card>
       ) : (
         <>
-          {/* Controles de período (Pro/Ilimitado/Trial) */}
+          {/* Controles de período (Pro/Ilimitado/Trial) — siempre visibles, incluso en estado vacío */}
           {tier === "full" ? (
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div
@@ -564,11 +835,11 @@ export function AdminMetricasPage() {
 
           {/* Contenido principal */}
           {summary ? (
-            <div className="space-y-5">
-              {/* Estado vacío claro cuando no hay datos en el período */}
-              {!summary.hasAnyDataInPeriod ? (
-                <Card data-testid="metrics-empty-state" className="border-dashed border-border">
-                  <CardContent className="p-6 text-center space-y-2">
+            !summary.hasAnyDataInPeriod ? (
+              /* Estado vacío: acción directa con botón + enlaces para redes, ocultando tarjetas/gráficos en 0 */
+              <Card data-testid="metrics-empty-state" className="border-dashed border-border">
+                <CardContent className="p-5 sm:p-6 space-y-5">
+                  <div className="text-center space-y-2">
                     <BarChart3 className="h-9 w-9 mx-auto text-muted-foreground/70" />
                     <h2 className="font-heading text-lg font-bold text-foreground">
                       Aún no hay datos: comparte tu enlace
@@ -577,317 +848,480 @@ export function AdminMetricasPage() {
                       Cuando tus clientes abran tu catálogo o toquen WhatsApp en este período, verás
                       aquí tus visitas, productos más vistos y resultados.
                     </p>
-                  </CardContent>
-                </Card>
-              ) : null}
+                  </div>
 
-              {/* KPIs principales */}
-              {tier === "basic" ? (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <KpiCard
-                    testId="kpi-store-views"
-                    title="Visitas al catálogo"
-                    value={formatNumber(summary.kpis.storeViews.value)}
-                    icon={Eye}
-                    iconClass="bg-indigo-100 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300"
-                    metric={summary.kpis.storeViews}
-                    compareLabel={compareLabel}
-                  />
-                  <KpiCard
-                    testId="kpi-whatsapp-clicks"
-                    title="Clics a WhatsApp"
-                    value={formatNumber(summary.kpis.whatsappClicks.value)}
-                    icon={MessageCircle}
-                    iconClass="bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
-                    metric={summary.kpis.whatsappClicks}
-                    compareLabel={compareLabel}
-                  />
-                </div>
-              ) : (
-                <div className="grid grid-cols-2 lg:grid-cols-3 gap-3">
-                  <KpiCard
-                    testId="kpi-store-views"
-                    title="Visitas"
-                    value={formatNumber(summary.kpis.storeViews.value)}
-                    icon={Eye}
-                    iconClass="bg-indigo-100 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300"
-                    metric={summary.kpis.storeViews}
-                    compareLabel={compareLabel}
-                  />
-                  <KpiCard
-                    testId="kpi-product-views"
-                    title="Productos vistos"
-                    value={formatNumber(summary.kpis.productViews.value)}
-                    icon={Package}
-                    iconClass="bg-violet-100 text-violet-700 dark:bg-violet-950/60 dark:text-violet-300"
-                    metric={summary.kpis.productViews}
-                    compareLabel={compareLabel}
-                  />
-                  <KpiCard
-                    testId="kpi-add-to-cart"
-                    title="Al carrito"
-                    value={formatNumber(summary.kpis.addToCart.value)}
-                    icon={ShoppingCart}
-                    iconClass="bg-sky-100 text-sky-700 dark:bg-sky-950/60 dark:text-sky-300"
-                    metric={summary.kpis.addToCart}
-                    compareLabel={compareLabel}
-                  />
-                  <KpiCard
-                    testId="kpi-whatsapp-clicks"
-                    title="WhatsApp"
-                    value={formatNumber(summary.kpis.whatsappClicks.value)}
-                    icon={MessageCircle}
-                    iconClass="bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
-                    metric={summary.kpis.whatsappClicks}
-                    compareLabel={compareLabel}
-                  />
-                  <KpiCard
-                    testId="kpi-orders-sent"
-                    title="Pedidos enviados"
-                    value={formatNumber(summary.kpis.ordersSent.value)}
-                    icon={ShoppingBag}
-                    iconClass="bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300"
-                    metric={summary.kpis.ordersSent}
-                    compareLabel={compareLabel}
-                  />
-                  <KpiCard
-                    testId="kpi-orders-value"
-                    title="Valor estimado de pedidos"
-                    value={formatMoney(summary.kpis.ordersValue.value, currencySymbol)}
-                    icon={Wallet}
-                    iconClass="bg-teal-100 text-teal-700 dark:bg-teal-950/60 dark:text-teal-300"
-                    metric={summary.kpis.ordersValue}
-                    compareLabel={compareLabel}
-                    note="Estimado, según carritos enviados"
-                  />
-                </div>
-              )}
+                  <div className="flex flex-col items-center gap-2">
+                    <Button
+                      type="button"
+                      data-testid="empty-copy-store-link"
+                      onClick={() => handleCopyStoreLink(storePublicUrl)}
+                      className="min-h-[44px] w-full sm:w-auto px-6 font-semibold gap-2"
+                    >
+                      {copiedId === "store_link" ? (
+                        <>
+                          <Check className="h-4 w-4" />
+                          Enlace copiado
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="h-4 w-4" />
+                          Copiar enlace de mi tienda
+                        </>
+                      )}
+                    </Button>
+                    {tier === "basic" ? (
+                      <p className="text-xs text-muted-foreground text-center">
+                        En Plan Pro verás de qué red llega cada cliente.
+                      </p>
+                    ) : null}
+                  </div>
 
-              {/* Gráfico principal (lazy Recharts) */}
-              <Card className="border-border/70">
-                <CardHeader className="pb-2">
-                  <CardTitle className="text-base font-heading">
-                    {effectivePeriod === "month"
-                      ? "Evolución por mes"
-                      : "Visitas y WhatsApp por día"}
-                  </CardTitle>
-                  <CardDescription className="text-xs">
-                    {effectivePeriod === "month"
-                      ? "Comparativa mensual de los últimos 6 meses"
-                      : `Del ${range.from} al ${range.to} (hora Lima)`}
-                  </CardDescription>
-                </CardHeader>
-                <CardContent className="pt-2">
-                  <Suspense
-                    fallback={
-                      <div className="h-[240px] w-full rounded-xl bg-muted/60 animate-pulse" />
-                    }
-                  >
-                    <LazyMetricsCharts
-                      period={effectivePeriod}
-                      dailySeries={summary.dailySeries}
-                      monthlySeries={summary.monthlySeries}
-                    />
-                  </Suspense>
+                  {tier === "full" ? (
+                    <div
+                      data-testid="metrics-utm-share-block"
+                      className="pt-4 border-t border-border/60 space-y-2.5"
+                    >
+                      <p className="text-xs font-semibold text-muted-foreground text-center">
+                        O copia el enlace de cada red para saber de dónde vienen:
+                      </p>
+                      <UtmShareButtons
+                        slug={store.slug}
+                        copiedId={copiedId}
+                        onCopy={handleCopyUtm}
+                      />
+                    </div>
+                  ) : null}
                 </CardContent>
               </Card>
+            ) : (
+              <div className="space-y-5">
+                {/* Una sola nota arriba cuando no hay datos del período anterior */}
+                {!hasPreviousPeriodData ? (
+                  <p
+                    data-testid="metrics-no-prev-note"
+                    className="text-xs text-muted-foreground bg-muted/50 border border-border/60 rounded-lg px-3 py-2"
+                  >
+                    Todavía no hay datos del período anterior para comparar.
+                  </p>
+                ) : null}
 
-              {/* Upsell Pro para Emprendedor */}
-              {tier === "basic" ? (
-                <Card
-                  data-testid="metrics-emprendedor-upsell"
-                  className="border-amber-200 dark:border-amber-900/60 bg-amber-50/50 dark:bg-amber-950/20"
-                >
-                  <CardContent className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                    <div className="flex items-start gap-3">
-                      <div className="h-10 w-10 rounded-xl bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 flex items-center justify-center shrink-0">
-                        <Lock className="h-5 w-5" />
-                      </div>
-                      <div className="space-y-1">
-                        <p className="font-heading text-sm font-bold text-foreground">
-                          Desbloquea el detalle completo con Plan Pro
-                        </p>
-                        <p className="text-xs text-muted-foreground leading-relaxed">
-                          Mira últimos 30 días y por mes, de dónde vienen tus clientes, top
-                          productos vistos y al carrito, búsquedas sin resultados, embudo y valor
-                          estimado de pedidos.
-                        </p>
-                      </div>
-                    </div>
-                    <Button asChild className="min-h-[44px] shrink-0 font-semibold">
-                      <Link to="/admin/plan">Ver Plan Pro</Link>
-                    </Button>
+                {/* KPIs principales */}
+                {tier === "basic" ? (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <KpiCard
+                      testId="kpi-store-views"
+                      title="Visitas al catálogo"
+                      value={formatNumber(summary.kpis.storeViews.value)}
+                      icon={Eye}
+                      iconClass="bg-indigo-100 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300"
+                      metric={summary.kpis.storeViews}
+                      period={effectivePeriod}
+                      isCurrentMonthPartial={range.isCurrentMonthPartial}
+                      hideWhenNoPrev={!hasPreviousPeriodData}
+                    />
+                    <KpiCard
+                      testId="kpi-whatsapp-clicks"
+                      title="Clics a WhatsApp"
+                      value={formatNumber(summary.kpis.whatsappClicks.value)}
+                      icon={MessageCircle}
+                      iconClass="bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
+                      metric={summary.kpis.whatsappClicks}
+                      period={effectivePeriod}
+                      isCurrentMonthPartial={range.isCurrentMonthPartial}
+                      hideWhenNoPrev={!hasPreviousPeriodData}
+                    />
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-2 lg:grid-cols-3 gap-3">
+                    <KpiCard
+                      testId="kpi-store-views"
+                      title="Visitas"
+                      value={formatNumber(summary.kpis.storeViews.value)}
+                      icon={Eye}
+                      iconClass="bg-indigo-100 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300"
+                      metric={summary.kpis.storeViews}
+                      period={effectivePeriod}
+                      isCurrentMonthPartial={range.isCurrentMonthPartial}
+                      hideWhenNoPrev={!hasPreviousPeriodData}
+                    />
+                    <KpiCard
+                      testId="kpi-product-views"
+                      title="Productos vistos"
+                      value={formatNumber(summary.kpis.productViews.value)}
+                      icon={Package}
+                      iconClass="bg-violet-100 text-violet-700 dark:bg-violet-950/60 dark:text-violet-300"
+                      metric={summary.kpis.productViews}
+                      period={effectivePeriod}
+                      isCurrentMonthPartial={range.isCurrentMonthPartial}
+                      hideWhenNoPrev={!hasPreviousPeriodData}
+                    />
+                    <KpiCard
+                      testId="kpi-add-to-cart"
+                      title="Al carrito"
+                      value={formatNumber(summary.kpis.addToCart.value)}
+                      icon={ShoppingCart}
+                      iconClass="bg-sky-100 text-sky-700 dark:bg-sky-950/60 dark:text-sky-300"
+                      metric={summary.kpis.addToCart}
+                      period={effectivePeriod}
+                      isCurrentMonthPartial={range.isCurrentMonthPartial}
+                      hideWhenNoPrev={!hasPreviousPeriodData}
+                    />
+                    <KpiCard
+                      testId="kpi-whatsapp-clicks"
+                      title="WhatsApp"
+                      value={formatNumber(summary.kpis.whatsappClicks.value)}
+                      icon={MessageCircle}
+                      iconClass="bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
+                      metric={summary.kpis.whatsappClicks}
+                      period={effectivePeriod}
+                      isCurrentMonthPartial={range.isCurrentMonthPartial}
+                      hideWhenNoPrev={!hasPreviousPeriodData}
+                    />
+                    <KpiCard
+                      testId="kpi-orders-sent"
+                      title="Pedidos enviados"
+                      value={formatNumber(summary.kpis.ordersSent.value)}
+                      icon={ShoppingBag}
+                      iconClass="bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300"
+                      metric={summary.kpis.ordersSent}
+                      period={effectivePeriod}
+                      isCurrentMonthPartial={range.isCurrentMonthPartial}
+                      hideWhenNoPrev={!hasPreviousPeriodData}
+                    />
+                    <KpiCard
+                      testId="kpi-orders-value"
+                      title="Valor estimado de pedidos"
+                      value={formatMoney(summary.kpis.ordersValue.value, currencySymbol)}
+                      icon={Wallet}
+                      iconClass="bg-teal-100 text-teal-700 dark:bg-teal-950/60 dark:text-teal-300"
+                      metric={summary.kpis.ordersValue}
+                      period={effectivePeriod}
+                      isCurrentMonthPartial={range.isCurrentMonthPartial}
+                      isMoney
+                      currencySymbol={currencySymbol}
+                      hideWhenNoPrev={!hasPreviousPeriodData}
+                      note="Estimado, según carritos enviados"
+                    />
+                  </div>
+                )}
+
+                {/* Bloque "Qué te conviene hacer hoy" (Pro/prueba, solo si aplica al menos 1 regla) */}
+                {tier === "full" && recommendations.length > 0 ? (
+                  <TodayActionsBlock
+                    recommendations={recommendations}
+                    copiedId={copiedId}
+                    onCopyInstagram={handleCopyInstagramRecommendation}
+                  />
+                ) : null}
+
+                {/* Gráfico principal (lazy Recharts) */}
+                <Card className="border-border/70">
+                  <CardHeader className="pb-2">
+                    <CardTitle className="text-base font-heading">
+                      {effectivePeriod === "month"
+                        ? "Evolución por mes"
+                        : "Visitas y WhatsApp por día"}
+                    </CardTitle>
+                    <CardDescription className="text-xs">
+                      {effectivePeriod === "month"
+                        ? "Comparativa mensual de los últimos 6 meses"
+                        : `${formatDateRangeLabel(range.from, range.to)} (hora Lima)`}
+                    </CardDescription>
+                  </CardHeader>
+                  <CardContent className="pt-2">
+                    <Suspense
+                      fallback={
+                        <div className="h-[240px] w-full rounded-xl bg-muted/60 animate-pulse" />
+                      }
+                    >
+                      <LazyMetricsCharts
+                        period={effectivePeriod}
+                        dailySeries={summary.dailySeries}
+                        monthlySeries={summary.monthlySeries}
+                      />
+                    </Suspense>
                   </CardContent>
                 </Card>
-              ) : null}
 
-              {/* Bloques exclusivos Pro / Ilimitado / Trial */}
-              {tier === "full" ? (
-                <>
-                  {/* Embudo: Visita -> Producto -> Carrito -> WhatsApp */}
-                  <Card data-testid="metrics-funnel-card" className="border-border/70">
-                    <CardHeader className="pb-3">
-                      <CardTitle className="text-base font-heading">
-                        Recorrido de tus clientes
-                      </CardTitle>
-                      <CardDescription className="text-xs">
-                        Cómo avanzan desde que abren tu catálogo hasta que te escriben por WhatsApp.
-                      </CardDescription>
-                    </CardHeader>
-                    <CardContent className="space-y-3">
-                      {summary.funnel.map((step) => (
-                        <div key={step.key} className="space-y-1">
-                          <div className="flex items-center justify-between gap-2 text-sm">
-                            <span className="font-medium text-foreground">{step.label}</span>
-                            <span className="text-xs font-semibold text-muted-foreground">
-                              {formatNumber(step.count)} ({step.pctOfVisits}%)
-                            </span>
-                          </div>
-                          <div className="h-2.5 w-full rounded-full bg-muted overflow-hidden">
-                            <div
-                              className="h-full rounded-full bg-dizi-indigo transition-all"
-                              style={{
-                                width: `${step.count > 0 ? Math.max(5, step.pctOfVisits) : 0}%`,
-                              }}
-                            />
-                          </div>
+                {/* Upsell Pro para Emprendedor */}
+                {tier === "basic" ? (
+                  <Card
+                    data-testid="metrics-emprendedor-upsell"
+                    className="border-amber-200 dark:border-amber-900/60 bg-amber-50/50 dark:bg-amber-950/20"
+                  >
+                    <CardContent className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                      <div className="flex items-start gap-3">
+                        <div className="h-10 w-10 rounded-xl bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 flex items-center justify-center shrink-0">
+                          <Lock className="h-5 w-5" />
                         </div>
-                      ))}
+                        <div className="space-y-1">
+                          <p className="font-heading text-sm font-bold text-foreground">
+                            Desbloquea el detalle completo con Plan Pro ({proPriceLabel})
+                          </p>
+                          <p className="text-xs text-muted-foreground leading-relaxed">
+                            Mira últimos 30 días y por mes, de dónde vienen tus clientes, top
+                            productos vistos y al carrito, búsquedas sin resultados, recorrido de
+                            tus clientes y valor estimado de pedidos.
+                          </p>
+                        </div>
+                      </div>
+                      <Button asChild className="min-h-[44px] shrink-0 font-semibold">
+                        <Link to="/admin/plan">Ver Plan Pro</Link>
+                      </Button>
                     </CardContent>
                   </Card>
+                ) : null}
 
-                  {/* De dónde vienen, Celular/PC y Link en Bio vs directo */}
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                    <Card data-testid="metrics-sources-card" className="border-border/70">
-                      <CardHeader className="pb-2">
-                        <CardTitle className="text-sm font-heading flex items-center gap-2">
-                          <Globe className="h-4 w-4 text-dizi-indigo" />
-                          De dónde vienen
-                        </CardTitle>
-                      </CardHeader>
-                      <CardContent>
-                        <BreakdownList
-                          items={summary.sources}
-                          emptyText="Aún no hay visitas con origen registrado."
-                        />
-                      </CardContent>
-                    </Card>
-
-                    <Card data-testid="metrics-devices-card" className="border-border/70">
-                      <CardHeader className="pb-2">
-                        <CardTitle className="text-sm font-heading flex items-center gap-2">
-                          <Smartphone className="h-4 w-4 text-dizi-indigo" />
-                          Desde qué dispositivo
-                        </CardTitle>
-                      </CardHeader>
-                      <CardContent>
-                        <BreakdownList
-                          items={summary.devices}
-                          emptyText="Aún no hay datos de dispositivos."
-                        />
-                      </CardContent>
-                    </Card>
-
-                    <Card data-testid="metrics-entries-card" className="border-border/70">
-                      <CardHeader className="pb-2">
-                        <CardTitle className="text-sm font-heading flex items-center gap-2">
-                          <Link2 className="h-4 w-4 text-dizi-indigo" />
-                          Cómo entran
-                        </CardTitle>
-                      </CardHeader>
-                      <CardContent>
-                        <BreakdownList
-                          items={summary.entries}
-                          emptyText="Aún no hay entradas registradas."
-                        />
-                      </CardContent>
-                    </Card>
-                  </div>
-
-                  {/* Top productos vistos y al carrito */}
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <Card data-testid="metrics-top-viewed-card" className="border-border/70">
-                      <CardHeader className="pb-2">
+                {/* Bloques exclusivos Pro / Ilimitado / Trial */}
+                {tier === "full" ? (
+                  <>
+                    {/* Recorrido de tus clientes */}
+                    <Card data-testid="metrics-funnel-card" className="border-border/70">
+                      <CardHeader className="pb-3">
                         <CardTitle className="text-base font-heading">
-                          Productos más vistos
+                          Recorrido de tus clientes
                         </CardTitle>
                         <CardDescription className="text-xs">
-                          Los que más abren tus clientes para ver detalles.
+                          Cómo avanzan desde que abren tu catálogo hasta que te escriben por WhatsApp.
                         </CardDescription>
                       </CardHeader>
-                      <CardContent>
-                        <TopProductsList
-                          items={summary.topViewedProducts}
-                          metricKey="productViews"
-                          metricLabel="vistas"
-                          emptyText="Aún no hay vistas de productos en este período."
-                        />
-                      </CardContent>
-                    </Card>
-
-                    <Card data-testid="metrics-top-cart-card" className="border-border/70">
-                      <CardHeader className="pb-2">
-                        <CardTitle className="text-base font-heading">
-                          Más agregados al carrito
-                        </CardTitle>
-                        <CardDescription className="text-xs">
-                          Los productos con mayor intención de compra.
-                        </CardDescription>
-                      </CardHeader>
-                      <CardContent>
-                        <TopProductsList
-                          items={summary.topCartProducts}
-                          metricKey="addToCart"
-                          metricLabel="al carrito"
-                          emptyText="Aún no hay productos agregados al carrito en este período."
-                        />
-                      </CardContent>
-                    </Card>
-                  </div>
-
-                  {/* Lo que te buscan y no encuentran */}
-                  <Card data-testid="metrics-zero-searches-card" className="border-border/70">
-                    <CardHeader className="pb-2">
-                      <CardTitle className="text-base font-heading flex items-center gap-2">
-                        <SearchX className="h-4 w-4 text-rose-600" />
-                        Lo que te buscan y no encuentran
-                      </CardTitle>
-                      <CardDescription className="text-xs">
-                        Palabras que tus clientes escribieron en el buscador sin resultados. Úsalas
-                        para decidir qué productos subir.
-                      </CardDescription>
-                    </CardHeader>
-                    <CardContent>
-                      {summary.zeroResultSearches.length === 0 ? (
-                        <p className="text-sm text-muted-foreground py-2">
-                          Aún no hay búsquedas sin resultados en este período.
-                        </p>
-                      ) : (
-                        <div className="flex flex-wrap gap-2">
-                          {summary.zeroResultSearches.map((item) => (
-                            <span
-                              key={item.term}
-                              className="inline-flex items-center gap-2 rounded-full border border-border bg-muted/50 px-3 py-1.5 text-sm"
-                            >
-                              <span className="font-medium text-foreground">{item.term}</span>
-                              <span className="text-xs font-bold text-rose-700 dark:text-rose-400">
-                                {formatNumber(item.zeroResults)}
+                      <CardContent className="space-y-3">
+                        {summary.funnel.map((step) => (
+                          <div key={step.key} className="space-y-1">
+                            <div className="flex items-center justify-between gap-2 text-sm">
+                              <span className="font-medium text-foreground">{step.label}</span>
+                              <span className="text-xs font-semibold text-muted-foreground">
+                                {formatNumber(step.count)} ({step.pctOfVisits}%)
                               </span>
-                            </span>
-                          ))}
-                        </div>
-                      )}
-                    </CardContent>
-                  </Card>
-                </>
-              ) : null}
+                            </div>
+                            <div className="h-2.5 w-full rounded-full bg-muted overflow-hidden">
+                              <div
+                                className="h-full rounded-full bg-dizi-indigo transition-all"
+                                style={{
+                                  width: `${step.count > 0 ? Math.max(5, step.pctOfVisits) : 0}%`,
+                                }}
+                              />
+                            </div>
+                          </div>
+                        ))}
+                      </CardContent>
+                    </Card>
 
-              {/* Bloque "Comparte tu enlace con etiqueta" (útil en Emprendedor y Pro) */}
-              <UtmShareBlock slug={store.slug} />
-            </div>
+                    {/* De dónde vienen, Celular/PC y Link en Bio vs directo */}
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                      <Card data-testid="metrics-sources-card" className="border-border/70">
+                        <CardHeader className="pb-2">
+                          <CardTitle className="text-sm font-heading flex items-center gap-2">
+                            <Globe className="h-4 w-4 text-dizi-indigo" />
+                            De dónde vienen
+                          </CardTitle>
+                        </CardHeader>
+                        <CardContent className="space-y-3">
+                          <BreakdownList
+                            items={summary.sources}
+                            emptyText="Aún no hay visitas con origen registrado."
+                          />
+                          <div className="pt-2 border-t border-border/60 space-y-1.5">
+                            <p className="text-[11px] text-muted-foreground leading-relaxed">
+                              Directo = entraron con tu enlace normal o desde WhatsApp. Usa tus
+                              enlaces de cada red para saber de dónde vienen.
+                            </p>
+                            <button
+                              type="button"
+                              data-testid="sources-go-to-links"
+                              onClick={handleScrollToLinks}
+                              className="inline-flex items-center gap-1 min-h-[44px] sm:min-h-[32px] text-xs font-semibold text-dizi-indigo hover:underline"
+                            >
+                              <ArrowDown className="h-3.5 w-3.5" />
+                              Ir a tus enlaces para redes
+                            </button>
+                          </div>
+                        </CardContent>
+                      </Card>
+
+                      <Card data-testid="metrics-devices-card" className="border-border/70">
+                        <CardHeader className="pb-2">
+                          <CardTitle className="text-sm font-heading flex items-center gap-2">
+                            <Smartphone className="h-4 w-4 text-dizi-indigo" />
+                            Desde qué dispositivo
+                          </CardTitle>
+                        </CardHeader>
+                        <CardContent>
+                          <BreakdownList
+                            items={summary.devices}
+                            emptyText="Aún no hay datos de dispositivos."
+                          />
+                        </CardContent>
+                      </Card>
+
+                      <Card data-testid="metrics-entries-card" className="border-border/70">
+                        <CardHeader className="pb-2">
+                          <CardTitle className="text-sm font-heading flex items-center gap-2">
+                            <Link2 className="h-4 w-4 text-dizi-indigo" />
+                            Cómo entran
+                          </CardTitle>
+                        </CardHeader>
+                        <CardContent>
+                          <BreakdownList
+                            items={summary.entries}
+                            emptyText="Aún no hay entradas registradas."
+                          />
+                        </CardContent>
+                      </Card>
+                    </div>
+
+                    {/* Top productos vistos y al carrito */}
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      <Card data-testid="metrics-top-viewed-card" className="border-border/70">
+                        <CardHeader className="pb-2">
+                          <CardTitle className="text-base font-heading">
+                            Productos más vistos
+                          </CardTitle>
+                          <CardDescription className="text-xs">
+                            Los que más abren tus clientes para ver detalles.
+                          </CardDescription>
+                        </CardHeader>
+                        <CardContent>
+                          <TopProductsList
+                            items={summary.topViewedProducts}
+                            metricKey="productViews"
+                            metricLabel="vistas"
+                            singularLabel="vista"
+                            emptyText="Aún no hay vistas de productos en este período."
+                          />
+                        </CardContent>
+                      </Card>
+
+                      <Card data-testid="metrics-top-cart-card" className="border-border/70">
+                        <CardHeader className="pb-2">
+                          <CardTitle className="text-base font-heading">
+                            Más agregados al carrito
+                          </CardTitle>
+                          <CardDescription className="text-xs">
+                            Los productos con mayor intención de compra.
+                          </CardDescription>
+                        </CardHeader>
+                        <CardContent>
+                          <TopProductsList
+                            items={summary.topCartProducts}
+                            metricKey="addToCart"
+                            metricLabel="al carrito"
+                            emptyText="Aún no hay productos agregados al carrito en este período."
+                          />
+                        </CardContent>
+                      </Card>
+                    </div>
+
+                    {/* Productos que casi nadie mira (excluye los del top; oculto si no queda ninguno) */}
+                    {summary.leastViewedProducts.length > 0 ? (
+                      <Card data-testid="metrics-least-viewed-card" className="border-border/70">
+                        <CardHeader className="pb-2">
+                          <CardTitle className="text-base font-heading flex items-center gap-2">
+                            <EyeOff className="h-4 w-4 text-muted-foreground" />
+                            Productos que casi nadie mira
+                          </CardTitle>
+                          <CardDescription className="text-xs">
+                            Tus productos visibles con menos vistas en este período. Prueba mejorar su
+                            foto o compartirlos en tus redes.
+                          </CardDescription>
+                        </CardHeader>
+                        <CardContent>
+                          <TopProductsList
+                            items={summary.leastViewedProducts}
+                            metricKey="productViews"
+                            metricLabel="vistas"
+                            singularLabel="vista"
+                            emptyText="No tienes productos visibles en tu catálogo."
+                          />
+                        </CardContent>
+                      </Card>
+                    ) : null}
+
+                    {/* Lo que te buscan y no encuentran */}
+                    <Card data-testid="metrics-zero-searches-card" className="border-border/70">
+                      <CardHeader className="pb-2">
+                        <CardTitle className="text-base font-heading flex items-center gap-2">
+                          <SearchX className="h-4 w-4 text-rose-600" />
+                          Lo que te buscan y no encuentran
+                        </CardTitle>
+                        <CardDescription className="text-xs">
+                          Palabras que tus clientes escribieron en el buscador sin resultados. Úsalas
+                          para decidir qué productos subir.
+                        </CardDescription>
+                      </CardHeader>
+                      <CardContent>
+                        {summary.zeroResultSearches.length === 0 ? (
+                          <p className="text-sm text-muted-foreground py-2">
+                            Aún no hay búsquedas sin resultados en este período.
+                          </p>
+                        ) : (
+                          <div className="flex flex-wrap gap-2">
+                            {summary.zeroResultSearches.map((item) => (
+                              <span
+                                key={item.term}
+                                className="inline-flex items-center gap-2 rounded-full border border-border bg-muted/50 px-3 py-1.5 text-sm"
+                              >
+                                <span className="font-medium text-foreground">{item.term}</span>
+                                <span className="text-xs font-bold text-rose-700 dark:text-rose-400">
+                                  {formatNumber(item.zeroResults)}
+                                </span>
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </CardContent>
+                    </Card>
+                  </>
+                ) : null}
+
+                {/* Bloque de enlaces: simple en Emprendedor, por red en Pro/Prueba */}
+                {tier === "basic" ? (
+                  <SimpleStoreLinkBlock
+                    slug={store.slug}
+                    copiedId={copiedId}
+                    onCopyStoreLink={handleCopyStoreLink}
+                  />
+                ) : (
+                  <UtmShareBlock
+                    slug={store.slug}
+                    copiedId={copiedId}
+                    onCopy={handleCopyUtm}
+                  />
+                )}
+              </div>
+            )
           ) : null}
         </>
       )}
+
+      {/* Histórico total acumulado en una línea compacta al final de la página */}
+      <div
+        data-testid="metrics-historical-bar"
+        className="rounded-xl border border-border/60 bg-muted/30 px-2.5 sm:px-3 py-1.5 flex items-center justify-between gap-1.5 text-[11px] sm:text-xs text-muted-foreground"
+      >
+        <div className="flex items-center gap-1.5 min-w-0">
+          <BarChart3 className="h-3.5 w-3.5 text-dizi-indigo shrink-0" />
+          <span className="truncate">
+            <span className="font-semibold text-foreground">Histórico total:</span>{" "}
+            {formatNumber(store.views || 0)} visitas ·{" "}
+            {formatNumber(store.whatsappClicks || 0)} WhatsApp
+          </span>
+        </div>
+        {tier !== "locked" ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={loadMetrics}
+            disabled={loading}
+            aria-label="Actualizar métricas"
+            className="min-h-[44px] sm:min-h-[32px] px-2 text-xs gap-1 shrink-0"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
+            <span className="hidden sm:inline">Actualizar</span>
+          </Button>
+        ) : null}
+      </div>
     </div>
   );
 }

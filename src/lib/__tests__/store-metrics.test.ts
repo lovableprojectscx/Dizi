@@ -1,11 +1,14 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import {
+  buildLeastViewedProducts,
+  buildTodayRecommendations,
   buildTopProducts,
   buildUtmShareLinks,
   buildZeroResultSearches,
   computeKpiMetric,
   computeStoreMetricsSummary,
   fetchAllPaginated,
+  formatDateRangeLabel,
   getAvailableMonths,
   getMetricsAccessTier,
   getMetricsDateRange,
@@ -308,6 +311,240 @@ describe("F66 PR 2 — store-metrics (compuerta, Lima, cálculos y paginación)"
           5,
         ),
       ).rejects.toThrow("RLS error");
+    });
+  });
+
+  describe("F66 PR 2b — Por mes (1..D vs 1..D), recomendaciones, menos vistos y fechas", () => {
+    it("Por mes: 11 dic compara 1..11 dic contra 1..11 nov (mes en curso)", () => {
+      const dec11 = new Date("2026-12-11T17:00:00Z"); // 2026-12-11 12:00 Lima
+      const range = getMetricsDateRange("month", "2026-12", dec11);
+      expect(range.from).toBe("2026-12-01");
+      expect(range.to).toBe("2026-12-11");
+      expect(range.prevFrom).toBe("2026-11-01");
+      expect(range.prevTo).toBe("2026-11-11");
+      expect(range.isCurrentMonthPartial).toBe(true);
+    });
+
+    it("Por mes: 31 mar compara contra último día de febrero (28 o 29 en bisiesto)", () => {
+      const mar31NonLeap = new Date("2026-03-31T17:00:00Z");
+      const r2026 = getMetricsDateRange("month", "2026-03", mar31NonLeap);
+      expect(r2026.from).toBe("2026-03-01");
+      expect(r2026.to).toBe("2026-03-31");
+      expect(r2026.prevFrom).toBe("2026-02-01");
+      expect(r2026.prevTo).toBe("2026-02-28");
+      expect(r2026.isCurrentMonthPartial).toBe(true);
+
+      const mar31Leap = new Date("2028-03-31T17:00:00Z");
+      const r2028 = getMetricsDateRange("month", "2028-03", mar31Leap);
+      expect(r2028.prevFrom).toBe("2028-02-01");
+      expect(r2028.prevTo).toBe("2028-02-29");
+      expect(r2028.isCurrentMonthPartial).toBe(true);
+    });
+
+    it("Por mes: enero en curso compara 1..D contra 1..D de diciembre del año anterior", () => {
+      const jan15 = new Date("2027-01-15T17:00:00Z");
+      const range = getMetricsDateRange("month", "2027-01", jan15);
+      expect(range.from).toBe("2027-01-01");
+      expect(range.to).toBe("2027-01-15");
+      expect(range.prevFrom).toBe("2026-12-01");
+      expect(range.prevTo).toBe("2026-12-15");
+      expect(range.isCurrentMonthPartial).toBe(true);
+    });
+
+    it("Por mes: mes cerrado compara mes completo contra mes anterior completo", () => {
+      const dec11 = new Date("2026-12-11T17:00:00Z");
+      const range = getMetricsDateRange("month", "2026-11", dec11);
+      expect(range.from).toBe("2026-11-01");
+      expect(range.to).toBe("2026-11-30");
+      expect(range.prevFrom).toBe("2026-10-01");
+      expect(range.prevTo).toBe("2026-10-31");
+      expect(range.isCurrentMonthPartial).toBe(false);
+    });
+
+    it("Reglas de 'Qué te conviene hacer hoy' (máximo 2 tarjetas, búsquedas sin resultados y Directo > 40% con >= 20 visitas)", () => {
+      const baseSummary = computeStoreMetricsSummary(
+        { daily: [], products: [], sources: [], searches: [] },
+        getMetricsDateRange("7d", undefined, new Date("2026-12-11T17:00:00Z")),
+        [],
+        new Date("2026-12-11T17:00:00Z"),
+      );
+
+      // Sin reglas aplicables -> []
+      expect(buildTodayRecommendations(baseSummary)).toEqual([]);
+
+      // Directo 100% pero < 20 visitas (ej. 18 visitas) -> NO dispara regla b
+      const lowVisits = {
+        ...baseSummary,
+        kpis: {
+          ...baseSummary.kpis,
+          storeViews: { value: 18, previous: 0, deltaPct: null },
+        },
+        sources: [{ key: "directo", label: "Directo", count: 18, pct: 100 }],
+      };
+      expect(buildTodayRecommendations(lowVisits)).toEqual([]);
+
+      // Directo exactamente 40% con 50 visitas -> NO dispara (> 40% estricto)
+      const exact40 = {
+        ...baseSummary,
+        kpis: {
+          ...baseSummary.kpis,
+          storeViews: { value: 50, previous: 40, deltaPct: 25 },
+        },
+        sources: [
+          { key: "directo", label: "Directo", count: 20, pct: 40 },
+          { key: "instagram", label: "Instagram", count: 30, pct: 60 },
+        ],
+      };
+      expect(buildTodayRecommendations(exact40)).toEqual([]);
+
+      // Ambas reglas aplican -> 2 tarjetas con textos y acciones esperadas
+      const both = {
+        ...baseSummary,
+        kpis: {
+          ...baseSummary.kpis,
+          storeViews: { value: 100, previous: 80, deltaPct: 25 },
+        },
+        sources: [
+          { key: "directo", label: "Directo", count: 45, pct: 45 },
+          { key: "instagram", label: "Instagram", count: 55, pct: 55 },
+        ],
+        zeroResultSearches: [
+          { term: "xiaomi redmi 14", zeroResults: 11, searches: 11 },
+          { term: "airpods pro", zeroResults: 8, searches: 8 },
+        ],
+      };
+      const recs = buildTodayRecommendations(both);
+      expect(recs).toHaveLength(2);
+      expect(recs[0]).toMatchObject({
+        id: "zero_searches",
+        title: "11 personas buscaron «xiaomi redmi 14» y no lo encontraron",
+        actionType: "link_products",
+        actionLabel: "Subir producto",
+      });
+      expect(recs[1]).toMatchObject({
+        id: "high_direct",
+        actionType: "copy_instagram",
+        actionLabel: "Copiar enlace para Instagram",
+        directPct: 45,
+      });
+
+      // Singular cuando zeroResults === 1
+      const singleSearch = {
+        ...baseSummary,
+        zeroResultSearches: [{ term: "gorra roja", zeroResults: 1, searches: 1 }],
+      };
+      const singleRec = buildTodayRecommendations(singleSearch);
+      expect(singleRec).toHaveLength(1);
+      expect(singleRec[0].title).toBe("1 persona buscó «gorra roja» y no lo encontró");
+    });
+
+    it("Lista 'Productos que casi nadie mira': 5 productos visibles con menos vistas (incluye 0) y excluye ocultos/borrados", () => {
+      const storeProducts: Product[] = [
+        makeProduct({ id: "p-1", name: "Producto A", visible: true }),
+        makeProduct({ id: "p-2", name: "Producto B", visible: true }),
+        makeProduct({ id: "p-3", name: "Producto C", visible: true }),
+        makeProduct({ id: "p-4", name: "Producto D", visible: true }),
+        makeProduct({ id: "p-5", name: "Producto E", visible: true }),
+        makeProduct({ id: "p-6", name: "Producto F", visible: true }),
+        makeProduct({ id: "p-oculto", name: "Producto Oculto", visible: false }),
+      ];
+
+      const rows = [
+        { product_id: "p-1", product_views: 148, add_to_cart: 10, whatsapp_clicks: 5 },
+        { product_id: "p-2", product_views: 50, add_to_cart: 4, whatsapp_clicks: 1 },
+        { product_id: "p-3", product_views: 12, add_to_cart: 2, whatsapp_clicks: 0 },
+        { product_id: "p-4", product_views: 3, add_to_cart: 0, whatsapp_clicks: 0 },
+        { product_id: "p-borrado", product_views: 0, add_to_cart: 0, whatsapp_clicks: 0 },
+      ];
+
+      const least = buildLeastViewedProducts(rows, storeProducts, 5);
+      expect(least).toHaveLength(5);
+      expect(least.map((p) => [p.productId, p.productViews])).toEqual([
+        ["p-5", 0],
+        ["p-6", 0],
+        ["p-4", 3],
+        ["p-3", 12],
+        ["p-2", 50],
+      ]);
+      expect(least.some((p) => p.productId === "p-oculto")).toBe(false);
+      expect(least.some((p) => p.productId === "p-borrado")).toBe(false);
+    });
+
+    it("Productos que casi nadie mira: tienda con 5 productos no repite los del top", () => {
+      const now = new Date("2026-12-11T17:00:00Z");
+      const range = getMetricsDateRange("7d", undefined, now);
+      const storeProducts: Product[] = [
+        makeProduct({ id: "k-1", name: "iPhone 15 128GB", visible: true }),
+        makeProduct({ id: "k-2", name: "Samsung A55", visible: true }),
+        makeProduct({ id: "k-3", name: "Funda MagSafe", visible: true }),
+        makeProduct({ id: "k-4", name: "Cable USB-C 2m", visible: true }),
+        makeProduct({ id: "k-5", name: "Vidrio Templado 9H", visible: true }),
+      ];
+
+      const summary = computeStoreMetricsSummary(
+        {
+          daily: [{ metric_date: "2026-12-11", store_views: 100, whatsapp_clicks: 10 }],
+          products: [
+            { product_id: "k-1", product_views: 148, add_to_cart: 32, whatsapp_clicks: 18 },
+            { product_id: "k-2", product_views: 86, add_to_cart: 19, whatsapp_clicks: 11 },
+            { product_id: "k-3", product_views: 34, add_to_cart: 12, whatsapp_clicks: 4 },
+            { product_id: "k-4", product_views: 18, add_to_cart: 5, whatsapp_clicks: 2 },
+          ],
+          sources: [],
+          searches: [],
+        },
+        range,
+        storeProducts,
+        now,
+      );
+
+      expect(summary.topViewedProducts.map((p) => p.productId)).toEqual([
+        "k-1",
+        "k-2",
+        "k-3",
+        "k-4",
+      ]);
+      expect(summary.leastViewedProducts.map((p) => [p.productId, p.productViews])).toEqual([
+        ["k-5", 0],
+      ]);
+      const topIds = new Set(summary.topViewedProducts.map((p) => p.productId));
+      expect(summary.leastViewedProducts.some((p) => topIds.has(p.productId))).toBe(false);
+    });
+
+    it("Productos que casi nadie mira: si todos los productos están en el top, devuelve lista vacía", () => {
+      const now = new Date("2026-12-11T17:00:00Z");
+      const range = getMetricsDateRange("7d", undefined, now);
+      const storeProducts: Product[] = [
+        makeProduct({ id: "k-1", name: "iPhone 15 128GB", visible: true }),
+        makeProduct({ id: "k-2", name: "Samsung A55", visible: true }),
+        makeProduct({ id: "k-3", name: "Funda MagSafe", visible: true }),
+        makeProduct({ id: "k-4", name: "Cable USB-C 2m", visible: true }),
+      ];
+
+      const summary = computeStoreMetricsSummary(
+        {
+          daily: [{ metric_date: "2026-12-11", store_views: 100, whatsapp_clicks: 10 }],
+          products: [
+            { product_id: "k-1", product_views: 148, add_to_cart: 32, whatsapp_clicks: 18 },
+            { product_id: "k-2", product_views: 86, add_to_cart: 19, whatsapp_clicks: 11 },
+            { product_id: "k-3", product_views: 34, add_to_cart: 12, whatsapp_clicks: 4 },
+            { product_id: "k-4", product_views: 18, add_to_cart: 5, whatsapp_clicks: 2 },
+          ],
+          sources: [],
+          searches: [],
+        },
+        range,
+        storeProducts,
+        now,
+      );
+
+      expect(summary.topViewedProducts).toHaveLength(4);
+      expect(summary.leastViewedProducts).toEqual([]);
+    });
+
+    it("Formatea rangos de fechas en español humano (Del 5 al 11 de dic)", () => {
+      expect(formatDateRangeLabel("2026-12-05", "2026-12-11")).toBe("Del 5 al 11 de dic");
+      expect(formatDateRangeLabel("2026-11-28", "2026-12-04")).toBe("Del 28 de nov al 4 de dic");
     });
   });
 });
