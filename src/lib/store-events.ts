@@ -187,7 +187,7 @@ function classifyInAppUserAgent(ua: string): TrafficSource | null {
   if (/instagram/i.test(ua)) return "instagram";
   if (/tiktok|musical_ly|bytedancewebview/i.test(ua)) return "tiktok";
   if (/fban|fbav|fb_iab|messenger/i.test(ua)) return "facebook";
-  if (/whatsapp|waios/i.test(ua)) return "whatsapp";
+  if (/whatsapp|waios|wa4a/i.test(ua)) return "whatsapp";
   return null;
 }
 
