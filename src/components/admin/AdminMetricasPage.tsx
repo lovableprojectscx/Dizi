@@ -1267,8 +1267,9 @@ export function AdminMetricasPage() {
                           />
                           <div className="pt-2 border-t border-border/60 space-y-1.5">
                             <p className="text-[11px] text-muted-foreground leading-relaxed">
-                              Directo = entraron con tu enlace normal o desde WhatsApp. Usa tus
-                              enlaces de cada red para saber de dónde vienen.
+                              Directo = entraron con tu enlace normal, desde un QR o sin etiqueta
+                              de red. Usa el enlace de cada red (también el de WhatsApp) para saber
+                              de dónde vienen.
                             </p>
                             <button
                               type="button"

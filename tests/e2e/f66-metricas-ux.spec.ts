@@ -427,7 +427,7 @@ test.describe("F66 PR 2b · Capturas y verificación UX 390x844", () => {
 
     // Explicación bajo "De dónde vienen" + botones UTM sin "?utm_source="
     await expect(page.getByTestId("metrics-sources-card")).toContainText(
-      "Directo = entraron con tu enlace normal o desde WhatsApp",
+      "Directo = entraron con tu enlace normal, desde un QR o sin etiqueta de red. Usa el enlace de cada red (también el de WhatsApp) para saber de dónde vienen.",
     );
     await expect(page.getByTestId("sources-go-to-links")).toBeVisible();
     await expect(page.getByTestId("metrics-utm-share-block")).toContainText("Para WhatsApp");
