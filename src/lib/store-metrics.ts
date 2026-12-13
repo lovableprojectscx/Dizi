@@ -296,7 +296,11 @@ export function formatMonthLabel(monthKey: string): string {
   return `${capitalized} ${y}`;
 }
 
-export function getAvailableMonths(now: Date = new Date(), count = 12): MonthOption[] {
+export function getAvailableMonths(
+  now: Date = new Date(),
+  count = 12,
+  firstMetricDate?: string | null,
+): MonthOption[] {
   const todayLima = getLimaDateKey(now);
   const { year, month } = parseDateKey(todayLima);
   const months: MonthOption[] = [];
@@ -319,7 +323,67 @@ export function getAvailableMonths(now: Date = new Date(), count = 12): MonthOpt
     });
   }
 
+  if (typeof firstMetricDate === "string" && /^\d{4}-\d{2}/.test(firstMetricDate.trim())) {
+    const minMonthKey = firstMetricDate.trim().slice(0, 7);
+    const filtered = months.filter((m) => m.key >= minMonthKey);
+    return filtered.length > 0 ? filtered : months.slice(0, 1);
+  }
+
   return months;
+}
+
+export interface PartialMeasuredDaysInfo {
+  daysCount: number;
+  firstMetricDate: string;
+  message: string;
+}
+
+/**
+ * Si el período elegido (7d o 30d) empieza antes de `firstMetricDate`, devuelve la cantidad
+ * real de días medidos y el aviso para mostrar debajo de las pestañas.
+ */
+export function getPartialMeasuredDaysInfo(
+  range: Pick<MetricsDateRange, "period" | "from" | "to">,
+  firstMetricDate: string | null | undefined,
+): PartialMeasuredDaysInfo | null {
+  if (range.period === "month") return null;
+  if (!firstMetricDate || !/^\d{4}-\d{2}-\d{2}$/.test(firstMetricDate)) return null;
+  if (range.from >= firstMetricDate || firstMetricDate > range.to) return null;
+
+  const start = parseDateKey(firstMetricDate);
+  const end = parseDateKey(range.to);
+  const startMs = Date.UTC(start.year, start.month - 1, start.day);
+  const endMs = Date.UTC(end.year, end.month - 1, end.day);
+  const daysCount = Math.floor((endMs - startMs) / (24 * 60 * 60 * 1000)) + 1;
+  if (!Number.isFinite(daysCount) || daysCount <= 0) return null;
+
+  const sinceLabel = formatDayMonthEs(firstMetricDate);
+  const message =
+    daysCount === 1
+      ? `Solo hay 1 día medido (desde el ${sinceLabel})`
+      : `Solo hay ${daysCount} días medidos (desde el ${sinceLabel})`;
+
+  return {
+    daysCount,
+    firstMetricDate,
+    message,
+  };
+}
+
+/**
+ * Formatea una hora en zona horaria Lima (`America/Lima`) como `HH:mm` (24h).
+ */
+export function formatLimaTimeHHMM(date: Date = new Date()): string {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "America/Lima",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).formatToParts(date);
+  const rawHour = parts.find((p) => p.type === "hour")?.value || "00";
+  const hour = rawHour === "24" ? "00" : rawHour;
+  const minute = parts.find((p) => p.type === "minute")?.value || "00";
+  return `${hour}:${minute}`;
 }
 
 export function getMetricsDateRange(
@@ -435,9 +499,17 @@ const DEVICE_LABELS: Record<string, string> = {
 };
 
 const ENTRY_LABELS: Record<string, string> = {
-  bio: "Desde tu Link en Bio",
-  catalogo: "Abrieron el catálogo",
+  bio: "Desde tu página de enlaces (Link en Bio)",
+  catalogo: "Directo a tu catálogo",
 };
+
+/**
+ * Muestra "Cómo entran" solo si hay visitas desde Link en Bio;
+ * si el 100% entró directo al catálogo (o no hay datos), se oculta.
+ */
+export function shouldShowEntriesBreakdown(entries: BreakdownItem[]): boolean {
+  return entries.some((item) => item.key === "bio" && item.count > 0);
+}
 
 function buildBreakdown(
   counts: Map<string, { count: number; whatsappClicks: number }>,
@@ -498,8 +570,9 @@ export function buildMonthlySeries(
   rows: StoreMetricsDailyRow[],
   now: Date = new Date(),
   monthsCount = 6,
+  firstMetricDate?: string | null,
 ): MonthlySeriesPoint[] {
-  const months = getAvailableMonths(now, monthsCount).reverse();
+  const months = getAvailableMonths(now, monthsCount, firstMetricDate).reverse();
   const buckets = new Map<string, MonthlySeriesPoint>();
   for (const m of months) {
     buckets.set(m.key, {
@@ -653,7 +726,11 @@ export function buildWhatsappRateHint(
   whatsappClicks: number,
 ): string | null {
   if (!Number.isFinite(storeViews) || storeViews < 10) return null;
-  const safeClicks = Number.isFinite(whatsappClicks) && whatsappClicks > 0 ? whatsappClicks : 0;
+  const safeClicks =
+    Number.isFinite(whatsappClicks) && whatsappClicks > 0 ? Math.round(whatsappClicks) : 0;
+  if (storeViews < 100) {
+    return `De tus ${Math.round(storeViews)} visitas, ${safeClicks} te escribieron por WhatsApp.`;
+  }
   const per100 = Math.min(100, Math.round((safeClicks / storeViews) * 100));
   return `De cada 100 visitas, ${per100} te escribieron por WhatsApp.`;
 }
@@ -827,7 +904,7 @@ export function computeStoreMetricsSummary(
       : range.from;
 
   const dailySeries = buildDailySeries(payload.daily, dailySeriesFrom, range.to);
-  const monthlySeries = buildMonthlySeries(payload.daily, now, 6);
+  const monthlySeries = buildMonthlySeries(payload.daily, now, 6, firstMetricDate);
 
   // Desglose de fuentes, dispositivo y entrada (usando `visits` del catálogo, o `bio_views` si aún solo hubo Bio)
   const totalSourceVisits = payload.sources.reduce((s, r) => s + toNumber(r.visits), 0);
