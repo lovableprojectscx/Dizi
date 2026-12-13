@@ -357,7 +357,9 @@ test.describe("F66 PR 2 · Página Métricas en el panel", () => {
 
     await page.goto("/admin/metricas");
     await expect(page.getByTestId("kpi-store-views")).toContainText("200");
-    await expect(page.getByTestId("kpi-orders-value")).toContainText("Estimado, según carritos enviados");
+    await expect(page.getByTestId("kpi-orders-value")).toContainText(
+      "Carritos enviados (no confirma pago)",
+    );
     await expect(page.getByTestId("metrics-funnel-card")).toBeVisible();
     await expect(page.getByTestId("metrics-sources-card")).toContainText("Instagram");
     await expect(page.getByTestId("metrics-devices-card")).toContainText("Celular");

@@ -413,7 +413,7 @@ test.describe("F66 PR 2b · Capturas y verificación UX 390x844", () => {
       "/admin/productos",
     );
     await expect(page.getByTestId("recommendation-high_direct")).toContainText(
-      "Copiar enlace para Instagram",
+      "Ver mis enlaces",
     );
 
     // Productos que casi nadie mira (incluye 0 vistas, excluye oculto y NO repite los del top)
@@ -430,6 +430,7 @@ test.describe("F66 PR 2b · Capturas y verificación UX 390x844", () => {
       "Directo = entraron con tu enlace normal o desde WhatsApp",
     );
     await expect(page.getByTestId("sources-go-to-links")).toBeVisible();
+    await expect(page.getByTestId("metrics-utm-share-block")).toContainText("Para WhatsApp");
     await expect(page.getByTestId("metrics-utm-share-block")).toContainText("Para Instagram");
     await expect(page.getByTestId("metrics-utm-share-block")).toContainText("Para TikTok");
     await expect(page.getByTestId("metrics-utm-share-block")).toContainText("Para Facebook");
@@ -526,8 +527,11 @@ test.describe("F66 PR 2b · Capturas y verificación UX 390x844", () => {
     await expect(page.getByTestId("metrics-no-prev-note")).toBeVisible();
     await expect(page.getByTestId("kpi-store-views")).not.toContainText("Sin datos");
     await expect(page.getByTestId("kpi-whatsapp-clicks")).not.toContainText("Sin datos");
-    // Bloque "Qué te conviene hacer hoy" oculto (18 < 20 visitas y 0 búsquedas sin resultados)
-    await expect(page.getByTestId("metrics-today-actions")).toHaveCount(0);
+    // Tienda con < 20 visitas y 0 búsquedas sin resultados -> muestra tarjeta "Comparte tu catálogo"
+    await expect(page.getByTestId("metrics-today-actions")).toBeVisible();
+    await expect(page.getByTestId("recommendation-share_catalog")).toContainText(
+      "Comparte tu catálogo",
+    );
     // Caja Sorpresa (0 vistas) aparece en "Productos que casi nadie mira" sin repetir Taza Personalizada
     await expect(page.getByTestId("metrics-least-viewed-card")).toContainText("Caja Sorpresa");
     await expect(page.getByTestId("metrics-least-viewed-card")).toContainText("0 vistas");
