@@ -416,10 +416,14 @@ test.describe("F66 PR 2b · Capturas y verificación UX 390x844", () => {
       "Copiar enlace para Instagram",
     );
 
-    // Productos que casi nadie mira (incluye 0 vistas y excluye oculto)
+    // Productos que casi nadie mira (incluye 0 vistas, excluye oculto y NO repite los del top)
     await expect(page.getByTestId("metrics-least-viewed-card")).toContainText("Vidrio Templado 9H");
     await expect(page.getByTestId("metrics-least-viewed-card")).toContainText("0 vistas");
     await expect(page.getByTestId("metrics-least-viewed-card")).not.toContainText("Producto Oculto");
+    await expect(page.getByTestId("metrics-least-viewed-card")).not.toContainText("iPhone 15 128GB");
+    await expect(page.getByTestId("metrics-least-viewed-card")).not.toContainText("Samsung A55");
+    await expect(page.getByTestId("metrics-least-viewed-card")).not.toContainText("Funda MagSafe");
+    await expect(page.getByTestId("metrics-least-viewed-card")).not.toContainText("Cable USB-C 2m");
 
     // Explicación bajo "De dónde vienen" + botones UTM sin "?utm_source="
     await expect(page.getByTestId("metrics-sources-card")).toContainText(
@@ -524,9 +528,10 @@ test.describe("F66 PR 2b · Capturas y verificación UX 390x844", () => {
     await expect(page.getByTestId("kpi-whatsapp-clicks")).not.toContainText("Sin datos");
     // Bloque "Qué te conviene hacer hoy" oculto (18 < 20 visitas y 0 búsquedas sin resultados)
     await expect(page.getByTestId("metrics-today-actions")).toHaveCount(0);
-    // Caja Sorpresa (0 vistas) aparece en "Productos que casi nadie mira"
+    // Caja Sorpresa (0 vistas) aparece en "Productos que casi nadie mira" sin repetir Taza Personalizada
     await expect(page.getByTestId("metrics-least-viewed-card")).toContainText("Caja Sorpresa");
     await expect(page.getByTestId("metrics-least-viewed-card")).toContainText("0 vistas");
+    await expect(page.getByTestId("metrics-least-viewed-card")).not.toContainText("Taza Personalizada");
 
     const shot = savePath("marta-datos-390x844.png");
     if (shot) await page.screenshot({ path: shot, fullPage: true });

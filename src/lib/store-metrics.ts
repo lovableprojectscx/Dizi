@@ -572,13 +572,16 @@ export function buildTopProducts(
 
 /**
  * Devuelve los `limit` productos **visibles** con menos vistas en el período (incluye 0 vistas),
+ * excluyendo los IDs que ya aparecen en "Productos más vistos" (`excludeProductIds`),
  * cruzando `storeProducts` ya cargados en memoria contra `store_product_metrics_daily` (0 consultas nuevas).
  */
 export function buildLeastViewedProducts(
   rows: StoreProductMetricsRow[],
   storeProducts: Product[],
   limit = 5,
+  excludeProductIds?: Iterable<string>,
 ): TopProductItem[] {
+  const excluded = excludeProductIds ? new Set(excludeProductIds) : null;
   const totals = new Map<
     string,
     { productViews: number; addToCart: number; whatsappClicks: number }
@@ -596,7 +599,9 @@ export function buildLeastViewedProducts(
     totals.set(row.product_id, acc);
   }
 
-  const visibleProducts = storeProducts.filter((p) => p.visible !== false);
+  const visibleProducts = storeProducts.filter(
+    (p) => p.visible !== false && !(excluded && excluded.has(p.id)),
+  );
 
   const items: TopProductItem[] = visibleProducts.map((product) => {
     const acc = totals.get(product.id);
@@ -782,7 +787,12 @@ export function computeStoreMetricsSummary(
   const entries = buildBreakdown(entryMap, ENTRY_LABELS);
 
   const { topViewed, topCart } = buildTopProducts(payload.products, storeProducts, 6);
-  const leastViewedProducts = buildLeastViewedProducts(payload.products, storeProducts, 5);
+  const leastViewedProducts = buildLeastViewedProducts(
+    payload.products,
+    storeProducts,
+    5,
+    topViewed.map((p) => p.productId),
+  );
   const zeroResultSearches = buildZeroResultSearches(payload.searches, 10);
 
   const baseVisits = Math.max(curr.storeViews, 0);

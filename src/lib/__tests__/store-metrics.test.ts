@@ -470,6 +470,78 @@ describe("F66 PR 2 — store-metrics (compuerta, Lima, cálculos y paginación)"
       expect(least.some((p) => p.productId === "p-borrado")).toBe(false);
     });
 
+    it("Productos que casi nadie mira: tienda con 5 productos no repite los del top", () => {
+      const now = new Date("2026-12-11T17:00:00Z");
+      const range = getMetricsDateRange("7d", undefined, now);
+      const storeProducts: Product[] = [
+        makeProduct({ id: "k-1", name: "iPhone 15 128GB", visible: true }),
+        makeProduct({ id: "k-2", name: "Samsung A55", visible: true }),
+        makeProduct({ id: "k-3", name: "Funda MagSafe", visible: true }),
+        makeProduct({ id: "k-4", name: "Cable USB-C 2m", visible: true }),
+        makeProduct({ id: "k-5", name: "Vidrio Templado 9H", visible: true }),
+      ];
+
+      const summary = computeStoreMetricsSummary(
+        {
+          daily: [{ metric_date: "2026-12-11", store_views: 100, whatsapp_clicks: 10 }],
+          products: [
+            { product_id: "k-1", product_views: 148, add_to_cart: 32, whatsapp_clicks: 18 },
+            { product_id: "k-2", product_views: 86, add_to_cart: 19, whatsapp_clicks: 11 },
+            { product_id: "k-3", product_views: 34, add_to_cart: 12, whatsapp_clicks: 4 },
+            { product_id: "k-4", product_views: 18, add_to_cart: 5, whatsapp_clicks: 2 },
+          ],
+          sources: [],
+          searches: [],
+        },
+        range,
+        storeProducts,
+        now,
+      );
+
+      expect(summary.topViewedProducts.map((p) => p.productId)).toEqual([
+        "k-1",
+        "k-2",
+        "k-3",
+        "k-4",
+      ]);
+      expect(summary.leastViewedProducts.map((p) => [p.productId, p.productViews])).toEqual([
+        ["k-5", 0],
+      ]);
+      const topIds = new Set(summary.topViewedProducts.map((p) => p.productId));
+      expect(summary.leastViewedProducts.some((p) => topIds.has(p.productId))).toBe(false);
+    });
+
+    it("Productos que casi nadie mira: si todos los productos están en el top, devuelve lista vacía", () => {
+      const now = new Date("2026-12-11T17:00:00Z");
+      const range = getMetricsDateRange("7d", undefined, now);
+      const storeProducts: Product[] = [
+        makeProduct({ id: "k-1", name: "iPhone 15 128GB", visible: true }),
+        makeProduct({ id: "k-2", name: "Samsung A55", visible: true }),
+        makeProduct({ id: "k-3", name: "Funda MagSafe", visible: true }),
+        makeProduct({ id: "k-4", name: "Cable USB-C 2m", visible: true }),
+      ];
+
+      const summary = computeStoreMetricsSummary(
+        {
+          daily: [{ metric_date: "2026-12-11", store_views: 100, whatsapp_clicks: 10 }],
+          products: [
+            { product_id: "k-1", product_views: 148, add_to_cart: 32, whatsapp_clicks: 18 },
+            { product_id: "k-2", product_views: 86, add_to_cart: 19, whatsapp_clicks: 11 },
+            { product_id: "k-3", product_views: 34, add_to_cart: 12, whatsapp_clicks: 4 },
+            { product_id: "k-4", product_views: 18, add_to_cart: 5, whatsapp_clicks: 2 },
+          ],
+          sources: [],
+          searches: [],
+        },
+        range,
+        storeProducts,
+        now,
+      );
+
+      expect(summary.topViewedProducts).toHaveLength(4);
+      expect(summary.leastViewedProducts).toEqual([]);
+    });
+
     it("Formatea rangos de fechas en español humano (Del 5 al 11 de dic)", () => {
       expect(formatDateRangeLabel("2026-12-05", "2026-12-11")).toBe("Del 5 al 11 de dic");
       expect(formatDateRangeLabel("2026-11-28", "2026-12-04")).toBe("Del 28 de nov al 4 de dic");

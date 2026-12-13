@@ -1212,28 +1212,30 @@ export function AdminMetricasPage() {
                       </Card>
                     </div>
 
-                    {/* Productos que casi nadie mira (5 visibles con menos vistas, incluye 0) */}
-                    <Card data-testid="metrics-least-viewed-card" className="border-border/70">
-                      <CardHeader className="pb-2">
-                        <CardTitle className="text-base font-heading flex items-center gap-2">
-                          <EyeOff className="h-4 w-4 text-muted-foreground" />
-                          Productos que casi nadie mira
-                        </CardTitle>
-                        <CardDescription className="text-xs">
-                          Tus productos visibles con menos vistas en este período. Prueba mejorar su
-                          foto o compartirlos en tus redes.
-                        </CardDescription>
-                      </CardHeader>
-                      <CardContent>
-                        <TopProductsList
-                          items={summary.leastViewedProducts}
-                          metricKey="productViews"
-                          metricLabel="vistas"
-                          singularLabel="vista"
-                          emptyText="No tienes productos visibles en tu catálogo."
-                        />
-                      </CardContent>
-                    </Card>
+                    {/* Productos que casi nadie mira (excluye los del top; oculto si no queda ninguno) */}
+                    {summary.leastViewedProducts.length > 0 ? (
+                      <Card data-testid="metrics-least-viewed-card" className="border-border/70">
+                        <CardHeader className="pb-2">
+                          <CardTitle className="text-base font-heading flex items-center gap-2">
+                            <EyeOff className="h-4 w-4 text-muted-foreground" />
+                            Productos que casi nadie mira
+                          </CardTitle>
+                          <CardDescription className="text-xs">
+                            Tus productos visibles con menos vistas en este período. Prueba mejorar su
+                            foto o compartirlos en tus redes.
+                          </CardDescription>
+                        </CardHeader>
+                        <CardContent>
+                          <TopProductsList
+                            items={summary.leastViewedProducts}
+                            metricKey="productViews"
+                            metricLabel="vistas"
+                            singularLabel="vista"
+                            emptyText="No tienes productos visibles en tu catálogo."
+                          />
+                        </CardContent>
+                      </Card>
+                    ) : null}
 
                     {/* Lo que te buscan y no encuentran */}
                     <Card data-testid="metrics-zero-searches-card" className="border-border/70">
