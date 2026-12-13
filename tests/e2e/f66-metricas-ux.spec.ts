@@ -425,11 +425,12 @@ test.describe("F66 PR 2b · Capturas y verificación UX 390x844", () => {
     await expect(page.getByTestId("metrics-least-viewed-card")).not.toContainText("Funda MagSafe");
     await expect(page.getByTestId("metrics-least-viewed-card")).not.toContainText("Cable USB-C 2m");
 
-    // Explicación bajo "De dónde vienen" + botones UTM sin "?utm_source="
+    // Explicación bajo "De dónde vienen" + bloque opcional de enlaces por red
     await expect(page.getByTestId("metrics-sources-card")).toContainText(
-      "Directo = entraron con el enlace normal de tu tienda o por un QR. Con ese enlace no sabemos de qué red vinieron; para saberlo usa los enlaces de abajo.",
+      "Directo = abrieron tu enlace normal",
     );
     await expect(page.getByTestId("sources-go-to-links")).toBeVisible();
+    await page.getByTestId("metrics-utm-links-toggle").click();
     await expect(page.getByTestId("metrics-utm-share-block")).toContainText("Para WhatsApp");
     await expect(page.getByTestId("metrics-utm-share-block")).toContainText("Para Instagram");
     await expect(page.getByTestId("metrics-utm-share-block")).toContainText("Para TikTok");
@@ -479,6 +480,7 @@ test.describe("F66 PR 2b · Capturas y verificación UX 390x844", () => {
     await expect(page.getByTestId("empty-copy-store-link")).toContainText(
       "Copiar enlace de mi tienda",
     );
+    await page.getByTestId("metrics-utm-links-toggle").click();
     await expect(page.getByTestId("metrics-utm-share-block")).toContainText("Para Instagram");
     await expect(page.getByTestId("metrics-utm-share-block")).not.toContainText("?utm_source=");
     // Tarjetas, gráficos y bloques en 0 ocultos

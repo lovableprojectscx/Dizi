@@ -625,4 +625,45 @@ describe("Nivel 1 — Contrato contra Supabase local real (PostgREST + Auth + RP
       expect(anonRes.error, `${table} anon debe estar bloqueado`).toBeTruthy();
     }
   });
+
+  it("13. F66 PR 3: record_store_event con p_source='qr' guarda 'qr' en store_events y store_source_daily", async () => {
+    const qrSession = "zz_ci_pr3_qr_000001";
+    const beforeDaily = await pg.query(
+      "SELECT COALESCE(SUM(visits), 0)::int AS visits FROM public.store_source_daily WHERE store_id = 's_zz_ci_a' AND source = 'qr'",
+    );
+
+    const qrRes = await anonClient.rpc("record_store_event", {
+      p_store_id: "s_zz_ci_a",
+      p_event_type: "store_view",
+      p_session_hash: qrSession,
+      p_source: "qr",
+      p_device: "celular",
+      p_entry: "catalogo",
+    });
+    expect(qrRes.error).toBeNull();
+
+    const evRow = await pg.query(
+      "SELECT source, device, entry FROM public.store_events WHERE store_id = 's_zz_ci_a' AND session_hash = $1",
+      [qrSession],
+    );
+    expect(evRow.rows).toHaveLength(1);
+    expect(evRow.rows[0]).toEqual({
+      source: "qr",
+      device: "celular",
+      entry: "catalogo",
+    });
+
+    const dailyOwner = await ownerAClient
+      .from("store_source_daily")
+      .select("source, device, entry, visits")
+      .eq("store_id", "s_zz_ci_a")
+      .eq("source", "qr");
+    expect(dailyOwner.error).toBeNull();
+    expect(dailyOwner.data!.length).toBeGreaterThanOrEqual(1);
+
+    const afterDaily = await pg.query(
+      "SELECT COALESCE(SUM(visits), 0)::int AS visits FROM public.store_source_daily WHERE store_id = 's_zz_ci_a' AND source = 'qr'",
+    );
+    expect(afterDaily.rows[0].visits).toBe(beforeDaily.rows[0].visits + 1);
+  });
 });

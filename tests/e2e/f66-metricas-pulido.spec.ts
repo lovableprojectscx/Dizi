@@ -420,13 +420,13 @@ test.describe("F66 PR 2e · Capturas y verificación A/B/C en 390x844", () => {
     );
     await expect(page.getByTestId("metrics-entries-card")).toHaveCount(0);
     await expect(page.getByTestId("metrics-sources-card")).toContainText(
-      "Directo = entraron con el enlace normal de tu tienda o por un QR. Con ese enlace no sabemos de qué red vinieron; para saberlo usa los enlaces de abajo.",
+      "Directo = abrieron tu enlace normal o desde un lugar que no muestra el origen.",
     );
 
     // 5. Primera vez abierto, después cerrado
     await expect(page.getByTestId("metrics-how-it-works-panel")).toBeVisible();
     await expect(page.getByTestId("metrics-how-it-works-panel")).toContainText(
-      "Directo = entraron con el enlace normal de tu tienda o por un QR.",
+      "Directo = abrieron tu enlace normal o desde un lugar que no muestra el origen.",
     );
 
     // 7. Tooltip sólido en gráfico diario al tocar punto
@@ -526,6 +526,7 @@ test.describe("F66 PR 2e · Capturas y verificación A/B/C en 390x844", () => {
     if (shotFull) await page.screenshot({ path: shotFull, fullPage: true });
 
     // 7. Toast copiado no tapa la barra inferior (aparece encima de ella)
+    await page.getByTestId("metrics-utm-links-toggle").click();
     await page.getByTestId("copy-utm-whatsapp").click();
     const toastEl = page.locator("[data-sonner-toast]").first();
     await expect(toastEl).toBeVisible();

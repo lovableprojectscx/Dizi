@@ -326,7 +326,8 @@ test.describe("F66 PR 2c · Claridad y 6 perfiles de negocio (390x844)", () => {
     );
     await expect(page.getByTestId("metrics-entries-card")).toContainText("Directo a tu catálogo");
 
-    // Orden de botones UTM: WhatsApp, Instagram, TikTok, Facebook
+    // Abrir bloque opcional y verificar orden de botones UTM: WhatsApp, Instagram, TikTok, Facebook
+    await page.getByTestId("metrics-utm-links-toggle").click();
     const utmButtons = page.locator('[data-testid^="copy-utm-"]');
     await expect(utmButtons).toHaveCount(4);
     await expect(utmButtons.nth(0)).toContainText("Para WhatsApp");
@@ -377,7 +378,7 @@ test.describe("F66 PR 2c · Claridad y 6 perfiles de negocio (390x844)", () => {
 
     await page.goto("/admin/metricas");
     // Recomendación neutral + botón "Ver mis enlaces"
-    await expect(page.getByTestId("recommendation-high_direct")).toContainText("WhatsApp o QR");
+    await expect(page.getByTestId("recommendation-high_direct")).toContainText("se detectan solos");
     await expect(page.getByTestId("recommendation-view-links")).toContainText("Ver mis enlaces");
     // Dispositivo en 1 línea compacta al ser 100%; Cómo entran oculto cuando 100% es catálogo
     await expect(page.getByTestId("metrics-devices-card")).toHaveAttribute("data-compact", "true");

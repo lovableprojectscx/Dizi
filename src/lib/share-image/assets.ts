@@ -6,6 +6,7 @@
  */
 
 import QRCode from "qrcode";
+import { withUtmSource } from "@/lib/category-link";
 import { toSupabaseUrl, getOriginalImageUrl } from "@/lib/image-utils";
 import { ensureShareImageFontsLoaded } from "./styles";
 import type { ShareImageData } from "./types";
@@ -57,7 +58,7 @@ export async function loadShareImageAssets(
   // Generar QR en memoria
   try {
     const qrCanvas = document.createElement("canvas");
-    await QRCode.toCanvas(qrCanvas, shareData.catalogProductUrl, {
+    await QRCode.toCanvas(qrCanvas, withUtmSource(shareData.catalogProductUrl, "qr"), {
       width: qrSize,
       margin: 1,
       color: {
@@ -133,6 +134,7 @@ export async function loadCatalogImageAssets(
   const { qrSize = 300, signal } = options;
   const origin = (baseUrl || (typeof window !== "undefined" ? window.location.origin : "https://dizi.la")).replace(/\/+$/, "");
   const catalogUrl = `${origin}/t/${store.slug}`;
+  const qrCatalogUrl = withUtmSource(catalogUrl, "qr");
 
   let qrImage: HTMLCanvasElement | null = null;
   let storeLogoImage: HTMLImageElement | null = null;
@@ -147,7 +149,7 @@ export async function loadCatalogImageAssets(
   // Generar QR en memoria del enlace al catálogo completo
   try {
     const qrCanvas = document.createElement("canvas");
-    await QRCode.toCanvas(qrCanvas, catalogUrl, {
+    await QRCode.toCanvas(qrCanvas, qrCatalogUrl, {
       width: qrSize,
       margin: 1,
       color: {

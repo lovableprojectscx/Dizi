@@ -5,6 +5,8 @@ import {
   getCategorySlug,
   buildStoreUrl,
   cleanCategoryName,
+  withUtmSource,
+  stripUtmSource,
 } from "../category-link";
 
 describe("categorySlug (F25 / Fase 4A)", () => {
@@ -172,5 +174,38 @@ describe("buildStoreUrl (F25 / Fase 4A & F36 / Fase 4B)", () => {
   it("usa fallback de dominio dizi.idenza.site si no hay origin provisto ni window", () => {
     const url = buildStoreUrl("adornia");
     expect(url.startsWith("https://dizi.idenza.site/t/adornia")).toBe(true);
+  });
+});
+
+describe("withUtmSource y stripUtmSource (F66 PR 3)", () => {
+  it("agrega utm_source a URL sin parámetros, con ?p=, con utm previo y con #hash", () => {
+    expect(withUtmSource("https://dizi.idenza.site/t/mi-tienda", "whatsapp")).toBe(
+      "https://dizi.idenza.site/t/mi-tienda?utm_source=whatsapp",
+    );
+
+    expect(withUtmSource("https://dizi.idenza.site/t/mi-tienda?p=prod-1", "qr")).toBe(
+      "https://dizi.idenza.site/t/mi-tienda?p=prod-1&utm_source=qr",
+    );
+
+    expect(
+      withUtmSource(
+        "https://dizi.idenza.site/t/mi-tienda?utm_source=instagram&p=prod-1",
+        "whatsapp",
+      ),
+    ).toBe("https://dizi.idenza.site/t/mi-tienda?utm_source=whatsapp&p=prod-1");
+
+    expect(
+      withUtmSource("https://dizi.idenza.site/t/mi-tienda?p=prod-1#catalogo", "qr"),
+    ).toBe("https://dizi.idenza.site/t/mi-tienda?p=prod-1&utm_source=qr#catalogo");
+  });
+
+  it("stripUtmSource elimina utm_source heredado conservando ?p=, ?ref= y #hash", () => {
+    expect(
+      stripUtmSource("https://dizi.idenza.site/t/mi-tienda?utm_source=instagram&p=prod-1&ref=vip#catalogo"),
+    ).toBe("https://dizi.idenza.site/t/mi-tienda?p=prod-1&ref=vip#catalogo");
+
+    expect(stripUtmSource("https://dizi.idenza.site/t/mi-tienda?utm_source=tiktok")).toBe(
+      "https://dizi.idenza.site/t/mi-tienda",
+    );
   });
 });

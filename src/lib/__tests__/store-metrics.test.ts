@@ -237,7 +237,8 @@ describe("F66 PR 2 — store-metrics (compuerta, Lima, cálculos y paginación)"
         products: [{ product_id: "p-1", product_views: 40, add_to_cart: 10, whatsapp_clicks: 4 }],
         sources: [
           { source: "instagram", device: "celular", entry: "bio", visits: 60, bio_views: 25, whatsapp_clicks: 6 },
-          { source: "tiktok", device: "celular", entry: "catalogo", visits: 30, bio_views: 0, whatsapp_clicks: 3 },
+          { source: "tiktok", device: "celular", entry: "catalogo", visits: 25, bio_views: 0, whatsapp_clicks: 3 },
+          { source: "qr", device: "celular", entry: "catalogo", visits: 5, bio_views: 0, whatsapp_clicks: 1 },
           { source: "directo", device: "pc", entry: "catalogo", visits: 10, bio_views: 0, whatsapp_clicks: 1 },
         ],
         searches: [
@@ -259,6 +260,11 @@ describe("F66 PR 2 — store-metrics (compuerta, Lima, cálculos y paginación)"
       expect(summary.kpis.ordersValue.value).toBeCloseTo(250.5, 2);
       expect(summary.dailySeries).toHaveLength(7);
       expect(summary.sources[0]).toMatchObject({ key: "instagram", label: "Instagram", count: 60, pct: 60 });
+      expect(summary.sources).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ key: "qr", label: "Código QR", count: 5, pct: 5 }),
+        ]),
+      );
       expect(summary.devices[0]).toMatchObject({ key: "celular", label: "Celular", count: 90, pct: 90 });
       expect(summary.entries).toEqual(
         expect.arrayContaining([
@@ -748,7 +754,8 @@ describe("F66 PR 2 — store-metrics (compuerta, Lima, cálculos y paginación)"
         actionType: "scroll_links",
         actionLabel: "Ver mis enlaces",
       });
-      expect(v20d41[0].description).toContain("WhatsApp o QR");
+      expect(v20d41[0].description).toContain("se detectan solos");
+      expect(v20d41[0].description.toLowerCase()).not.toContain("etiqueta");
     });
 
     it("Enlaces por red incluyen WhatsApp primero en orden WhatsApp, Instagram, TikTok, Facebook", () => {

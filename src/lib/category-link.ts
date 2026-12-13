@@ -186,3 +186,68 @@ export function buildStoreUrl(slug: string, options: BuildStoreUrlOptions = {}):
 
   return url.toString();
 }
+
+/**
+ * Agrega o reemplaza `utm_source` en una URL preservando query params existentes (ej. `?p=`)
+ * y el fragmento (`#...`). Soporta URLs absolutas y rutas relativas.
+ */
+export function withUtmSource(rawUrl: string, utmSource: string): string {
+  const cleanSource = utmSource.trim();
+  if (!rawUrl || !cleanSource) return rawUrl;
+  const isAbsolute = /^[a-zA-Z][a-zA-Z\d+\-.]*:/.test(rawUrl);
+  try {
+    const parsed = isAbsolute ? new URL(rawUrl) : new URL(rawUrl, "https://dizi.local");
+    parsed.searchParams.set("utm_source", cleanSource);
+    return isAbsolute ? parsed.toString() : `${parsed.pathname}${parsed.search}${parsed.hash}`;
+  } catch {
+    return rawUrl;
+  }
+}
+
+/**
+ * Elimina `utm_source` heredado de una URL sin alterar los demás parámetros ni el fragmento `#`.
+ */
+export function stripUtmSource(rawUrl: string): string {
+  if (!rawUrl) return rawUrl;
+  const isAbsolute = /^[a-zA-Z][a-zA-Z\d+\-.]*:/.test(rawUrl);
+  try {
+    const parsed = isAbsolute ? new URL(rawUrl) : new URL(rawUrl, "https://dizi.local");
+    parsed.searchParams.delete("utm_source");
+    return isAbsolute ? parsed.toString() : `${parsed.pathname}${parsed.search}${parsed.hash}`;
+  } catch {
+    return rawUrl;
+  }
+}
+
+/**
+ * Comparte la URL actual de una tienda limpiando cualquier `utm_source` heredado
+ * mediante Web Share API o portapapeles como respaldo.
+ */
+export async function executeProfileShare(
+  store: { name: string; bannerTagline?: string | null },
+  currentHref: string,
+  nav: Pick<Navigator, "share" | "canShare" | "clipboard"> | undefined = typeof navigator !== "undefined"
+    ? navigator
+    : undefined,
+): Promise<string> {
+  const cleanUrl = stripUtmSource(currentHref);
+  const shareData = {
+    title: store.name,
+    text: store.bannerTagline || `Catálogo de ${store.name}`,
+    url: cleanUrl,
+  };
+  if (nav?.share && nav.canShare && nav.canShare(shareData)) {
+    try {
+      await nav.share(shareData);
+    } catch {
+      // Cancelado por el usuario
+    }
+  } else {
+    try {
+      await nav?.clipboard?.writeText(cleanUrl);
+    } catch {
+      // Error de portapapeles
+    }
+  }
+  return cleanUrl;
+}

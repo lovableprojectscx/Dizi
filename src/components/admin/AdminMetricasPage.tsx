@@ -350,6 +350,18 @@ function TopProductsList({
   );
 }
 
+const DIRECT_SOURCE_BODY =
+  "abrieron tu enlace normal o desde un lugar que no muestra el origen. Instagram, Facebook, TikTok, tus QR y los botones de WhatsApp de DIZI se detectan solos.";
+
+const OPTIONAL_LINKS_SUBTITLE =
+  "Instagram, Facebook, TikTok, tus QR de DIZI y los botones de WhatsApp de DIZI se detectan solos.";
+
+function copyOutlineButtonClass(isCopied: boolean): string {
+  return isCopied
+    ? "border-emerald-600 bg-emerald-50 text-emerald-950 hover:bg-emerald-100 hover:text-emerald-950 dark:border-emerald-500 dark:bg-emerald-950/70 dark:text-emerald-100 dark:hover:bg-emerald-950/90"
+    : "hover:bg-muted hover:text-foreground";
+}
+
 function UtmShareButtons({
   slug,
   copiedId,
@@ -373,13 +385,13 @@ function UtmShareButtons({
             variant="outline"
             data-testid={`copy-utm-${item.id}`}
             onClick={() => onCopy(item.id, item.label, item.url)}
-            className="min-h-[44px] h-auto py-2.5 px-3 justify-between gap-2 text-left"
+            className={`min-h-[44px] h-auto py-2.5 px-3 justify-between gap-2 text-left ${copyOutlineButtonClass(isCopied)}`}
           >
-            <span className="text-sm font-semibold text-foreground truncate">
+            <span className="text-sm font-semibold truncate">
               Para {item.label}
             </span>
             {isCopied ? (
-              <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-600 shrink-0">
+              <span className="inline-flex items-center gap-1 text-xs font-bold shrink-0">
                 <Check className="h-4 w-4" />
                 Copiado
               </span>
@@ -397,10 +409,14 @@ function UtmShareBlock({
   slug,
   copiedId,
   onCopy,
+  open,
+  onToggle,
 }: {
   slug: string;
   copiedId: string | null;
   onCopy: (id: string, label: string, url: string) => void;
+  open: boolean;
+  onToggle: () => void;
 }) {
   return (
     <Card
@@ -408,18 +424,38 @@ function UtmShareBlock({
       data-testid="metrics-utm-share-block"
       className="border-border/70 scroll-mt-20"
     >
-      <CardHeader className="pb-3">
-        <CardTitle className="text-base font-heading flex items-center gap-2">
-          <Share2 className="h-4 w-4 text-dizi-indigo" />
-          Tus enlaces para cada red
-        </CardTitle>
-        <CardDescription className="text-xs sm:text-sm">
-          Copia y pega cada enlace en su red para saber aquí de dónde llegan tus clientes.
-        </CardDescription>
+      <CardHeader className={open ? "pb-3" : "pb-4"}>
+        <button
+          type="button"
+          data-testid="metrics-utm-links-toggle"
+          aria-expanded={open}
+          onClick={onToggle}
+          className="w-full text-left flex items-start justify-between gap-3 cursor-pointer"
+        >
+          <div className="space-y-1 min-w-0">
+            <CardTitle className="text-base font-heading flex items-center gap-2">
+              <Share2 className="h-4 w-4 text-dizi-indigo shrink-0" />
+              <span>Opcional: enlaces para cada red</span>
+            </CardTitle>
+            <CardDescription className="text-xs sm:text-sm leading-relaxed">
+              {OPTIONAL_LINKS_SUBTITLE}
+            </CardDescription>
+          </div>
+          {open ? (
+            <ChevronUp className="h-4 w-4 text-muted-foreground shrink-0 mt-1" />
+          ) : (
+            <ChevronDown className="h-4 w-4 text-muted-foreground shrink-0 mt-1" />
+          )}
+        </button>
       </CardHeader>
-      <CardContent>
-        <UtmShareButtons slug={slug} copiedId={copiedId} onCopy={onCopy} />
-      </CardContent>
+      {open ? (
+        <CardContent data-testid="metrics-utm-links-panel" className="pt-0 space-y-2.5">
+          <p className="text-xs text-muted-foreground">
+            Úsalos solo si quieres medir una publicación o campaña específica:
+          </p>
+          <UtmShareButtons slug={slug} copiedId={copiedId} onCopy={onCopy} />
+        </CardContent>
+      ) : null}
     </Card>
   );
 }
@@ -454,11 +490,11 @@ function SimpleStoreLinkBlock({
           variant="outline"
           data-testid="copy-store-link"
           onClick={() => onCopyStoreLink(storeUrl)}
-          className="min-h-[44px] w-full sm:w-auto font-semibold gap-2 shrink-0"
+          className={`min-h-[44px] w-full sm:w-auto font-semibold gap-2 shrink-0 ${copyOutlineButtonClass(isCopied)}`}
         >
           {isCopied ? (
             <>
-              <Check className="h-4 w-4 text-emerald-600" />
+              <Check className="h-4 w-4" />
               Enlace copiado
             </>
           ) : (
@@ -524,7 +560,7 @@ function TodayActionsBlock({
                   size="sm"
                   data-testid="recommendation-view-links"
                   onClick={onScrollToLinks}
-                  className="min-h-[44px] w-full sm:w-auto self-start font-semibold gap-2"
+                  className="min-h-[44px] w-full sm:w-auto self-start font-semibold gap-2 hover:bg-muted hover:text-foreground"
                 >
                   <ArrowDown className="h-4 w-4" />
                   {rec.actionLabel}
@@ -536,11 +572,11 @@ function TodayActionsBlock({
                   size="sm"
                   data-testid="recommendation-copy-store-link"
                   onClick={onCopyStoreLink}
-                  className="min-h-[44px] w-full sm:w-auto self-start font-semibold gap-2"
+                  className={`min-h-[44px] w-full sm:w-auto self-start font-semibold gap-2 ${copyOutlineButtonClass(isStoreLinkCopied)}`}
                 >
                   {isStoreLinkCopied ? (
                     <>
-                      <Check className="h-4 w-4 text-emerald-600" />
+                      <Check className="h-4 w-4" />
                       Enlace copiado
                     </>
                   ) : (
@@ -599,6 +635,7 @@ export function AdminMetricasPage() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [howItWorksOpen, setHowItWorksOpen] = useState<boolean>(readHowItWorksInitialOpen);
+  const [utmLinksOpen, setUtmLinksOpen] = useState<boolean>(false);
   const [lastUpdatedLima, setLastUpdatedLima] = useState<string | null>(null);
 
   const tier = useMemo(
@@ -747,8 +784,16 @@ export function AdminMetricasPage() {
   }, [store, markCopied]);
 
   const handleScrollToLinks = useCallback(() => {
+    setUtmLinksOpen(true);
     if (typeof document === "undefined") return;
-    document.getElementById("metrics-share-links")?.scrollIntoView({ behavior: "smooth" });
+    const scrollToTarget = () => {
+      document.getElementById("metrics-share-links")?.scrollIntoView({ behavior: "smooth" });
+    };
+    if (typeof window !== "undefined" && typeof window.requestAnimationFrame === "function") {
+      window.requestAnimationFrame(scrollToTarget);
+    } else {
+      scrollToTarget();
+    }
   }, []);
 
   if (!store) {
@@ -1003,9 +1048,8 @@ export function AdminMetricasPage() {
                         coordinas tú.
                       </li>
                       <li>
-                        • <span className="font-semibold text-foreground">Directo =</span> entraron
-                        con el enlace normal de tu tienda o por un QR. Con ese enlace no sabemos de
-                        qué red vinieron; para saberlo usa los enlaces de abajo.
+                        • <span className="font-semibold text-foreground">Directo =</span>{" "}
+                        {DIRECT_SOURCE_BODY}
                       </li>
                     </ul>
                   </CardContent>
@@ -1094,19 +1138,13 @@ export function AdminMetricasPage() {
                   </div>
 
                   {tier === "full" ? (
-                    <div
-                      data-testid="metrics-utm-share-block"
-                      className="pt-4 border-t border-border/60 space-y-2.5"
-                    >
-                      <p className="text-xs font-semibold text-muted-foreground text-center">
-                        O copia el enlace de cada red para saber de dónde vienen:
-                      </p>
-                      <UtmShareButtons
-                        slug={store.slug}
-                        copiedId={copiedId}
-                        onCopy={handleCopyUtm}
-                      />
-                    </div>
+                    <UtmShareBlock
+                      slug={store.slug}
+                      copiedId={copiedId}
+                      onCopy={handleCopyUtm}
+                      open={utmLinksOpen}
+                      onToggle={() => setUtmLinksOpen((prev) => !prev)}
+                    />
                   ) : null}
                 </CardContent>
               </Card>
@@ -1361,9 +1399,7 @@ export function AdminMetricasPage() {
                           />
                           <div className="pt-2 border-t border-border/60 space-y-1.5">
                             <p className="text-[11px] text-muted-foreground leading-relaxed">
-                              Directo = entraron con el enlace normal de tu tienda o por un QR. Con
-                              ese enlace no sabemos de qué red vinieron; para saberlo usa los enlaces
-                              de abajo.
+                              Directo = {DIRECT_SOURCE_BODY}
                             </p>
                             <button
                               type="button"
@@ -1372,7 +1408,7 @@ export function AdminMetricasPage() {
                               className="inline-flex items-center gap-1 min-h-[44px] sm:min-h-[32px] text-xs font-semibold text-dizi-indigo hover:underline"
                             >
                               <ArrowDown className="h-3.5 w-3.5" />
-                              Ir a tus enlaces para redes
+                              Ir a tus enlaces
                             </button>
                           </div>
                         </CardContent>
@@ -1547,7 +1583,7 @@ export function AdminMetricasPage() {
                   </>
                 ) : null}
 
-                {/* Bloque de enlaces: simple en Emprendedor, por red en Pro/Prueba */}
+                {/* Bloque de enlaces: simple en Emprendedor, opcional por red en Pro/Prueba */}
                 {tier === "basic" ? (
                   <SimpleStoreLinkBlock
                     slug={store.slug}
@@ -1559,6 +1595,8 @@ export function AdminMetricasPage() {
                     slug={store.slug}
                     copiedId={copiedId}
                     onCopy={handleCopyUtm}
+                    open={utmLinksOpen}
+                    onToggle={() => setUtmLinksOpen((prev) => !prev)}
                   />
                 )}
               </div>
