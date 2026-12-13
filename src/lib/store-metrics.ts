@@ -131,23 +131,23 @@ export interface ZeroResultSearchItem {
 }
 
 export interface FunnelStep {
-  key: "visits" | "product_views" | "add_to_cart" | "whatsapp_clicks";
+  key: "visits" | "product_views" | "add_to_cart" | "orders_sent";
   label: string;
   count: number;
   pctOfVisits: number;
 }
 
 export interface UtmShareLink {
-  id: "instagram" | "tiktok" | "facebook";
+  id: "whatsapp" | "instagram" | "tiktok" | "facebook";
   label: string;
   url: string;
 }
 
 export interface TodayRecommendation {
-  id: "zero_searches" | "high_direct";
+  id: "zero_searches" | "high_direct" | "share_catalog";
   title: string;
   description: string;
-  actionType: "link_products" | "copy_instagram";
+  actionType: "link_products" | "scroll_links" | "copy_store_link";
   actionLabel: string;
   term?: string;
   count?: number;
@@ -159,10 +159,18 @@ export interface StoreMetricsPayload {
   products: StoreProductMetricsRow[];
   sources: StoreSourceDailyRow[];
   searches: StoreSearchDailyRow[];
+  /** Primer `metric_date` registrado para la tienda en `store_metrics_daily` (1 consulta, `limit 1`). */
+  firstMetricDate?: string | null;
 }
 
 export interface StoreMetricsSummary {
   hasAnyDataInPeriod: boolean;
+  /** Primer día con métricas registradas para la tienda (`YYYY-MM-DD`), o `null` si no hay filas. */
+  firstMetricDate: string | null;
+  /** True cuando el mes seleccionado termina completamente antes de `firstMetricDate`. */
+  isBeforeFirstMetricDate: boolean;
+  /** Fecha inicial efectiva usada para construir `dailySeries` (recortada a `firstMetricDate` si aplica). */
+  dailySeriesFrom: string;
   kpis: {
     storeViews: KpiMetric;
     productViews: KpiMetric;
@@ -254,6 +262,15 @@ export function formatShortDateLabel(dateKey: string): string {
   const { month, day } = parseDateKey(dateKey);
   const mName = SHORT_MONTHS_ES[month - 1] || "";
   return `${day} ${mName}`;
+}
+
+/**
+ * Formatea una fecha `YYYY-MM-DD` en español corto con "de": ej. `"2026-12-08"` -> `"8 de dic"`.
+ */
+export function formatDayMonthEs(dateKey: string): string {
+  const { month, day } = parseDateKey(dateKey);
+  const mName = SHORT_MONTHS_ES[(month || 1) - 1] || "";
+  return `${day} de ${mName}`;
 }
 
 /**
@@ -418,8 +435,8 @@ const DEVICE_LABELS: Record<string, string> = {
 };
 
 const ENTRY_LABELS: Record<string, string> = {
-  bio: "Link en Bio",
-  catalogo: "Catálogo directo",
+  bio: "Desde tu Link en Bio",
+  catalogo: "Abrieron el catálogo",
 };
 
 function buildBreakdown(
@@ -628,9 +645,24 @@ export function buildLeastViewedProducts(
 }
 
 /**
+ * Línea "¿Voy bien?" bajo las tarjetas KPI cuando hay al menos 10 visitas en el período.
+ * Devuelve `null` si `storeViews < 10`.
+ */
+export function buildWhatsappRateHint(
+  storeViews: number,
+  whatsappClicks: number,
+): string | null {
+  if (!Number.isFinite(storeViews) || storeViews < 10) return null;
+  const safeClicks = Number.isFinite(whatsappClicks) && whatsappClicks > 0 ? whatsappClicks : 0;
+  const per100 = Math.min(100, Math.round((safeClicks / storeViews) * 100));
+  return `De cada 100 visitas, ${per100} te escribieron por WhatsApp.`;
+}
+
+/**
  * Reglas simples en frontend para el bloque "Qué te conviene hacer hoy" (Pro/prueba, máximo 2 tarjetas):
  * a) Si hay búsquedas sin resultados -> sugerir subir el término más buscado.
- * b) Si Directo > 40% y visitas >= 20 -> sugerir usar enlaces para redes (botón copiar enlace de Instagram).
+ * b) Si Directo > 40% y visitas >= 20 -> texto neutral y botón "Ver mis enlaces".
+ * c) Si visitas > 0 y < 20 y sin búsquedas sin resultados -> tarjeta "Comparte tu catálogo" con botón copiar.
  */
 export function buildTodayRecommendations(
   summary: Pick<StoreMetricsSummary, "zeroResultSearches" | "sources" | "kpis">,
@@ -654,16 +686,28 @@ export function buildTodayRecommendations(
     });
   }
 
+  const views = summary.kpis.storeViews.value;
   const directSource = summary.sources.find((s) => s.key === "directo");
-  if (summary.kpis.storeViews.value >= 20 && directSource && directSource.pct > 40) {
+  if (views >= 20 && directSource && directSource.pct > 40) {
     recommendations.push({
       id: "high_direct",
       title: `El ${directSource.pct}% de tus visitas llegan como «Directo»`,
       description:
-        "Cuando compartes tu enlace normal no sabemos de qué red vinieron. Usa tus enlaces para cada red y descubre cuál te trae más clientes.",
-      actionType: "copy_instagram",
-      actionLabel: "Copiar enlace para Instagram",
+        "Si compartes en redes, usa el enlace de cada red para saber cuál te trae más clientes. Si tus clientes llegan por WhatsApp o QR, es normal que salga Directo.",
+      actionType: "scroll_links",
+      actionLabel: "Ver mis enlaces",
       directPct: directSource.pct,
+    });
+  }
+
+  if (recommendations.length === 0 && views > 0 && views < 20 && summary.zeroResultSearches.length === 0) {
+    recommendations.push({
+      id: "share_catalog",
+      title: "Comparte tu catálogo",
+      description:
+        "Aún tienes pocas visitas en este período. Comparte tu enlace por WhatsApp o en tus redes para atraer más clientes.",
+      actionType: "copy_store_link",
+      actionLabel: "Copiar enlace de mi tienda",
     });
   }
 
@@ -701,10 +745,26 @@ export function buildZeroResultSearches(
 export function buildUtmShareLinks(slug: string, origin?: string): UtmShareLink[] {
   const base = buildPublicStoreUrl(slug, origin);
   return [
+    { id: "whatsapp", label: "WhatsApp", url: `${base}?utm_source=whatsapp` },
     { id: "instagram", label: "Instagram", url: `${base}?utm_source=instagram` },
     { id: "tiktok", label: "TikTok", url: `${base}?utm_source=tiktok` },
     { id: "facebook", label: "Facebook", url: `${base}?utm_source=facebook` },
   ];
+}
+
+function pickEarliestMetricDate(
+  rows: Array<{ metric_date?: string | null }> | null | undefined,
+): string | null {
+  if (!Array.isArray(rows) || rows.length === 0) return null;
+  let earliest: string | null = null;
+  for (const row of rows) {
+    const d = typeof row?.metric_date === "string" ? row.metric_date.trim() : "";
+    if (!d) continue;
+    if (!earliest || d < earliest) {
+      earliest = d;
+    }
+  }
+  return earliest;
 }
 
 export function computeStoreMetricsSummary(
@@ -750,7 +810,23 @@ export function computeStoreMetricsSummary(
   const curr = sumPeriod(range.from, range.to);
   const prev = sumPeriod(range.prevFrom, range.prevTo);
 
-  const dailySeries = buildDailySeries(payload.daily, range.from, range.to);
+  const firstMetricDate =
+    payload.firstMetricDate !== undefined
+      ? payload.firstMetricDate
+      : pickEarliestMetricDate(payload.daily);
+
+  const isBeforeFirstMetricDate = Boolean(
+    firstMetricDate && range.period === "month" && range.to < firstMetricDate,
+  );
+
+  // En gráfico diario, empezar en `firstMetricDate` si es posterior al inicio del período
+  // (no mostrar días en 0 previos al inicio de medición).
+  const dailySeriesFrom =
+    firstMetricDate && firstMetricDate > range.from && firstMetricDate <= range.to
+      ? firstMetricDate
+      : range.from;
+
+  const dailySeries = buildDailySeries(payload.daily, dailySeriesFrom, range.to);
   const monthlySeries = buildMonthlySeries(payload.daily, now, 6);
 
   // Desglose de fuentes, dispositivo y entrada (usando `visits` del catálogo, o `bio_views` si aún solo hubo Bio)
@@ -799,6 +875,8 @@ export function computeStoreMetricsSummary(
   const pct = (n: number) =>
     baseVisits > 0 ? Math.min(100, Math.round((n / baseVisits) * 100)) : 0;
 
+  const funnelOrdersCount = Math.min(curr.ordersSent, curr.addToCart);
+
   const funnel: FunnelStep[] = [
     {
       key: "visits",
@@ -819,24 +897,28 @@ export function computeStoreMetricsSummary(
       pctOfVisits: pct(curr.addToCart),
     },
     {
-      key: "whatsapp_clicks",
-      label: "Clics a WhatsApp",
-      count: curr.whatsappClicks,
-      pctOfVisits: pct(curr.whatsappClicks),
+      key: "orders_sent",
+      label: "Pedidos enviados",
+      count: funnelOrdersCount,
+      pctOfVisits: pct(funnelOrdersCount),
     },
   ];
 
   const hasAnyDataInPeriod =
-    curr.storeViews > 0 ||
-    curr.bioViews > 0 ||
-    curr.productViews > 0 ||
-    curr.addToCart > 0 ||
-    curr.whatsappClicks > 0 ||
-    curr.ordersSent > 0 ||
-    zeroResultSearches.length > 0;
+    !isBeforeFirstMetricDate &&
+    (curr.storeViews > 0 ||
+      curr.bioViews > 0 ||
+      curr.productViews > 0 ||
+      curr.addToCart > 0 ||
+      curr.whatsappClicks > 0 ||
+      curr.ordersSent > 0 ||
+      zeroResultSearches.length > 0);
 
   return {
     hasAnyDataInPeriod,
+    firstMetricDate,
+    isBeforeFirstMetricDate,
+    dailySeriesFrom,
     kpis: {
       storeViews: computeKpiMetric(curr.storeViews, prev.storeViews),
       productViews: computeKpiMetric(curr.productViews, prev.productViews),
@@ -888,29 +970,46 @@ export async function fetchStoreMetricsData(
   range: MetricsDateRange,
 ): Promise<StoreMetricsPayload> {
   if (tier === "locked") {
-    return { daily: [], products: [], sources: [], searches: [] };
+    return { daily: [], products: [], sources: [], searches: [], firstMetricDate: null };
   }
 
-  if (tier === "basic") {
-    const { data, error } = await supabase
-      .from("store_metrics_daily")
-      .select("metric_date, store_views, whatsapp_clicks")
-      .eq("store_id", storeId)
-      .gte("metric_date", range.dailyFetchFrom)
-      .lte("metric_date", range.to)
-      .order("metric_date", { ascending: true });
+  const firstDateQuery = supabase
+    .from("store_metrics_daily")
+    .select("metric_date")
+    .eq("store_id", storeId)
+    .order("metric_date", { ascending: true })
+    .limit(1);
 
-    if (error) throw error;
+  if (tier === "basic") {
+    const [dailyRes, firstDateRes] = await Promise.all([
+      supabase
+        .from("store_metrics_daily")
+        .select("metric_date, store_views, whatsapp_clicks")
+        .eq("store_id", storeId)
+        .gte("metric_date", range.dailyFetchFrom)
+        .lte("metric_date", range.to)
+        .order("metric_date", { ascending: true }),
+      firstDateQuery,
+    ]);
+
+    if (dailyRes.error) throw dailyRes.error;
+    if (firstDateRes.error) throw firstDateRes.error;
+    const dailyRows = (dailyRes.data || []) as StoreMetricsDailyRow[];
+    const firstMetricDate =
+      pickEarliestMetricDate(firstDateRes.data as Array<{ metric_date?: string }>) ??
+      pickEarliestMetricDate(dailyRows);
+
     return {
-      daily: (data || []) as StoreMetricsDailyRow[],
+      daily: dailyRows,
       products: [],
       sources: [],
       searches: [],
+      firstMetricDate,
     };
   }
 
-  // tier === "full": 4 consultas en paralelo (con paginación .range() defensiva)
-  const [dailyRes, products, sources, searches] = await Promise.all([
+  // tier === "full": 5 consultas en paralelo (con paginación .range() defensiva + primer metric_date limit 1)
+  const [dailyRes, firstDateRes, products, sources, searches] = await Promise.all([
     supabase
       .from("store_metrics_daily")
       .select(
@@ -920,6 +1019,8 @@ export async function fetchStoreMetricsData(
       .gte("metric_date", range.dailyFetchFrom)
       .lte("metric_date", range.to)
       .order("metric_date", { ascending: true }),
+
+    firstDateQuery,
 
     fetchAllPaginated<StoreProductMetricsRow>(async (from, to) => {
       const res = await supabase
@@ -970,11 +1071,18 @@ export async function fetchStoreMetricsData(
   ]);
 
   if (dailyRes.error) throw dailyRes.error;
+  if (firstDateRes.error) throw firstDateRes.error;
+
+  const dailyRows = (dailyRes.data || []) as StoreMetricsDailyRow[];
+  const firstMetricDate =
+    pickEarliestMetricDate(firstDateRes.data as Array<{ metric_date?: string }>) ??
+    pickEarliestMetricDate(dailyRows);
 
   return {
-    daily: (dailyRes.data || []) as StoreMetricsDailyRow[],
+    daily: dailyRows,
     products,
     sources,
     searches,
+    firstMetricDate,
   };
 }

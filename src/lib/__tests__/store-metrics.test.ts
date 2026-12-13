@@ -4,11 +4,13 @@ import {
   buildTodayRecommendations,
   buildTopProducts,
   buildUtmShareLinks,
+  buildWhatsappRateHint,
   buildZeroResultSearches,
   computeKpiMetric,
   computeStoreMetricsSummary,
   fetchAllPaginated,
   formatDateRangeLabel,
+  formatDayMonthEs,
   getAvailableMonths,
   getMetricsAccessTier,
   getMetricsDateRange,
@@ -257,15 +259,15 @@ describe("F66 PR 2 — store-metrics (compuerta, Lima, cálculos y paginación)"
       expect(summary.devices[0]).toMatchObject({ key: "celular", label: "Celular", count: 90, pct: 90 });
       expect(summary.entries).toEqual(
         expect.arrayContaining([
-          expect.objectContaining({ key: "bio", label: "Link en Bio", count: 60, pct: 60 }),
-          expect.objectContaining({ key: "catalogo", label: "Catálogo directo", count: 40, pct: 40 }),
+          expect.objectContaining({ key: "bio", label: "Desde tu Link en Bio", count: 60, pct: 60 }),
+          expect.objectContaining({ key: "catalogo", label: "Abrieron el catálogo", count: 40, pct: 40 }),
         ]),
       );
       expect(summary.funnel.map((f) => [f.key, f.count, f.pctOfVisits])).toEqual([
         ["visits", 100, 100],
         ["product_views", 60, 60],
         ["add_to_cart", 20, 20],
-        ["whatsapp_clicks", 10, 10],
+        ["orders_sent", 4, 4],
       ]);
       expect(summary.zeroResultSearches).toEqual([
         { term: "zapatillas blancas", zeroResults: 6, searches: 7 },
@@ -274,6 +276,7 @@ describe("F66 PR 2 — store-metrics (compuerta, Lima, cálculos y paginación)"
 
       const utms = buildUtmShareLinks("mi-tienda", "https://dizi.idenza.site");
       expect(utms.map((u) => u.url)).toEqual([
+        "https://dizi.idenza.site/t/mi-tienda?utm_source=whatsapp",
         "https://dizi.idenza.site/t/mi-tienda?utm_source=instagram",
         "https://dizi.idenza.site/t/mi-tienda?utm_source=tiktok",
         "https://dizi.idenza.site/t/mi-tienda?utm_source=facebook",
@@ -372,7 +375,7 @@ describe("F66 PR 2 — store-metrics (compuerta, Lima, cálculos y paginación)"
       // Sin reglas aplicables -> []
       expect(buildTodayRecommendations(baseSummary)).toEqual([]);
 
-      // Directo 100% pero < 20 visitas (ej. 18 visitas) -> NO dispara regla b
+      // Directo 100% pero < 20 visitas (ej. 18 visitas) -> dispara tarjeta "Comparte tu catálogo"
       const lowVisits = {
         ...baseSummary,
         kpis: {
@@ -381,7 +384,13 @@ describe("F66 PR 2 — store-metrics (compuerta, Lima, cálculos y paginación)"
         },
         sources: [{ key: "directo", label: "Directo", count: 18, pct: 100 }],
       };
-      expect(buildTodayRecommendations(lowVisits)).toEqual([]);
+      expect(buildTodayRecommendations(lowVisits)).toEqual([
+        expect.objectContaining({
+          id: "share_catalog",
+          title: "Comparte tu catálogo",
+          actionType: "copy_store_link",
+        }),
+      ]);
 
       // Directo exactamente 40% con 50 visitas -> NO dispara (> 40% estricto)
       const exact40 = {
@@ -423,8 +432,8 @@ describe("F66 PR 2 — store-metrics (compuerta, Lima, cálculos y paginación)"
       });
       expect(recs[1]).toMatchObject({
         id: "high_direct",
-        actionType: "copy_instagram",
-        actionLabel: "Copiar enlace para Instagram",
+        actionType: "scroll_links",
+        actionLabel: "Ver mis enlaces",
         directPct: 45,
       });
 
@@ -545,6 +554,192 @@ describe("F66 PR 2 — store-metrics (compuerta, Lima, cálculos y paginación)"
     it("Formatea rangos de fechas en español humano (Del 5 al 11 de dic)", () => {
       expect(formatDateRangeLabel("2026-12-05", "2026-12-11")).toBe("Del 5 al 11 de dic");
       expect(formatDateRangeLabel("2026-11-28", "2026-12-04")).toBe("Del 28 de nov al 4 de dic");
+    });
+  });
+
+  describe("F66 PR 2c — Fecha de inicio, mes previo, serie recortada, recorrido, ¿Voy bien? y recomendaciones", () => {
+    it("Fecha de inicio: con datos, sin datos y tienda nueva de 2 días + serie diaria recortada", () => {
+      const now = new Date("2026-12-13T17:00:00Z");
+      const r7 = getMetricsDateRange("7d", undefined, now); // 2026-12-07..2026-12-13
+
+      // Sin datos -> firstMetricDate null, serie completa sin crash
+      const emptySummary = computeStoreMetricsSummary(
+        { daily: [], products: [], sources: [], searches: [], firstMetricDate: null },
+        r7,
+        [],
+        now,
+      );
+      expect(emptySummary.firstMetricDate).toBeNull();
+      expect(emptySummary.isBeforeFirstMetricDate).toBe(false);
+      expect(emptySummary.dailySeriesFrom).toBe("2026-12-07");
+
+      // Con datos desde el 8 de dic -> recorta el 7 de dic (6 puntos en vez de 7)
+      const sinceDec8 = computeStoreMetricsSummary(
+        {
+          daily: [
+            { metric_date: "2026-12-08", store_views: 20, whatsapp_clicks: 4 },
+            { metric_date: "2026-12-13", store_views: 30, whatsapp_clicks: 6 },
+          ],
+          products: [],
+          sources: [],
+          searches: [],
+          firstMetricDate: "2026-12-08",
+        },
+        r7,
+        [],
+        now,
+      );
+      expect(sinceDec8.firstMetricDate).toBe("2026-12-08");
+      expect(formatDayMonthEs(sinceDec8.firstMetricDate!)).toBe("8 de dic");
+      expect(sinceDec8.dailySeriesFrom).toBe("2026-12-08");
+      expect(sinceDec8.dailySeries).toHaveLength(6);
+      expect(sinceDec8.dailySeries[0].dateKey).toBe("2026-12-08");
+      expect(sinceDec8.dailySeries[5].dateKey).toBe("2026-12-13");
+
+      // Tienda nueva (2 días: 12 y 13 dic) -> solo 2 puntos en el gráfico
+      const newStore = computeStoreMetricsSummary(
+        {
+          daily: [
+            { metric_date: "2026-12-12", store_views: 9, whatsapp_clicks: 2 },
+            { metric_date: "2026-12-13", store_views: 7, whatsapp_clicks: 1 },
+          ],
+          products: [],
+          sources: [],
+          searches: [],
+          firstMetricDate: "2026-12-12",
+        },
+        r7,
+        [],
+        now,
+      );
+      expect(newStore.firstMetricDate).toBe("2026-12-12");
+      expect(newStore.dailySeriesFrom).toBe("2026-12-12");
+      expect(newStore.dailySeries).toHaveLength(2);
+      expect(newStore.dailySeries.map((d) => d.dateKey)).toEqual(["2026-12-12", "2026-12-13"]);
+    });
+
+    it("Mes completo anterior a firstMetricDate marca isBeforeFirstMetricDate = true", () => {
+      const now = new Date("2026-12-13T17:00:00Z");
+      const novRange = getMetricsDateRange("month", "2026-11", now); // 2026-11-01..2026-11-30
+      const decRange = getMetricsDateRange("month", "2026-12", now); // 2026-12-01..2026-12-13
+
+      const payload: StoreMetricsPayload = {
+        daily: [{ metric_date: "2026-12-08", store_views: 50, whatsapp_clicks: 8 }],
+        products: [],
+        sources: [],
+        searches: [],
+        firstMetricDate: "2026-12-08",
+      };
+
+      const novSummary = computeStoreMetricsSummary(payload, novRange, [], now);
+      expect(novSummary.isBeforeFirstMetricDate).toBe(true);
+      expect(novSummary.hasAnyDataInPeriod).toBe(false);
+
+      const decSummary = computeStoreMetricsSummary(payload, decRange, [], now);
+      expect(decSummary.isBeforeFirstMetricDate).toBe(false);
+      expect(decSummary.hasAnyDataInPeriod).toBe(true);
+    });
+
+    it("Recorrido de clientes termina en Pedidos enviados y nunca supera Agregados al carrito", () => {
+      const now = new Date("2026-12-13T17:00:00Z");
+      const r7 = getMetricsDateRange("7d", undefined, now);
+
+      // Caso extremo: más WhatsApp (64) que carrito (48), y orders_sent (52) > add_to_cart (48) por cruce de día
+      const summary = computeStoreMetricsSummary(
+        {
+          daily: [
+            {
+              metric_date: "2026-12-12",
+              store_views: 285,
+              product_views: 210,
+              add_to_cart: 48,
+              whatsapp_clicks: 64,
+              orders_sent: 52,
+            },
+          ],
+          products: [],
+          sources: [],
+          searches: [],
+          firstMetricDate: "2026-12-08",
+        },
+        r7,
+        [],
+        now,
+      );
+
+      expect(summary.funnel.map((s) => s.key)).toEqual([
+        "visits",
+        "product_views",
+        "add_to_cart",
+        "orders_sent",
+      ]);
+      const cartStep = summary.funnel.find((s) => s.key === "add_to_cart")!;
+      const ordersStep = summary.funnel.find((s) => s.key === "orders_sent")!;
+      expect(ordersStep.count).toBeLessThanOrEqual(cartStep.count);
+      expect(ordersStep.count).toBe(48);
+    });
+
+    it("Línea '¿Voy bien?': oculta con 9 visitas y visible con 10 visitas", () => {
+      expect(buildWhatsappRateHint(9, 3)).toBeNull();
+      expect(buildWhatsappRateHint(10, 2)).toBe("De cada 100 visitas, 20 te escribieron por WhatsApp.");
+      expect(buildWhatsappRateHint(146, 24)).toBe("De cada 100 visitas, 16 te escribieron por WhatsApp.");
+    });
+
+    it("Recomendaciones frontera: 19 vs 20 visitas y Directo 40% vs 41%", () => {
+      const now = new Date("2026-12-13T17:00:00Z");
+      const base = computeStoreMetricsSummary(
+        { daily: [], products: [], sources: [], searches: [], firstMetricDate: null },
+        getMetricsDateRange("7d", undefined, now),
+        [],
+        now,
+      );
+
+      // 19 visitas sin búsquedas -> "Comparte tu catálogo"
+      const v19 = buildTodayRecommendations({
+        ...base,
+        kpis: { ...base.kpis, storeViews: { value: 19, previous: 0, deltaPct: null } },
+        sources: [{ key: "directo", label: "Directo", count: 19, pct: 100 }],
+      });
+      expect(v19).toHaveLength(1);
+      expect(v19[0]).toMatchObject({
+        id: "share_catalog",
+        title: "Comparte tu catálogo",
+        actionType: "copy_store_link",
+      });
+
+      // 20 visitas + Directo 40% exacto -> []
+      const v20d40 = buildTodayRecommendations({
+        ...base,
+        kpis: { ...base.kpis, storeViews: { value: 20, previous: 0, deltaPct: null } },
+        sources: [
+          { key: "directo", label: "Directo", count: 8, pct: 40 },
+          { key: "instagram", label: "Instagram", count: 12, pct: 60 },
+        ],
+      });
+      expect(v20d40).toEqual([]);
+
+      // 20 visitas + Directo 41% -> texto neutral y botón "Ver mis enlaces"
+      const v20d41 = buildTodayRecommendations({
+        ...base,
+        kpis: { ...base.kpis, storeViews: { value: 20, previous: 0, deltaPct: null } },
+        sources: [
+          { key: "directo", label: "Directo", count: 9, pct: 41 },
+          { key: "instagram", label: "Instagram", count: 11, pct: 59 },
+        ],
+      });
+      expect(v20d41).toHaveLength(1);
+      expect(v20d41[0]).toMatchObject({
+        id: "high_direct",
+        actionType: "scroll_links",
+        actionLabel: "Ver mis enlaces",
+      });
+      expect(v20d41[0].description).toContain("WhatsApp o QR");
+    });
+
+    it("Enlaces por red incluyen WhatsApp primero en orden WhatsApp, Instagram, TikTok, Facebook", () => {
+      const links = buildUtmShareLinks("mi-tienda", "https://dizi.idenza.site");
+      expect(links.map((l) => l.id)).toEqual(["whatsapp", "instagram", "tiktok", "facebook"]);
+      expect(links.map((l) => l.label)).toEqual(["WhatsApp", "Instagram", "TikTok", "Facebook"]);
     });
   });
 });
