@@ -8,6 +8,7 @@ import {
 import { renderProfileTagIcon } from "./profile-tag-icons";
 import { getQuickLinkBranding, normalizeQuickLinkHref } from "./quick-link-branding";
 import { WhatsAppIcon } from "@/components/icons/WhatsAppIcon";
+import { executeProfileShare } from "@/lib/category-link";
 import { cn } from "@/lib/utils";
 import {
   MapPin,
@@ -50,24 +51,7 @@ export const ProfileHeader: React.FC<ProfileHeaderProps> = ({
   const bioHref = `/bio/${store.slug}`;
 
   const handleShare = async () => {
-    const shareData = {
-      title: store.name,
-      text: store.bannerTagline || `Catálogo de ${store.name}`,
-      url: window.location.href,
-    };
-    if (navigator.share && navigator.canShare && navigator.canShare(shareData)) {
-      try {
-        await navigator.share(shareData);
-      } catch {
-        // Cancelado por el usuario
-      }
-    } else {
-      try {
-        await navigator.clipboard.writeText(window.location.href);
-      } catch {
-        // Error de portapapeles
-      }
-    }
+    await executeProfileShare(store, window.location.href);
   };
 
   const hasBannerTexts = Boolean(store.bannerTitle);

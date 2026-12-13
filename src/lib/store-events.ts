@@ -25,6 +25,7 @@ export type TrafficSource =
   | "facebook"
   | "whatsapp"
   | "google"
+  | "qr"
   | "otro"
   | "directo";
 
@@ -47,6 +48,7 @@ const VALID_SOURCES = new Set<TrafficSource>([
   "facebook",
   "whatsapp",
   "google",
+  "qr",
   "otro",
   "directo",
 ]);
@@ -144,6 +146,9 @@ function classifyUtmSource(raw: string): TrafficSource {
   if (v === "google" || v === "gads" || v === "adwords" || v.includes("google")) {
     return "google";
   }
+  if (v === "qr" || v === "qr-code" || v === "qrcode") {
+    return "qr";
+  }
   if (v === "directo" || v === "direct") {
     return "directo";
   }
@@ -182,7 +187,7 @@ function classifyInAppUserAgent(ua: string): TrafficSource | null {
   if (/instagram/i.test(ua)) return "instagram";
   if (/tiktok|musical_ly|bytedancewebview/i.test(ua)) return "tiktok";
   if (/fban|fbav|fb_iab|messenger/i.test(ua)) return "facebook";
-  if (/whatsapp/i.test(ua)) return "whatsapp";
+  if (/whatsapp|waios/i.test(ua)) return "whatsapp";
   return null;
 }
 
