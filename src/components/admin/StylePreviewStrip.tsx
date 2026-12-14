@@ -9,6 +9,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowDown } from "lucide-react";
 import { toSupabaseUrl } from "@/lib/image-utils";
 import { getAvailablePreviewStyles } from "@/lib/panel-home";
+import { isChristmasStyleActive } from "@/lib/promo-ideas";
 import { loadShareImageAssets } from "@/lib/share-image/assets";
 import { prepareShareImageData } from "@/lib/share-image/data";
 import { drawShareImage } from "@/lib/share-image/styles";
@@ -25,6 +26,7 @@ const STYLE_LABELS: Record<ShareImageStyle, string> = {
   "marco-color": "Marco de color",
   oferta: "Oferta",
   catalogo: "Catálogo",
+  navidad: "Navidad",
 };
 
 export interface StylePreviewStripProps {
@@ -56,7 +58,11 @@ export function StylePreviewStrip({
     [product, store],
   );
 
-  const styles = useMemo(() => getAvailablePreviewStyles(shareData), [shareData]);
+  const christmasActive = isChristmasStyleActive();
+  const styles = useMemo(() => {
+    const base = getAvailablePreviewStyles(shareData);
+    return christmasActive ? ([...base, "navidad"] as ShareImageStyle[]) : base;
+  }, [shareData, christmasActive]);
 
   // Observar visibilidad para cargar recursos y dibujar solo al entrar en pantalla (RF-54.7)
   useEffect(() => {
@@ -192,7 +198,11 @@ export function StylePreviewStrip({
         data-testid="style-preview-list"
         className={cn(
           "flex gap-3 overflow-x-auto snap-x snap-mandatory pb-2 -mx-1 px-1 lg:mx-0 lg:px-0 lg:pb-0 lg:grid lg:overflow-visible",
-          styles.length === 4 ? "lg:grid-cols-4" : "lg:grid-cols-3",
+          styles.length >= 5
+            ? "lg:grid-cols-5"
+            : styles.length === 4
+              ? "lg:grid-cols-4"
+              : "lg:grid-cols-3",
         )}
       >
         {styles.map((styleId) => {
