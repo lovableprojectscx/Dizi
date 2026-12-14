@@ -8,7 +8,9 @@ import {
   getBonoNavidenoStorageKey,
   getLimaDateKey,
   hasSeenBonoNavidenoToday,
+  isBienvenidaModalActive,
   isBonoNavidenoActive,
+  isDayZeroWithoutProducts,
   markBonoNavidenoSeenToday,
   shouldPreloadBonoNavideno,
   shouldShowBonoNavideno,
@@ -288,6 +290,64 @@ describe("F69 — Bono navideño (lógica pura)", () => {
           now: new Date("2026-12-25T00:00:00-05:00"),
           storage,
         }),
+      ).toBe(false);
+    });
+  });
+
+  describe("F67-P3A: Bloqueo en bienvenida=1 y en día 0 sin productos", () => {
+    it("isBienvenidaModalActive detecta únicamente /admin/productos con bienvenida=1", () => {
+      expect(isBienvenidaModalActive("/admin/productos", "?bienvenida=1")).toBe(true);
+      expect(isBienvenidaModalActive("/admin/productos", '?bienvenida="1"')).toBe(true);
+      expect(isBienvenidaModalActive("/admin/productos", "?foo=bar")).toBe(false);
+      expect(isBienvenidaModalActive("/admin/dashboard", "?bienvenida=1")).toBe(false);
+      expect(isBienvenidaModalActive("/admin/productos", "")).toBe(false);
+    });
+
+    it("isDayZeroWithoutProducts bloquea tienda creada hoy (hora Lima) con 0 productos, pero NO con >= 1 producto o en día posterior", () => {
+      const dayZeroEmpty = makeStore({
+        plan: "pro",
+        subscriptionStatus: "trial",
+        planExpiresAt: "2026-12-18T12:00:00Z",
+        createdAt: "2026-12-11T08:00:00-05:00",
+        products: [],
+      });
+      const dayZeroWithProd = makeStore({
+        plan: "pro",
+        subscriptionStatus: "trial",
+        planExpiresAt: "2026-12-18T12:00:00Z",
+        createdAt: "2026-12-11T08:00:00-05:00",
+        products: [{ id: "p1" }],
+      });
+      const dayOneEmpty = makeStore({
+        plan: "pro",
+        subscriptionStatus: "trial",
+        planExpiresAt: "2026-12-18T12:00:00Z",
+        createdAt: "2026-12-10T18:00:00-05:00",
+        products: [],
+      });
+
+      expect(isDayZeroWithoutProducts(dayZeroEmpty, NOW_ACTIVE)).toBe(true);
+      expect(isDayZeroWithoutProducts(dayZeroWithProd, NOW_ACTIVE)).toBe(false);
+      expect(isDayZeroWithoutProducts(dayOneEmpty, NOW_ACTIVE)).toBe(false);
+
+      expect(shouldShowBonoNavideno(dayZeroEmpty, CONFIG_DEFAULT, { now: NOW_ACTIVE })).toBe(false);
+      expect(shouldShowBonoNavideno(dayZeroWithProd, CONFIG_DEFAULT, { now: NOW_ACTIVE })).toBe(true);
+      expect(shouldShowBonoNavideno(dayOneEmpty, CONFIG_DEFAULT, { now: NOW_ACTIVE })).toBe(true);
+    });
+
+    it("shouldShowBonoNavideno y shouldPreloadBonoNavideno devuelven false cuando hasWelcomeModal=true", () => {
+      const store = makeStore({
+        plan: "pro",
+        subscriptionStatus: "trial",
+        planExpiresAt: "2026-12-18T12:00:00Z",
+        createdAt: "2026-12-10T12:00:00Z",
+        products: [{ id: "p1" }],
+      });
+      expect(
+        shouldShowBonoNavideno(store, CONFIG_DEFAULT, { now: NOW_ACTIVE, hasWelcomeModal: true }),
+      ).toBe(false);
+      expect(
+        shouldPreloadBonoNavideno(store, CONFIG_DEFAULT, { now: NOW_ACTIVE, hasWelcomeModal: true }),
       ).toBe(false);
     });
   });

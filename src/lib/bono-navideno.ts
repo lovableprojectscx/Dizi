@@ -40,11 +40,54 @@ export type BonoNavidenoStoreInput = Pick<Store, "slug" | "plan"> & {
   active?: boolean;
   esInterna?: boolean | null;
   es_interna?: boolean | null;
+  createdAt?: string | null;
+  created_at?: string | null;
+  products?: unknown[] | null;
 };
 
 export interface BonoNavidenoEligibilityOptions {
   impersonating?: boolean;
+  hasWelcomeModal?: boolean;
   now?: Date;
+}
+
+/**
+ * Indica si la ruta actual corresponde al modal de bienvenida tras registrarse (`/admin/productos?bienvenida=1`).
+ */
+export function isBienvenidaModalActive(
+  pathname?: string | null,
+  searchStr?: string | null,
+): boolean {
+  if (!pathname || !pathname.startsWith("/admin/productos")) return false;
+  if (!searchStr) return false;
+  try {
+    const params = new URLSearchParams(searchStr);
+    return params.get("bienvenida")?.replace(/"/g, "") === "1";
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Retorna `true` cuando la tienda fue creada hoy (día 0 en hora Lima) y aún tiene 0 productos.
+ * En ese momento priorizamos que suba su primer producto antes de mostrar el aviso promocional.
+ */
+export function isDayZeroWithoutProducts(
+  store: Pick<BonoNavidenoStoreInput, "createdAt" | "created_at" | "products"> | null | undefined,
+  now: Date = new Date(),
+): boolean {
+  if (!store) return false;
+  const productCount = Array.isArray(store.products) ? store.products.length : 0;
+  if (productCount > 0) return false;
+
+  const rawCreated = store.createdAt ?? store.created_at;
+  if (!rawCreated) return false;
+  const createdDate = new Date(rawCreated);
+  if (Number.isNaN(createdDate.getTime())) return false;
+
+  const todayKey = getLimaDateKey(now);
+  const createdKey = getLimaDateKey(createdDate);
+  return Boolean(todayKey && createdKey && createdKey === todayKey);
 }
 
 export interface BonoNavidenoPreloadOptions extends BonoNavidenoEligibilityOptions {
@@ -93,7 +136,9 @@ export function shouldShowBonoNavideno(
   if (!store) return false;
   if (store.active === false) return false;
   if (options.impersonating) return false;
+  if (options.hasWelcomeModal) return false;
   if (esInterna(store)) return false;
+  if (isDayZeroWithoutProducts(store, now)) return false;
   if (!isBonoNavidenoActive(now)) return false;
   if (hasPaidActivePlan(store, config, now)) return false;
   return true;
@@ -182,7 +227,7 @@ export function shouldPreloadBonoNavideno(
   options: BonoNavidenoPreloadOptions = {},
 ): boolean {
   const now = options.now ?? new Date();
-  if (options.impersonating) return false;
+  if (options.impersonating || options.hasWelcomeModal) return false;
   if (!isBonoNavidenoActive(now)) return false;
 
   const targetStoreId = store?.id ?? options.storeId ?? null;
@@ -196,6 +241,7 @@ export function shouldPreloadBonoNavideno(
 
   return shouldShowBonoNavideno(store, config, {
     impersonating: options.impersonating,
+    hasWelcomeModal: options.hasWelcomeModal,
     now,
   });
 }
