@@ -32,7 +32,11 @@ export function CelebrationSlide({
   const origin =
     typeof window !== "undefined" ? window.location.origin : "https://dizi.idenza.site";
   const publicUrl = `${origin}/t/${slug}`;
-  const canonicalDisplayUrl = `dizi.idenza.site/t/${slug}`;
+  const displayHost =
+    typeof window !== "undefined" && window.location.host
+      ? window.location.host
+      : "dizi.idenza.site";
+  const canonicalDisplayUrl = `${displayHost}/t/${slug}`;
 
   const handleCopy = async () => {
     try {
@@ -185,13 +189,14 @@ export function CelebrationSlide({
           </a>
         </div>
 
-        {requestedPlan && requestedPlan !== "semilla" && onGoToAdmin && !isPreviewTestMode && (
+        {onGoToAdmin && !isPreviewTestMode && (
           <button
             type="button"
+            data-testid="celebration-go-admin-btn"
             onClick={onGoToAdmin}
-            className="w-full min-h-[44px] text-[14px] font-semibold text-[#312E81] underline underline-offset-2 cursor-pointer"
+            className="w-full min-h-[44px] rounded-2xl border border-[#312E81]/20 bg-white/80 hover:bg-white text-[15px] font-semibold text-[#312E81] flex items-center justify-center transition-colors motion-reduce:transition-none cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#312E81]"
           >
-            Ir al panel de administración
+            Ir al panel de inicio
           </button>
         )}
       </div>

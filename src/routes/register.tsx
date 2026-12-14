@@ -769,8 +769,9 @@ function RegisterPage() {
 
           <button
             type="button"
+            disabled={!hasChosenNiche}
             onClick={goFromStep2}
-            className="w-full min-h-[48px] rounded-2xl bg-[#FF5C39] hover:bg-[#ff4b24] text-[#1E1B4B] text-[16px] font-bold transition-colors motion-reduce:transition-none cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#312E81]"
+            className="w-full min-h-[48px] rounded-2xl bg-[#FF5C39] hover:bg-[#ff4b24] disabled:opacity-50 disabled:cursor-not-allowed text-[#1E1B4B] text-[16px] font-bold transition-colors motion-reduce:transition-none cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#312E81]"
           >
             Continuar
           </button>
@@ -1045,7 +1046,7 @@ function RegisterPage() {
             }
             navigate({ to: "/admin/productos", search: { bienvenida: 1 } as any });
           }}
-          onGoToAdmin={() => navigate({ to: "/admin" })}
+          onGoToAdmin={() => navigate({ to: "/admin/dashboard" })}
         />
       )}
     </SlideShell>
