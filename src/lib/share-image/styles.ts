@@ -1648,11 +1648,54 @@ function drawGiftIconPlaceholder(
   ctx.restore();
 }
 
+export const NAVIDAD_MIN_RATIO = 9 / 16;
+export const NAVIDAD_MAX_RATIO = 4 / 3;
+
+export interface NavidadCardBounds {
+  width: number;
+  height: number;
+  clamped: boolean;
+  targetRatio: number;
+}
+
+/**
+ * Calcula el tamaño máximo de la tarjeta respetando la proporción de la foto
+ * (acotada entre 9:16 y 4:3 para evitar recortar el producto).
+ */
+export function computeNavidadCardSize(
+  imgWidth: number,
+  imgHeight: number,
+  maxWidth: number,
+  maxHeight: number
+): NavidadCardBounds {
+  if (imgWidth <= 0 || imgHeight <= 0) {
+    return {
+      width: Math.round(maxWidth),
+      height: Math.round(maxHeight),
+      clamped: false,
+      targetRatio: maxWidth / Math.max(1, maxHeight),
+    };
+  }
+
+  const rawRatio = imgWidth / imgHeight;
+  const clamped = rawRatio < NAVIDAD_MIN_RATIO || rawRatio > NAVIDAD_MAX_RATIO;
+  const targetRatio = Math.min(NAVIDAD_MAX_RATIO, Math.max(NAVIDAD_MIN_RATIO, rawRatio));
+
+  let width = Math.round(maxWidth);
+  let height = Math.round(width / targetRatio);
+  if (height > maxHeight) {
+    height = Math.round(maxHeight);
+    width = Math.round(height * targetRatio);
+  }
+
+  return { width, height, clamped, targetRatio };
+}
+
 /**
  * 5. Estilo Navidad (`navidad`) — F67 Parte 3C (rediseño tipo anuncio).
- * Fondo rojo profundo con nieve y estrellas, esferas arriba, cinta dorada montada sobre
- * el borde superior de la tarjeta, foto a sangre (o crema #FFF8E7 + regalo sin foto),
- * etiqueta dorada de precio en esquina inferior derecha, título blanco y pie pegado abajo.
+ * Nunca recorta el producto: la tarjeta toma la proporción de la foto (límites 9:16 y 4:3;
+ * fuera de ese rango se dibuja completa en contain sobre la misma foto difuminada y oscura).
+ * El espacio vertical sobrante se reparte centrando cinta + tarjeta + nombre, con pie a 56 px.
  */
 export function drawStyleNavidad(
   ctx: CanvasRenderingContext2D,
@@ -1708,34 +1751,73 @@ export function drawStyleNavidad(
   }
   ctx.restore();
 
-  // 3. Presupuesto vertical calculado dinámicamente desde el alto disponible H
+  // 3. Presupuesto vertical dinámico: nunca recortar foto, centrar cinta + tarjeta + nombre
   const bottomMargin = data.showBranding ? (isStory ? 140 : 100) : 56;
   const footerH = isStory ? 168 : isPostIg ? 152 : 128;
   const footerY = H - bottomMargin - footerH;
 
-  const ribbonW = isStory ? 700 : isPostIg ? 640 : 600;
+  const blockTopMin = isStory ? 204 : isPostIg ? 114 : 98;
   const ribbonH = isStory ? 88 : isPostIg ? 76 : 68;
-  const cardX = sideMargin;
-  const cardW = W - sideMargin * 2;
-  const cardY = isStory ? 248 : isPostIg ? 152 : 134;
-  const ribbonX = Math.round((W - ribbonW) / 2);
-  const ribbonY = Math.round(cardY - ribbonH / 2);
+  const ribbonHalf = Math.round(ribbonH / 2);
 
-  // Medir primero las líneas del nombre para ajustar el alto de la tarjeta sin dejar huecos
-  const titleFontPx = isStory ? 52 : isPostIg ? 44 : 38;
-  const titleLineHeight = isStory ? 60 : isPostIg ? 52 : 44;
-  const titleMaxLines = isSquare ? 1 : 2;
+  const baseTitleFontPx = isStory ? 52 : isPostIg ? 44 : 38;
+  const titleMaxW = W - sideMargin * 2;
+  const baseGapCardToTitle = isStory ? 38 : isPostIg ? 34 : 28;
+  const minGapToFooter = isStory ? 28 : isPostIg ? 24 : 20;
+
+  ctx.save();
+  ctx.font = `700 ${baseTitleFontPx}px 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif`;
+  const prelimLines = wrapText(ctx, data.productName, titleMaxW, isSquare ? 1 : 2);
+  ctx.restore();
+  const prelimLineCount = prelimLines.length > 0 ? prelimLines.length : 1;
+  const prelimTitleH = prelimLineCount * Math.round(baseTitleFontPx * 1.16);
+
+  const maxCardW = W - sideMargin * 2;
+  const maxCardH = Math.max(
+    360,
+    footerY - blockTopMin - ribbonHalf - baseGapCardToTitle - prelimTitleH - minGapToFooter
+  );
+
+  const hasPhoto = Boolean(options.productImage && typeof ctx.drawImage === "function");
+  const imgW = hasPhoto
+    ? options.productImage?.naturalWidth || options.productImage?.width || 1000
+    : 0;
+  const imgH = hasPhoto
+    ? options.productImage?.naturalHeight || options.productImage?.height || 1000
+    : 0;
+
+  const cardSize = computeNavidadCardSize(imgW, imgH, maxCardW, maxCardH);
+  const cardW = cardSize.width;
+  const cardH = cardSize.height;
+  const cardX = Math.round((W - cardW) / 2);
+
+  // Espacio sobrante en vertical -> ampliar título y etiqueta de precio cuando hay aire
+  const spareY = Math.max(0, maxCardH - cardH);
+  const boostRatio = spareY > 90 ? Math.min(1, (spareY - 90) / 360) : 0;
+
+  const titleFontPx = baseTitleFontPx + Math.round(boostRatio * (isStory ? 16 : isPostIg ? 10 : 8));
+  const titleLineHeight = Math.round(titleFontPx * 1.16);
+  const titleMaxLines = isSquare && spareY < 100 ? 1 : 2;
+  const gapCardToTitle = baseGapCardToTitle + Math.round(boostRatio * 14);
+
   ctx.save();
   ctx.font = `700 ${titleFontPx}px 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif`;
-  const titleLines = wrapText(ctx, data.productName, cardW - 32, titleMaxLines);
+  const titleLines = wrapText(ctx, data.productName, titleMaxW, titleMaxLines);
   ctx.restore();
   const drawnLines = titleLines.length > 0 ? titleLines : [data.productName];
   const titleTotalH = drawnLines.length * titleLineHeight;
 
-  const gapCardToTitle = isStory ? 38 : isPostIg ? 34 : 28;
-  const gapTitleToFooter = isStory ? 34 : isPostIg ? 28 : 22;
-  const titleSectionH = gapCardToTitle + titleTotalH + gapTitleToFooter;
-  const cardH = Math.max(420, footerY - cardY - titleSectionH);
+  const heroBlockH = ribbonHalf + cardH + gapCardToTitle + titleTotalH;
+  const availableSpaceH = Math.max(heroBlockH, footerY - blockTopMin - minGapToFooter);
+  const heroBlockTop = Math.round(blockTopMin + Math.max(0, (availableSpaceH - heroBlockH) / 2));
+
+  const ribbonW = Math.min(
+    isStory ? 700 : isPostIg ? 640 : 600,
+    Math.max(isSquare ? 420 : 460, cardW - 60)
+  );
+  const ribbonX = Math.round((W - ribbonW) / 2);
+  const cardY = heroBlockTop + ribbonHalf;
+  const ribbonY = heroBlockTop;
 
   // 4. Esferas navideñas arriba, sin chocar con la cinta ni con la tarjeta
   if (isStory) {
@@ -1755,7 +1837,7 @@ export function drawStyleNavidad(
     drawChristmasOrnament(ctx, 988, 28, 24, "#D4AF37", "#F5D77A");
   }
 
-  // 5. Tarjeta con esquinas redondeadas (40 px), foto a sangre (cover), borde dorado 6 px y sombra
+  // 5. Tarjeta con esquinas redondeadas (40 px), foto completa (sin recortar), borde dorado 6 px y sombra
   const cardRadius = 40;
   ctx.save();
   ctx.fillStyle = "rgba(20, 2, 5, 0.34)";
@@ -1768,21 +1850,45 @@ export function drawStyleNavidad(
   roundRect(ctx, cardX, cardY, cardW, cardH, cardRadius);
   ctx.clip();
 
-  if (options.productImage && typeof ctx.drawImage === "function") {
-    // Relleno blanco detrás por si la imagen es PNG con transparencia
-    ctx.fillStyle = "#FFFFFF";
-    ctx.fillRect(cardX, cardY, cardW, cardH);
-
-    const imgW = options.productImage?.naturalWidth || options.productImage?.width || 1000;
-    const imgH = options.productImage?.naturalHeight || options.productImage?.height || 1000;
-    const scale = Math.max(cardW / imgW, cardH / imgH);
-    const sw = cardW / scale;
-    const sh = cardH / scale;
-    const sx = (imgW - sw) / 2;
-    const sy = (imgH - sh) / 2;
-
+  if (hasPhoto && imgW > 0 && imgH > 0) {
     try {
-      ctx.drawImage(options.productImage, sx, sy, sw, sh, cardX, cardY, cardW, cardH);
+      if (cardSize.clamped) {
+        // Fuera de 9:16..4:3: fondo difuminado y un poco oscuro con la misma foto en cover
+        const bleed = 48;
+        const coverScale = Math.max((cardW + bleed * 2) / imgW, (cardH + bleed * 2) / imgH);
+        const bgW = imgW * coverScale;
+        const bgH = imgH * coverScale;
+        const bgX = cardX + (cardW - bgW) / 2;
+        const bgY = cardY + (cardH - bgH) / 2;
+
+        ctx.save();
+        if ("filter" in ctx) {
+          (ctx as CanvasRenderingContext2D & { filter: string }).filter = "blur(28px) brightness(0.76)";
+        }
+        ctx.drawImage(options.productImage, bgX, bgY, bgW, bgH);
+        if ("filter" in ctx) {
+          (ctx as CanvasRenderingContext2D & { filter: string }).filter = "none";
+        }
+        ctx.restore();
+
+        // Capa oscura suave encima del blur para máximo contraste con la foto en contain
+        ctx.fillStyle = "rgba(18, 4, 8, 0.24)";
+        ctx.fillRect(cardX, cardY, cardW, cardH);
+
+        const containBox = getContainedBox(imgW, imgH, cardX, cardY, cardW, cardH);
+        ctx.drawImage(
+          options.productImage,
+          containBox.x,
+          containBox.y,
+          containBox.width,
+          containBox.height
+        );
+      } else {
+        // Proporción exacta de la foto: llena 100% la tarjeta sin recorte; blanco detrás por si es PNG transparente
+        ctx.fillStyle = "#FFFFFF";
+        ctx.fillRect(cardX, cardY, cardW, cardH);
+        ctx.drawImage(options.productImage, cardX, cardY, cardW, cardH);
+      }
       drewPhoto = true;
     } catch {
       drewPhoto = false;
@@ -1834,11 +1940,13 @@ export function drawStyleNavidad(
   ctx.strokeStyle = "rgba(255, 255, 255, 0.65)";
   ctx.stroke();
 
+  const baseRibbonFont = isStory ? 40 : isPostIg ? 35 : 31;
+  const ribbonFont = Math.min(baseRibbonFont, Math.round(ribbonW * 0.062));
   ctx.fillStyle = "#4A040A";
-  ctx.font = `800 ${isStory ? 40 : isPostIg ? 35 : 31}px 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif`;
+  ctx.font = `800 ${ribbonFont}px 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif`;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  ctx.fillText("🎄 Especial de Navidad", W / 2, ribbonY + ribbonH / 2 + 1);
+  ctx.fillText("🎄 Especial de Navidad", W / 2, ribbonY + ribbonH / 2 + 1, ribbonW - 36);
   ctx.restore();
 
   boxes.push({
@@ -1849,31 +1957,27 @@ export function drawStyleNavidad(
     height: ribbonH,
   });
 
-  // Etiqueta opcional corta si el usuario la escribió manualmente (esquina inferior izquierda)
-  drawPromoBadge(ctx, data, format, boxes, {
-    inverted: true,
-    forceCorner: { x: cardX + 24, y: cardY + cardH - 72 },
-  });
-
   // 7. Precio como etiqueta dorada (#F5D77A, texto #6E0B14) sobre esquina inferior derecha de la foto
   const priceStr = isConsult ? "A consultar" : formatPrice(data.price);
   const hasSale = !isConsult && Boolean(data.isOnSale && data.originalPrice);
   const origStr = hasSale && data.originalPrice ? `Antes ${formatPrice(data.originalPrice)}` : "";
 
-  const tagPriceFontPx = isConsult
-    ? isStory
-      ? 52
-      : isPostIg
-        ? 46
-        : 42
-    : isStory
-      ? 64
-      : isPostIg
-        ? 56
-        : 50;
-  const tagOrigFontPx = isStory ? 28 : isPostIg ? 25 : 22;
-  const tagPadX = isStory ? 34 : isPostIg ? 30 : 26;
-  const tagPadY = isStory ? 20 : isPostIg ? 18 : 15;
+  const priceBoost = cardW >= 620 ? Math.round(boostRatio * (isStory ? 16 : isPostIg ? 10 : 6)) : 0;
+  const tagPriceFontPx =
+    (isConsult
+      ? isStory
+        ? 52
+        : isPostIg
+          ? 46
+          : 42
+      : isStory
+        ? 64
+        : isPostIg
+          ? 56
+          : 50) + priceBoost;
+  const tagOrigFontPx = (isStory ? 28 : isPostIg ? 25 : 22) + Math.round(priceBoost * 0.4);
+  const tagPadX = (isStory ? 34 : isPostIg ? 30 : 26) + Math.round(priceBoost * 0.5);
+  const tagPadY = (isStory ? 20 : isPostIg ? 18 : 15) + Math.round(priceBoost * 0.3);
   const tagGapOrigToPrice = hasSale ? 8 : 0;
 
   ctx.save();
@@ -1885,12 +1989,20 @@ export function drawStyleNavidad(
     origTextW = ctx.measureText(origStr).width;
   }
 
-  const maxTagW = Math.round(cardW * 0.68);
+  const maxTagW = Math.min(maxCardW * 0.72, Math.max(cardW * 0.85, 310));
   const tagW = Math.min(maxTagW, Math.round(Math.max(priceTextW, origTextW) + tagPadX * 2));
   const tagH = tagPadY * 2 + (hasSale ? tagOrigFontPx + tagGapOrigToPrice : 0) + tagPriceFontPx;
-  const tagX = cardX + cardW - tagW + 8;
+  const tagOverhangX = cardW < 520 ? 18 : 8;
+  const tagX = Math.min(W - sideMargin + 12 - tagW, cardX + cardW - tagW + tagOverhangX);
   const tagY = cardY + cardH - tagH + 12;
   const tagRadius = 22;
+
+  // Etiqueta opcional corta (esquina inferior izquierda, evitando colisión si tarjeta es angosta)
+  const promoCornerY = cardW - tagW < 260 ? cardY + ribbonHalf + 16 : cardY + cardH - 72;
+  drawPromoBadge(ctx, data, format, boxes, {
+    inverted: true,
+    forceCorner: { x: cardX + 22, y: promoCornerY },
+  });
 
   ctx.fillStyle = "rgba(20, 2, 5, 0.36)";
   roundRect(ctx, tagX + 3, tagY + 8, tagW, tagH, tagRadius);
@@ -1952,9 +2064,9 @@ export function drawStyleNavidad(
 
   boxes.push({
     id: "title",
-    x: cardX + 16,
+    x: sideMargin,
     y: titleStartY,
-    width: cardW - 32,
+    width: titleMaxW,
     height: titleTotalH,
   });
 
