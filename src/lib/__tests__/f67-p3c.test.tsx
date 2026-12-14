@@ -18,7 +18,12 @@ import {
   resolveIdeaStyle,
 } from "@/lib/promo-ideas";
 import { prepareShareImageData } from "@/lib/share-image/data";
-import { drawShareImage } from "@/lib/share-image/styles";
+import {
+  drawShareImage,
+  computeNavidadCardSize,
+  NAVIDAD_MIN_RATIO,
+  NAVIDAD_MAX_RATIO,
+} from "@/lib/share-image/styles";
 import { StylePreviewStrip } from "@/components/admin/StylePreviewStrip";
 import type { ShareImageFormat } from "@/lib/share-image/types";
 import type { Product, Store } from "@/lib/types";
@@ -27,6 +32,9 @@ function createMockCtx() {
   const textCalls: Array<{ text: string; x: number; y: number; fillStyle: any; font: string }> = [];
   const gradientStops: Array<{ offset: number; color: string }> = [];
   const fillColors: string[] = [];
+  const filtersUsed: string[] = [];
+  let filterVal = "none";
+  let drawImageCalls = 0;
   let ellipseCalls = 0;
   let arcCalls = 0;
 
@@ -38,6 +46,13 @@ function createMockCtx() {
     lineWidth: 1,
     textAlign: "left",
     textBaseline: "top",
+    get filter() {
+      return filterVal;
+    },
+    set filter(val: string) {
+      filterVal = val;
+      if (val && val !== "none") filtersUsed.push(val);
+    },
     save: () => {},
     restore: () => {},
     beginPath: () => {},
@@ -60,7 +75,9 @@ function createMockCtx() {
     },
     strokeRect: () => {},
     clip: () => {},
-    drawImage: () => {},
+    drawImage: () => {
+      drawImageCalls += 1;
+    },
     createLinearGradient: () => ({
       addColorStop: (offset: number, color: string) => {
         gradientStops.push({ offset, color });
@@ -80,12 +97,16 @@ function createMockCtx() {
     __textCalls: textCalls,
     __gradientStops: gradientStops,
     __fillColors: fillColors,
+    __filtersUsed: filtersUsed,
+    __getDrawImageCalls: () => drawImageCalls,
     __getEllipseCalls: () => ellipseCalls,
     __getArcCalls: () => arcCalls,
   } as unknown as CanvasRenderingContext2D & {
     __textCalls: typeof textCalls;
     __gradientStops: typeof gradientStops;
     __fillColors: typeof fillColors;
+    __filtersUsed: typeof filtersUsed;
+    __getDrawImageCalls: () => number;
     __getEllipseCalls: () => number;
     __getArcCalls: () => number;
   };
@@ -287,12 +308,69 @@ describe("F67-P3C · Estilo Navidad en canvas, vigencia 1–25 dic y fallbacks s
           expect(ctx.__textCalls.some((c) => c.text === "Antes S/ 4,699.00")).toBe(true);
         }
 
-        // En Cuadrada el título largo se recorta a 1 línea con '…'
+        // En Cuadrada con foto 1:1 el título largo se recorta a 1 línea con '…'
         if (fmt === "cuadrada" && prod.name.length > 50) {
           const titleLines = ctx.__textCalls.filter((c) => c.text.startsWith("Combo Regalo"));
           expect(titleLines.length).toBe(1);
           expect(titleLines[0].text.endsWith("…")).toBe(true);
         }
+      }
+    }
+  });
+
+  it("computeNavidadCardSize adapta la tarjeta según proporción (cuadrada, vertical, 16:9 y 1:3 extrema) sin recortar", () => {
+    // 1. Cuadrada (1:1) en Historia y en Cuadrada
+    const sqStory = computeNavidadCardSize(1000, 1000, 960, 1180);
+    expect(sqStory.clamped).toBe(false);
+    expect(sqStory.width).toBe(960);
+    expect(sqStory.height).toBe(960);
+
+    const sqCompact = computeNavidadCardSize(1000, 1000, 960, 672);
+    expect(sqCompact.clamped).toBe(false);
+    expect(sqCompact.width).toBe(672);
+    expect(sqCompact.height).toBe(672);
+
+    // 2. Vertical dentro de límites (2:3)
+    const vert = computeNavidadCardSize(711, 1067, 960, 1180);
+    expect(vert.clamped).toBe(false);
+    expect(vert.height).toBe(1180);
+    expect(Math.abs(vert.width / vert.height - 711 / 1067)).toBeLessThan(0.01);
+
+    // 3. Horizontal ancha 16:9 -> clamped a 4:3
+    const wide = computeNavidadCardSize(1280, 720, 960, 1180);
+    expect(wide.clamped).toBe(true);
+    expect(wide.targetRatio).toBeCloseTo(NAVIDAD_MAX_RATIO, 5);
+    expect(wide.width).toBe(960);
+    expect(wide.height).toBe(720);
+
+    // 4. Vertical extrema 1:3 -> clamped a 9:16
+    const tall = computeNavidadCardSize(400, 1200, 960, 1180);
+    expect(tall.clamped).toBe(true);
+    expect(tall.targetRatio).toBeCloseTo(NAVIDAD_MIN_RATIO, 5);
+    expect(tall.height).toBe(1180);
+    expect(tall.width).toBe(Math.round(1180 * NAVIDAD_MIN_RATIO));
+  });
+
+  it("drawStyleNavidad con foto 16:9 o 1:3 extrema usa fondo difuminado + oscuro (nunca blanco vacío) y contain completo", () => {
+    const extremes = [
+      { width: 1280, height: 720 },
+      { width: 400, height: 1200 },
+    ];
+    for (const img of extremes) {
+      for (const fmt of ["historia", "post-ig", "cuadrada"] as ShareImageFormat[]) {
+        const ctx = createMockCtx();
+        const data = prepareShareImageData({
+          product: { ...mockStoreSemilla.products[0], price: 4299, originalPrice: 4699, isOnSale: true },
+          store: { ...mockStoreSemilla, plan: "pro", showDiziBranding: false },
+        });
+        const { validation } = drawShareImage(ctx, data, "navidad", fmt, {
+          productImage: img,
+          storeLogoImage: { width: 200, height: 200 },
+        });
+        expect(validation.ok).toBe(true);
+        expect(ctx.__filtersUsed.some((f) => f.includes("blur("))).toBe(true);
+        expect(ctx.__fillColors).toContain("rgba(18, 4, 8, 0.24)");
+        expect(ctx.__getDrawImageCalls()).toBeGreaterThanOrEqual(3); // fondo blur + producto contain + logo
       }
     }
   });

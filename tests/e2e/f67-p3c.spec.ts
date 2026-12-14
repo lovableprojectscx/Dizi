@@ -103,7 +103,7 @@ function makeStore(storeOverrides: Record<string, unknown> = {}) {
         wholesale_tiers: [],
       },
       {
-        id: `${STORE_ID}-prod-largo`,
+        id: `${STORE_ID}-prod-cuadrada`,
         store_id: STORE_ID,
         name: "Combo Regalo Audífonos Inalámbricos + Cargador Rápido 35W",
         price: 189,
@@ -119,17 +119,33 @@ function makeStore(storeOverrides: Record<string, unknown> = {}) {
         wholesale_tiers: [],
       },
       {
-        id: `${STORE_ID}-prod-oferta`,
+        id: `${STORE_ID}-prod-vertical`,
         store_id: STORE_ID,
-        name: "iPhone 15 Pro 256GB",
+        name: "Abrigo Celeste Largo Colección Invierno",
         price: 4299,
         original_price: 4699,
         is_on_sale: true,
         category_id: `${STORE_ID}-cat-1`,
-        image: "/images/demos/celulares-demo/prod_01_smartphone_pro.webp",
+        image: "/images/demos/boutique-demo/prod_02_abrigo_celeste_largo.webp",
         visible: true,
         is_sample: false,
         sort_order: 3,
+        tags: [],
+        variations: [],
+        wholesale_tiers: [],
+      },
+      {
+        id: `${STORE_ID}-prod-horizontal`,
+        store_id: STORE_ID,
+        name: "Kit Setup Home Office Completo",
+        price: 2599,
+        original_price: 2999,
+        is_on_sale: true,
+        category_id: `${STORE_ID}-cat-1`,
+        image: "/images/demos/celulares-demo/banner_main.webp",
+        visible: true,
+        is_sample: false,
+        sort_order: 4,
         tags: [],
         variations: [],
         wholesale_tiers: [],
@@ -145,7 +161,7 @@ function makeStore(storeOverrides: Record<string, unknown> = {}) {
         image: "",
         visible: true,
         is_sample: false,
-        sort_order: 4,
+        sort_order: 5,
         tags: [],
         variations: [],
         wholesale_tiers: [],
@@ -280,7 +296,7 @@ test.describe("F67-P3C · Estilo Navidad en Promociona (movil-android 390×844)"
     await expect(dialogAfter.getByRole("button", { name: /^Navidad/i })).toHaveCount(0);
   });
 
-  test("2. Capturas en 3 tamaños (Historia, Publicación, Cuadrada) con corto, largo, oferta y sin foto + descarga PNG válida", async ({
+  test("2. Capturas en 3 tamaños con foto CUADRADA (audífonos), VERTICAL (2:3), HORIZONTAL ancha (2:1 / 16:9) + descarga PNG válida", async ({
     page,
   }) => {
     test.setTimeout(60000);
@@ -292,44 +308,7 @@ test.describe("F67-P3C · Estilo Navidad en Promociona (movil-android 390×844)"
 
     const dialog = page.getByTestId("share-image-dialog");
 
-    // 1) Título corto en los 3 tamaños (Historia, Publicación, Cuadrada)
-    await page.getByTestId("marketing-product-card").filter({ hasText: "Cargador USB-C" }).click();
-    await expect(dialog).toBeVisible();
-    await dialog.getByRole("button", { name: /^Navidad/i }).click();
-    await expect(dialog.getByRole("button", { name: /descargar imagen/i })).toBeEnabled({
-      timeout: 15000,
-    });
-    await page.waitForTimeout(300);
-
-    // Captura del modal móvil y canvas Historia
-    const pModal = savePath("navidad-modal-390.png");
-    if (pModal) await page.screenshot({ path: pModal, fullPage: false });
-    await saveCanvasPng(page, "navidad-corto-historia.png");
-
-    await dialog.getByRole("button", { name: "Publicación", exact: true }).click();
-    await page.waitForTimeout(200);
-    await saveCanvasPng(page, "navidad-corto-publicacion.png");
-
-    await dialog.getByRole("button", { name: "Cuadrada", exact: true }).click();
-    await page.waitForTimeout(200);
-    await saveCanvasPng(page, "navidad-corto-cuadrada.png");
-
-    // Descarga real PNG (> 0 bytes)
-    const [download] = await Promise.all([
-      page.waitForEvent("download"),
-      dialog.getByRole("button", { name: /descargar imagen/i }).click(),
-    ]);
-    const downloadedPath = await download.path();
-    expect(downloadedPath).toBeTruthy();
-    const fileBuf = fs.readFileSync(downloadedPath!);
-    expect(fileBuf.length).toBeGreaterThan(1000);
-    // Firma PNG
-    expect(fileBuf.subarray(0, 4)).toEqual(Buffer.from([0x89, 0x50, 0x4e, 0x47]));
-
-    await page.keyboard.press("Escape");
-    await expect(dialog).toHaveCount(0);
-
-    // 2) Título largo (Historia, Publicación y Cuadrada)
+    // 1) Foto CUADRADA (audífonos 1:1) en los 3 tamaños (Historia, Publicación, Cuadrada)
     await page
       .getByTestId("marketing-product-card")
       .filter({ hasText: "Combo Regalo Audífonos" })
@@ -340,32 +319,71 @@ test.describe("F67-P3C · Estilo Navidad en Promociona (movil-android 390×844)"
       timeout: 15000,
     });
     await page.waitForTimeout(300);
-    await saveCanvasPng(page, "navidad-largo-historia.png");
+
+    // Captura del modal móvil y canvas Historia
+    const pModal = savePath("navidad-modal-390.png");
+    if (pModal) await page.screenshot({ path: pModal, fullPage: false });
+    await saveCanvasPng(page, "navidad-cuadrada-historia.png");
+
     await dialog.getByRole("button", { name: "Publicación", exact: true }).click();
     await page.waitForTimeout(200);
-    await saveCanvasPng(page, "navidad-largo-publicacion.png");
+    await saveCanvasPng(page, "navidad-cuadrada-publicacion.png");
+
     await dialog.getByRole("button", { name: "Cuadrada", exact: true }).click();
     await page.waitForTimeout(200);
-    await saveCanvasPng(page, "navidad-largo-cuadrada.png");
+    await saveCanvasPng(page, "navidad-cuadrada-cuadrada.png");
+
+    // Descarga real PNG (> 0 bytes)
+    const [download] = await Promise.all([
+      page.waitForEvent("download"),
+      dialog.getByRole("button", { name: /descargar imagen/i }).click(),
+    ]);
+    const downloadedPath = await download.path();
+    expect(downloadedPath).toBeTruthy();
+    const fileBuf = fs.readFileSync(downloadedPath!);
+    expect(fileBuf.length).toBeGreaterThan(1000);
+    expect(fileBuf.subarray(0, 4)).toEqual(Buffer.from([0x89, 0x50, 0x4e, 0x47]));
 
     await page.keyboard.press("Escape");
     await expect(dialog).toHaveCount(0);
 
-    // 3) Producto en oferta (Historia, Publicación y Cuadrada)
-    await page.getByTestId("marketing-product-card").filter({ hasText: "iPhone 15 Pro" }).click();
+    // 2) Foto VERTICAL (711x1067 con oferta) en los 3 tamaños
+    await page
+      .getByTestId("marketing-product-card")
+      .filter({ hasText: "Abrigo Celeste Largo" })
+      .click();
     await expect(dialog).toBeVisible();
     await dialog.getByRole("button", { name: /^Navidad/i }).click();
     await expect(dialog.getByRole("button", { name: /descargar imagen/i })).toBeEnabled({
       timeout: 15000,
     });
     await page.waitForTimeout(300);
-    await saveCanvasPng(page, "navidad-oferta-historia.png");
+    await saveCanvasPng(page, "navidad-vertical-historia.png");
     await dialog.getByRole("button", { name: "Publicación", exact: true }).click();
     await page.waitForTimeout(200);
-    await saveCanvasPng(page, "navidad-oferta-publicacion.png");
+    await saveCanvasPng(page, "navidad-vertical-publicacion.png");
     await dialog.getByRole("button", { name: "Cuadrada", exact: true }).click();
     await page.waitForTimeout(200);
-    await saveCanvasPng(page, "navidad-oferta-cuadrada.png");
+    await saveCanvasPng(page, "navidad-vertical-cuadrada.png");
+
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+
+    // 3) Foto HORIZONTAL ancha (1200x600 -> clamped 4:3 + blur) en los 3 tamaños
+    await page.getByTestId("marketing-product-card").filter({ hasText: "Kit Setup Home Office" }).click();
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole("button", { name: /^Navidad/i }).click();
+    await expect(dialog.getByRole("button", { name: /descargar imagen/i })).toBeEnabled({
+      timeout: 15000,
+    });
+    await page.waitForTimeout(300);
+    await saveCanvasPng(page, "navidad-horizontal-historia.png");
+    await dialog.getByRole("button", { name: "Publicación", exact: true }).click();
+    await page.waitForTimeout(200);
+    await saveCanvasPng(page, "navidad-horizontal-publicacion.png");
+    await dialog.getByRole("button", { name: "Cuadrada", exact: true }).click();
+    await page.waitForTimeout(200);
+    await saveCanvasPng(page, "navidad-horizontal-cuadrada.png");
   });
 
   test("3. Sin foto ni logo dibuja ícono de regalo y solo el nombre de la tienda en los 3 tamaños, permitiendo descargar PNG", async ({
