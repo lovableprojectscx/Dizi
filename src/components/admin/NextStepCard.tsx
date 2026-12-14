@@ -18,6 +18,7 @@ import type { Store } from "@/lib/types";
 export interface NextStepCardProps {
   store: Store;
   nextStep: NextStepResult;
+  onCompletaDismissed?: () => void;
 }
 
 function getStepIcon(id: NextStepResult["principal"]["id"]) {
@@ -35,14 +36,14 @@ function getStepIcon(id: NextStepResult["principal"]["id"]) {
   }
 }
 
-export function NextStepCard({ store, nextStep }: NextStepCardProps) {
+export function NextStepCard({ store, nextStep, onCompletaDismissed }: NextStepCardProps) {
   const { principal, tambien } = nextStep;
 
   // Caso (b): CompletaTuTienda ocupa este lugar sin otra tarjeta de paso
   if (principal.id === "completa-tu-tienda") {
     return (
       <div data-testid="next-step-section" data-next-step-id="completa-tu-tienda">
-        <CompletaTuTienda store={store} />
+        <CompletaTuTienda store={store} onDismissed={onCompletaDismissed} />
       </div>
     );
   }

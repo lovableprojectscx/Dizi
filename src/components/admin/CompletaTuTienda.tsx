@@ -143,7 +143,13 @@ export function getCompletaTuTiendaTasks(
   ];
 }
 
-export function CompletaTuTienda({ store }: { store: Store }) {
+export function CompletaTuTienda({
+  store,
+  onDismissed,
+}: {
+  store: Store;
+  onDismissed?: () => void;
+}) {
   const [dismissed, setDismissed] = useState(() => isCompletaTuTiendaDismissed(store.id));
   const [designConfirmed, setDesignConfirmed] = useState(() => isDesignConfirmed(store.id));
   const [grantedRewards, setGrantedRewards] = useState<{
@@ -181,6 +187,7 @@ export function CompletaTuTienda({ store }: { store: Store }) {
   const handleDismiss = () => {
     dismissCompletaTuTienda(store.id);
     setDismissed(true);
+    onDismissed?.();
   };
 
   const handleConfirmDesign = () => {

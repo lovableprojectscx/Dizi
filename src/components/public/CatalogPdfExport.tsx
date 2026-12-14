@@ -7,6 +7,7 @@
  */
 
 import { useState, useRef } from "react";
+import { createPortal } from "react-dom";
 import { Download, X, Loader2, Check, Palette, Lock, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -1198,9 +1199,13 @@ export function CatalogPdfExportButton({
   const [done, setDone] = useState(false);
   const [progress, setProgress] = useState<{ current: number; total: number } | null>(null);
 
+  const visibleCount = (store.products || []).filter((p) => p.visible).length;
+  const categoryCount = store.categories?.length || 0;
+  const hasZeroProducts = visibleCount === 0;
   const theme = PDF_THEMES.find((t) => t.id === selectedTheme) ?? PDF_THEMES[1];
 
   const handleGenerate = async () => {
+    if (hasZeroProducts) return;
     setGenerating(true);
     setDone(false);
     setProgress({ current: 0, total: Math.max(1, visibleCount) });
@@ -1225,8 +1230,6 @@ export function CatalogPdfExportButton({
     }
   };
 
-  const visibleCount = (store.products || []).filter((p) => p.visible).length;
-
   return (
     <>
       {variant === "compact" ? (
@@ -1234,9 +1237,18 @@ export function CatalogPdfExportButton({
           type="button"
           variant="outline"
           size="sm"
-          onClick={() => setOpen(true)}
+          disabled={hasZeroProducts}
+          data-testid="btn-pdf"
+          title={
+            hasZeroProducts
+              ? "Agrega al menos 1 producto para crear tu PDF"
+              : "Descargar catálogo en PDF"
+          }
+          onClick={() => {
+            if (!hasZeroProducts) setOpen(true);
+          }}
           className={cn(
-            "h-9 rounded-xl gap-1 sm:gap-1.5 font-bold text-[11px] sm:text-xs shadow-none border-border/60 bg-white hover:bg-muted text-foreground",
+            "min-h-[44px] h-auto py-2 px-3 rounded-xl gap-1.5 font-bold text-xs shadow-none border-border/60 bg-white dark:bg-card hover:bg-muted hover:text-foreground dark:hover:bg-muted text-foreground disabled:opacity-50 disabled:cursor-not-allowed",
             className,
           )}
         >
@@ -1263,30 +1275,38 @@ export function CatalogPdfExportButton({
         </button>
       )}
 
-      {/* Modal overlay */}
-      {open && (
-        <div
-          className="fixed inset-0 z-[200] flex items-end sm:items-center justify-center"
-          style={{ backgroundColor: "rgba(0,0,0,0.6)", backdropFilter: "blur(4px)" }}
-          onClick={(e) => e.target === e.currentTarget && setOpen(false)}
-        >
-          <div className="bg-background rounded-t-3xl sm:rounded-2xl w-full sm:max-w-lg max-h-[92vh] overflow-y-auto shadow-2xl animate-in slide-in-from-bottom-4 duration-300">
+      {/* Modal overlay en document.body para no quedar atrapado en contenedores con transform o scroll */}
+      {open &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[200] flex items-end sm:items-center justify-center"
+            style={{ backgroundColor: "rgba(0,0,0,0.6)", backdropFilter: "blur(4px)" }}
+            onClick={(e) => e.target === e.currentTarget && setOpen(false)}
+          >
+          <div
+            data-testid="pdf-export-modal"
+            className="bg-background rounded-t-3xl sm:rounded-2xl w-full sm:max-w-lg max-h-[92vh] flex flex-col overflow-hidden shadow-2xl animate-in slide-in-from-bottom-4 duration-300"
+          >
             {/* Header */}
-            <div className="flex items-center justify-between px-5 pt-5 pb-4 border-b sticky top-0 bg-background z-10">
+            <div className="flex items-center justify-between px-5 pt-5 pb-4 border-b shrink-0 bg-background z-10">
               <div className="flex items-center gap-2.5">
                 <div className="h-9 w-9 rounded-full bg-primary/10 flex items-center justify-center">
                   <Download className="h-4 w-4 text-primary" />
                 </div>
                 <div>
                   <h2 className="font-bold text-base">Descargar Catálogo PDF</h2>
-                  <p className="text-[11px] text-muted-foreground">
-                    {visibleCount} productos · {store.categories?.length || 0} categorías
+                  <p data-testid="pdf-modal-counts" className="text-[11px] text-muted-foreground">
+                    {visibleCount} {visibleCount === 1 ? "producto" : "productos"} · {categoryCount}{" "}
+                    {categoryCount === 1 ? "categoría" : "categorías"}
                   </p>
                 </div>
               </div>
               <button
+                type="button"
+                aria-label="Cerrar"
                 onClick={() => setOpen(false)}
-                className="h-8 w-8 rounded-full hover:bg-muted flex items-center justify-center transition"
+                className="h-11 w-11 rounded-full hover:bg-muted flex items-center justify-center transition cursor-pointer"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -1314,109 +1334,124 @@ export function CatalogPdfExportButton({
                 </div>
               </div>
             ) : (
-              <div className="p-5 space-y-5">
-              {/* Elige el estilo */}
-              <div>
-                <div className="flex items-center gap-2 mb-3">
-                  <Palette className="h-4 w-4 text-primary" />
-                  <span className="font-bold text-sm">Elige el estilo del PDF</span>
-                </div>
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                  {PDF_THEMES.map((t) => (
-                    <ThemeCard
-                      key={t.id}
-                      theme={t}
-                      selected={selectedTheme === t.id}
-                      onClick={() => setSelectedTheme(t.id)}
-                    />
-                  ))}
-                </div>
-              </div>
-
-              {/* Qué incluye */}
-              <div className="rounded-xl border bg-muted/30 p-4 space-y-2">
-                <p className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                  El PDF incluye
-                </p>
-                <div className="grid grid-cols-2 gap-1.5">
-                  {[
-                    "Logo y nombre de tu tienda",
-                    "Productos divididos por categoría",
-                    "Fotos de cada producto",
-                    "Nombre y precio de cada producto",
-                    "Descuentos y ofertas marcados",
-                    "Descripción breve",
-                    "Número de WhatsApp",
-                    "Página de contacto final",
-                  ].map((item) => (
-                    <div key={item} className="flex items-center gap-1.5 text-[11px]">
-                      <div className="h-1.5 w-1.5 rounded-full bg-primary shrink-0" />
-                      <span>{item}</span>
+              <>
+                <div className="flex-1 overflow-y-auto p-5 space-y-5">
+                  {hasZeroProducts && (
+                    <p className="rounded-xl border border-amber-300/60 bg-amber-50 dark:bg-amber-950/30 px-3.5 py-2.5 text-xs font-medium text-amber-900 dark:text-amber-200">
+                      Agrega al menos 1 producto para crear tu PDF
+                    </p>
+                  )}
+                  {/* Elige el estilo */}
+                  <div>
+                    <div className="flex items-center gap-2 mb-3">
+                      <Palette className="h-4 w-4 text-primary" />
+                      <span className="font-bold text-sm">Elige el estilo del PDF</span>
                     </div>
-                  ))}
-                </div>
-              </div>
-
-              {/* Nota sobre imágenes */}
-              <p className="text-[10px] text-muted-foreground text-center">
-                Las imágenes se descargan al generar el PDF. Puede tardar unos segundos según la
-                cantidad de productos.
-              </p>
-
-              {/* Barra de progreso */}
-              {generating && progress && (
-                <div className="space-y-1.5 animate-in fade-in duration-200">
-                  <div className="flex justify-between text-xs font-semibold text-muted-foreground">
-                    <span>Procesando productos...</span>
-                    <span>
-                      {progress.current} de {progress.total} (
-                      {progress.total > 0
-                        ? Math.round((progress.current / progress.total) * 100)
-                        : 0}
-                      %)
-                    </span>
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                      {PDF_THEMES.map((t) => (
+                        <ThemeCard
+                          key={t.id}
+                          theme={t}
+                          selected={selectedTheme === t.id}
+                          onClick={() => setSelectedTheme(t.id)}
+                        />
+                      ))}
+                    </div>
                   </div>
-                  <div className="h-2 w-full bg-muted rounded-full overflow-hidden">
-                    <div
-                      className="h-full bg-primary transition-all duration-300 ease-out"
-                      style={{
-                        width: `${
-                          progress.total > 0 ? (progress.current / progress.total) * 100 : 0
-                        }%`,
-                      }}
-                    />
-                  </div>
-                </div>
-              )}
 
-              {/* Botón de generación */}
-              <Button
-                onClick={handleGenerate}
-                disabled={generating}
-                className="w-full h-12 rounded-full text-sm font-bold gap-2 shadow-lg"
-              >
-                {generating ? (
-                  <>
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                    Generando PDF...
-                  </>
-                ) : done ? (
-                  <>
-                    <Check className="h-4 w-4" />
-                    ¡Descargado!
-                  </>
-                ) : (
-                  <>
-                    <Download className="h-4 w-4" />
-                    Descargar como PDF — {theme.name}
-                  </>
-                )}
-              </Button>
-            </div>
+                  {/* Qué incluye */}
+                  <div className="rounded-xl border bg-muted/30 p-4 space-y-2">
+                    <p className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                      El PDF incluye
+                    </p>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {[
+                        "Logo y nombre de tu tienda",
+                        "Productos divididos por categoría",
+                        "Fotos de cada producto",
+                        "Nombre y precio de cada producto",
+                        "Descuentos y ofertas marcados",
+                        "Descripción breve",
+                        "Número de WhatsApp",
+                        "Página de contacto final",
+                      ].map((item) => (
+                        <div key={item} className="flex items-center gap-1.5 text-[11px]">
+                          <div className="h-1.5 w-1.5 rounded-full bg-primary shrink-0" />
+                          <span>{item}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Nota sobre imágenes */}
+                  <p className="text-[10px] text-muted-foreground text-center">
+                    Las imágenes se descargan al generar el PDF. Puede tardar unos segundos según la
+                    cantidad de productos.
+                  </p>
+
+                  {/* Barra de progreso */}
+                  {generating && progress && (
+                    <div className="space-y-1.5 animate-in fade-in duration-200">
+                      <div className="flex justify-between text-xs font-semibold text-muted-foreground">
+                        <span>Procesando productos...</span>
+                        <span>
+                          {progress.current} de {progress.total} (
+                          {progress.total > 0
+                            ? Math.round((progress.current / progress.total) * 100)
+                            : 0}
+                          %)
+                        </span>
+                      </div>
+                      <div className="h-2 w-full bg-muted rounded-full overflow-hidden">
+                        <div
+                          className="h-full bg-primary transition-all duration-300 ease-out"
+                          style={{
+                            width: `${
+                              progress.total > 0 ? (progress.current / progress.total) * 100 : 0
+                            }%`,
+                          }}
+                        />
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* Botón de generación fijo abajo en celular */}
+                <div
+                  data-testid="pdf-download-footer"
+                  className="sticky bottom-0 z-10 shrink-0 border-t bg-background/95 backdrop-blur px-5 py-3.5 sm:px-5 sm:py-4"
+                >
+                  <Button
+                    type="button"
+                    onClick={handleGenerate}
+                    disabled={generating || hasZeroProducts}
+                    data-testid="pdf-generate-btn"
+                    className="w-full h-12 rounded-full bg-primary hover:bg-primary/90 text-dizi-ink text-sm font-bold gap-2 shadow-lg cursor-pointer"
+                  >
+                    {generating ? (
+                      <>
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                        Generando PDF...
+                      </>
+                    ) : done ? (
+                      <>
+                        <Check className="h-4 w-4" />
+                        ¡Descargado!
+                      </>
+                    ) : (
+                      <>
+                        <Download className="h-4 w-4" />
+                        Descargar como PDF — {theme.name}
+                      </>
+                    )}
+                  </Button>
+                </div>
+              </>
             )}
           </div>
-        </div>
-      )}
+          </div>,
+          document.body,
+        )}
     </>
   );
 }

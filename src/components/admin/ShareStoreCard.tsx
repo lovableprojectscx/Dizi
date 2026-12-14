@@ -9,7 +9,7 @@
  * - Registra share_events source='catalogo' y llama claim_trial_rewards en cada compartir.
  */
 
-import React, { useState, useEffect, useRef, useMemo, Suspense } from "react";
+import React, { useState, useEffect, useRef, useMemo, useCallback, Suspense } from "react";
 import { Link } from "@tanstack/react-router";
 import QRCode from "qrcode";
 import { toast } from "sonner";
@@ -22,12 +22,20 @@ import {
   QrCode,
   Link2,
   Download,
-  X,
   Loader2,
   Sparkles,
+  AlertCircle,
+  RefreshCw,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import { useApp } from "@/lib/store";
 import type { Store } from "@/lib/types";
@@ -55,6 +63,8 @@ export function ShareStoreCard({ store, className }: ShareStoreCardProps) {
   const [loadingThumb, setLoadingThumb] = useState(false);
   const [qrOpen, setQrOpen] = useState(false);
   const [qrDataUrl, setQrDataUrl] = useState<string>("");
+  const [qrError, setQrError] = useState(false);
+  const [qrLoading, setQrLoading] = useState(false);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const assetsRef = useRef<any>(null);
@@ -86,16 +96,31 @@ export function ShareStoreCard({ store, className }: ShareStoreCardProps) {
   const hasZeroProducts = visibleProducts.length === 0;
 
   // Generar QR para el diálogo de QR
-  useEffect(() => {
+  const generateQr = useCallback(() => {
     if (!qrCatalogUrl) return;
+    setQrLoading(true);
+    setQrError(false);
     QRCode.toDataURL(qrCatalogUrl, {
       width: 400,
       margin: 1,
       color: { dark: "#0f172a", light: "#ffffff" },
     })
-      .then(setQrDataUrl)
-      .catch(() => {});
+      .then((url) => {
+        setQrDataUrl(url);
+        setQrError(false);
+      })
+      .catch(() => {
+        setQrDataUrl("");
+        setQrError(true);
+      })
+      .finally(() => {
+        setQrLoading(false);
+      });
   }, [qrCatalogUrl]);
+
+  useEffect(() => {
+    generateQr();
+  }, [generateQr]);
 
   // Cargar recursos y dibujar miniatura en canvas (solo cuando hay >= 3 productos)
   useEffect(() => {
@@ -335,7 +360,7 @@ export function ShareStoreCard({ store, className }: ShareStoreCardProps) {
                   onClick={handleMainShare}
                   disabled={sharing}
                   data-testid="main-share-button"
-                  className="w-full sm:w-auto min-h-[42px] px-5 rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground font-bold text-[14px] sm:text-[15px] shadow-xs gap-2 transition-all cursor-pointer"
+                  className="w-full sm:w-auto min-h-[44px] px-5 rounded-xl bg-primary hover:bg-primary/90 text-dizi-ink font-bold text-[14px] sm:text-[15px] shadow-xs gap-2 transition-all cursor-pointer"
                 >
                   {sharing ? (
                     <Loader2 className="h-4 w-4 animate-spin" />
@@ -376,7 +401,7 @@ export function ShareStoreCard({ store, className }: ShareStoreCardProps) {
                   onClick={handleMainShare}
                   disabled={sharing}
                   data-testid="main-share-button"
-                  className="w-full sm:w-auto min-h-[42px] px-5 rounded-xl border-border/80 bg-background hover:bg-muted text-foreground font-semibold text-[14px] sm:text-[15px] shadow-none gap-2 shrink-0 transition-all cursor-pointer"
+                  className="w-full sm:w-auto min-h-[44px] px-5 rounded-xl border-border/80 bg-background hover:bg-muted hover:text-foreground text-foreground font-semibold text-[14px] sm:text-[15px] shadow-none gap-2 shrink-0 transition-all cursor-pointer"
                 >
                   {sharing ? (
                     <Loader2 className="h-4 w-4 animate-spin" />
@@ -391,7 +416,7 @@ export function ShareStoreCard({ store, className }: ShareStoreCardProps) {
                   onClick={handleMainShare}
                   disabled={sharing}
                   data-testid="main-share-button"
-                  className="w-full sm:w-auto min-h-[42px] px-5 rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground font-bold text-[14px] sm:text-[15px] shadow-xs gap-2 shrink-0 transition-all cursor-pointer"
+                  className="w-full sm:w-auto min-h-[44px] px-5 rounded-xl bg-primary hover:bg-primary/90 text-dizi-ink font-bold text-[14px] sm:text-[15px] shadow-xs gap-2 shrink-0 transition-all cursor-pointer"
                 >
                   {sharing ? (
                     <Loader2 className="h-4 w-4 animate-spin" />
@@ -420,138 +445,165 @@ export function ShareStoreCard({ store, className }: ShareStoreCardProps) {
           </div>
         )}
 
-        {/* 3. Fila de 4 botones secundarios chicos con ícono + etiqueta corta */}
-        <div className="pt-2 border-t border-border/40 grid grid-cols-4 gap-1.5 sm:gap-2">
-          {/* Botón 1: Link */}
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={handleCopyLink}
-            data-testid="btn-copy-link"
-            className="h-9 px-1.5 sm:px-3 rounded-xl gap-1 sm:gap-1.5 font-bold text-[11px] sm:text-xs shadow-none border-border/60 bg-white hover:bg-muted text-foreground cursor-pointer"
-            title="Copiar enlace del catálogo"
-          >
-            {copiedLink ? (
-              <Check className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
-            ) : (
-              <Copy className="h-3.5 w-3.5 text-primary shrink-0" />
-            )}
-            <span className="whitespace-nowrap">{copiedLink ? "Copiado" : "Link"}</span>
-          </Button>
+        {/* 3. Fila de 4 botones secundarios ≥ 44 px con nombres claros */}
+        <div className="pt-2 border-t border-border/40 space-y-2">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            {/* Botón 1: Copiar enlace */}
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={handleCopyLink}
+              data-testid="btn-copy-link"
+              className="min-h-[44px] h-auto py-2 px-3 rounded-xl gap-1.5 font-bold text-xs shadow-none border-border/60 bg-white dark:bg-card hover:bg-muted hover:text-foreground dark:hover:bg-muted text-foreground cursor-pointer"
+              title="Copiar enlace del catálogo"
+            >
+              {copiedLink ? (
+                <Check className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+              ) : (
+                <Copy className="h-3.5 w-3.5 text-primary shrink-0" />
+              )}
+              <span className="whitespace-nowrap">{copiedLink ? "Enlace copiado" : "Copiar enlace"}</span>
+            </Button>
 
-          {/* Botón 2: QR */}
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => setQrOpen(true)}
-            data-testid="btn-qr"
-            className="h-9 px-1.5 sm:px-3 rounded-xl gap-1 sm:gap-1.5 font-bold text-[11px] sm:text-xs shadow-none border-border/60 bg-white hover:bg-muted text-foreground cursor-pointer"
-            title="Ver código QR del catálogo"
-          >
-            <QrCode className="h-3.5 w-3.5 text-primary shrink-0" />
-            <span className="whitespace-nowrap">QR</span>
-          </Button>
+            {/* Botón 2: Código QR */}
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setQrOpen(true)}
+              data-testid="btn-qr"
+              className="min-h-[44px] h-auto py-2 px-3 rounded-xl gap-1.5 font-bold text-xs shadow-none border-border/60 bg-white dark:bg-card hover:bg-muted hover:text-foreground dark:hover:bg-muted text-foreground cursor-pointer"
+              title="Ver código QR del catálogo"
+            >
+              <QrCode className="h-3.5 w-3.5 text-primary shrink-0" />
+              <span className="whitespace-nowrap">Código QR</span>
+            </Button>
 
-          {/* Botón 3: PDF */}
-          <Suspense fallback={<Button variant="outline" size="sm" className="h-9 rounded-xl text-[11px]">PDF</Button>}>
-            <CatalogPdfExportButton
-              store={store}
-              variant="compact"
-              label="PDF"
-              className="w-full px-1.5 sm:px-3 text-[11px] sm:text-xs cursor-pointer whitespace-nowrap"
-            />
-          </Suspense>
+            {/* Botón 3: Catálogo PDF */}
+            <Suspense
+              fallback={
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled
+                  className="min-h-[44px] h-auto py-2 px-3 rounded-xl text-xs bg-white dark:bg-card text-foreground"
+                >
+                  Catálogo PDF
+                </Button>
+              }
+            >
+              <CatalogPdfExportButton
+                store={store}
+                variant="compact"
+                label="Catálogo PDF"
+                className="w-full cursor-pointer whitespace-nowrap"
+              />
+            </Suspense>
 
-          {/* Botón 4: Bio */}
-          <Button
-            asChild
-            variant="outline"
-            size="sm"
-            data-testid="btn-bio-link"
-            className="h-9 px-1.5 sm:px-3 rounded-xl gap-1 sm:gap-1.5 font-bold text-[11px] sm:text-xs shadow-none border-border/60 bg-white hover:bg-muted text-foreground cursor-pointer"
-            title="Ir a configuración de Bio"
-          >
-            <Link to="/admin/link-bio">
-              <Link2 className="h-3.5 w-3.5 text-primary shrink-0" />
-              <span className="whitespace-nowrap">Bio</span>
-            </Link>
-          </Button>
+            {/* Botón 4: Link en Bio */}
+            <Button
+              asChild
+              variant="outline"
+              size="sm"
+              data-testid="btn-bio-link"
+              className="min-h-[44px] h-auto py-2 px-3 rounded-xl gap-1.5 font-bold text-xs shadow-none border-border/60 bg-white dark:bg-card hover:bg-muted hover:text-foreground dark:hover:bg-muted text-foreground cursor-pointer"
+              title="Ir a configuración de Link en Bio"
+            >
+              <Link to="/admin/link-bio">
+                <Link2 className="h-3.5 w-3.5 text-primary shrink-0" />
+                <span className="whitespace-nowrap">Link en Bio</span>
+              </Link>
+            </Button>
+          </div>
+
+          {hasZeroProducts && (
+            <p
+              data-testid="pdf-zero-products-notice"
+              className="text-[12px] text-muted-foreground leading-snug"
+            >
+              Agrega al menos 1 producto para crear tu PDF
+            </p>
+          )}
         </div>
       </div>
 
-      {/* Modal / Diálogo para QR */}
-      {qrOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="qr-dialog-title"
+      {/* Diálogo estándar accesible para Código QR */}
+      <Dialog open={qrOpen} onOpenChange={setQrOpen}>
+        <DialogContent
           data-testid="qr-dialog"
-          className="fixed inset-0 z-[200] flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-200"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setQrOpen(false);
-          }}
+          className="w-[calc(100vw-2rem)] max-w-xs sm:max-w-sm rounded-2xl p-5 gap-4"
         >
-          <div className="bg-card border border-border rounded-2xl w-full max-w-xs sm:max-w-sm p-5 shadow-2xl space-y-4 animate-in zoom-in-95 duration-200 relative">
-            <div className="flex items-center justify-between pb-2 border-b border-border/40">
-              <div className="flex items-center gap-2">
-                <QrCode className="h-4 w-4 text-primary" />
-                <h3 id="qr-dialog-title" className="font-heading font-bold text-[16px] text-foreground">
-                  Código QR de tu catálogo
-                </h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setQrOpen(false)}
-                className="h-8 w-8 rounded-lg hover:bg-muted text-muted-foreground flex items-center justify-center transition-colors"
-                aria-label="Cerrar"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <p className="text-[12px] sm:text-[13px] text-muted-foreground leading-relaxed text-center">
+          <DialogHeader className="text-left space-y-1.5 pr-6">
+            <DialogTitle className="font-heading font-bold text-[16px] text-foreground flex items-center gap-2">
+              <QrCode className="h-4 w-4 text-primary shrink-0" />
+              <span>Código QR de tu catálogo</span>
+            </DialogTitle>
+            <DialogDescription className="text-[12px] sm:text-[13px] text-muted-foreground leading-relaxed">
               Tus clientes pueden escanearlo con su celular para ver tu catálogo y pedir directo por WhatsApp.
-            </p>
+            </DialogDescription>
+          </DialogHeader>
 
-            <div className="flex justify-center p-4 bg-muted/40 rounded-xl border border-border/50">
-              {qrDataUrl ? (
-                <img
-                  src={qrDataUrl}
-                  alt="Código QR del catálogo"
-                  className="w-48 h-48 rounded-lg bg-white p-2 shadow-xs object-contain"
-                  data-testid="qr-dialog-image"
-                />
-              ) : (
-                <div className="w-48 h-48 rounded-lg bg-muted flex items-center justify-center text-xs text-muted-foreground">
-                  Generando QR...
-                </div>
-              )}
-            </div>
-
-            <div className="space-y-2 pt-1">
-              <Button
-                type="button"
-                onClick={handleDownloadQr}
-                data-testid="btn-download-qr"
-                className="w-full min-h-[44px] rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground font-bold text-[14px] shadow-xs gap-2 cursor-pointer"
+          <div className="flex justify-center p-4 bg-muted/40 rounded-xl border border-border/50">
+            {qrError ? (
+              <div
+                data-testid="qr-error-state"
+                className="w-48 h-48 rounded-lg bg-background border border-destructive/30 p-3 flex flex-col items-center justify-center text-center gap-2.5"
               >
-                <Download className="h-4 w-4" />
-                <span>Descargar QR</span>
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                onClick={() => setQrOpen(false)}
-                className="w-full h-9 rounded-xl text-xs text-muted-foreground hover:text-foreground cursor-pointer"
-              >
-                Cerrar
-              </Button>
-            </div>
+                <AlertCircle className="h-6 w-6 text-destructive" aria-hidden="true" />
+                <p className="text-xs font-medium text-foreground">
+                  No se pudo generar el código QR
+                </p>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  data-testid="btn-retry-qr"
+                  onClick={generateQr}
+                  className="min-h-[44px] px-3 rounded-xl gap-1.5 text-xs font-semibold hover:text-foreground cursor-pointer"
+                >
+                  <RefreshCw className="h-3.5 w-3.5" />
+                  <span>Reintentar</span>
+                </Button>
+              </div>
+            ) : qrDataUrl && !qrLoading ? (
+              <img
+                src={qrDataUrl}
+                alt="Código QR del catálogo"
+                className="w-48 h-48 rounded-lg bg-white p-2 shadow-xs object-contain"
+                data-testid="qr-dialog-image"
+              />
+            ) : (
+              <div className="w-48 h-48 rounded-lg bg-muted flex items-center justify-center gap-2 text-xs text-muted-foreground">
+                <Loader2 className="h-4 w-4 animate-spin text-primary" />
+                <span>Generando QR...</span>
+              </div>
+            )}
           </div>
-        </div>
-      )}
+
+          <div className="space-y-2 pt-1">
+            <Button
+              type="button"
+              onClick={handleDownloadQr}
+              disabled={!qrDataUrl || qrError || qrLoading}
+              data-testid="btn-download-qr"
+              className="w-full min-h-[44px] rounded-xl bg-primary hover:bg-primary/90 text-dizi-ink font-bold text-[14px] shadow-xs gap-2 cursor-pointer"
+            >
+              <Download className="h-4 w-4" />
+              <span>Descargar QR</span>
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => setQrOpen(false)}
+              className="w-full min-h-[44px] rounded-xl text-xs text-muted-foreground hover:text-foreground hover:bg-muted cursor-pointer"
+            >
+              Cerrar
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </Card>
   );
 }

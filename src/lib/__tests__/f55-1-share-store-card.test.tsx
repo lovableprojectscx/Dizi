@@ -158,31 +158,34 @@ describe("F55.1 · ShareStoreCard — Bloque único y compacto para compartir en
     expect(buttonHtml).not.toContain("bg-primary");
     expect(buttonHtml).toContain("border-border/80");
     expect(buttonHtml).toContain("bg-background");
+    expect(buttonHtml).toContain("hover:text-foreground");
     expect(buttonHtml).toContain("Compartir");
+    expect(html).toContain('data-testid="pdf-zero-products-notice"');
+    expect(html).toContain("Agrega al menos 1 producto para crear tu PDF");
   });
 
-  it("E4 · Fila de 4 botones secundarios con etiquetas cortas sin truncar ('Link', 'QR', 'PDF', 'Bio')", () => {
+  it("E4 · Fila de 4 botones secundarios >= 44 px con etiquetas claras (F67-P3A)", () => {
     const store = makeStore(3);
     const html = renderToStaticMarkup(<ShareStoreCard store={store} />);
 
-    // 1. Link (etiqueta corta)
+    // 1. Copiar enlace
     expect(html).toContain('data-testid="btn-copy-link"');
-    expect(html).toContain(">Link</span>");
-    expect(html).not.toContain("Copiar link");
+    expect(html).toContain(">Copiar enlace</span>");
+    expect(html).toContain("min-h-[44px]");
+    expect(html).toContain("hover:text-foreground");
 
-    // 2. QR
+    // 2. Código QR
     expect(html).toContain('data-testid="btn-qr"');
-    expect(html).toContain(">QR</span>");
+    expect(html).toContain(">Código QR</span>");
 
-    // 3. PDF
+    // 3. Catálogo PDF
     expect(html).toContain('data-testid="btn-pdf"');
-    expect(html).toContain("PDF");
+    expect(html).toContain("Catálogo PDF");
 
-    // 4. Bio (etiqueta corta con enlace correcto)
+    // 4. Link en Bio (enlace correcto y etiqueta clara)
     expect(html).toContain('data-testid="btn-bio-link"');
     expect(html).toContain('href="/admin/link-bio"');
-    expect(html).toContain(">Bio</span>");
-    expect(html).not.toContain("Link en Bio");
+    expect(html).toContain(">Link en Bio</span>");
   });
 
   it("E5 · Cabecera compacta: sin cajas de texto ni párrafos explicativos largos de ShareCatalogCard", () => {
