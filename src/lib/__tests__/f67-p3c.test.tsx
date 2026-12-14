@@ -1,0 +1,249 @@
+import { describe, it, expect, vi, afterEach } from "vitest";
+import React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+
+vi.mock("@/lib/supabase", () => ({
+  supabase: {
+    rpc: vi.fn().mockResolvedValue({ data: null, error: null }),
+    from: vi.fn(() => ({
+      insert: vi.fn().mockResolvedValue({ error: null }),
+      select: vi.fn(() => ({ eq: vi.fn().mockResolvedValue({ data: [], error: null }) })),
+    })),
+  },
+}));
+
+import {
+  isChristmasStyleActive,
+  getUpcomingIdeas,
+  resolveIdeaStyle,
+} from "@/lib/promo-ideas";
+import { prepareShareImageData } from "@/lib/share-image/data";
+import { drawShareImage } from "@/lib/share-image/styles";
+import { StylePreviewStrip } from "@/components/admin/StylePreviewStrip";
+import type { ShareImageFormat } from "@/lib/share-image/types";
+import type { Product, Store } from "@/lib/types";
+
+function createMockCtx() {
+  const textCalls: Array<{ text: string; x: number; y: number; fillStyle: any; font: string }> = [];
+  const gradientStops: Array<{ offset: number; color: string }> = [];
+  let ellipseCalls = 0;
+  let arcCalls = 0;
+
+  const ctx = {
+    canvas: { width: 1080, height: 1920 },
+    font: "700 48px 'Plus Jakarta Sans'",
+    fillStyle: "#000000",
+    strokeStyle: "#000000",
+    lineWidth: 1,
+    textAlign: "left",
+    textBaseline: "top",
+    save: () => {},
+    restore: () => {},
+    beginPath: () => {},
+    closePath: () => {},
+    moveTo: () => {},
+    lineTo: () => {},
+    quadraticCurveTo: () => {},
+    arc: () => {
+      arcCalls += 1;
+    },
+    ellipse: () => {
+      ellipseCalls += 1;
+    },
+    fill: () => {},
+    stroke: () => {},
+    fillRect: () => {},
+    strokeRect: () => {},
+    clip: () => {},
+    drawImage: () => {},
+    createLinearGradient: () => ({
+      addColorStop: (offset: number, color: string) => {
+        gradientStops.push({ offset, color });
+      },
+    }),
+    createRadialGradient: () => ({
+      addColorStop: () => {},
+    }),
+    fillText: (text: string, x: number, y: number) => {
+      textCalls.push({ text, x, y, fillStyle: ctx.fillStyle, font: ctx.font });
+    },
+    measureText: (text: string) => {
+      const m = (ctx.font || "").match(/(\d+)px/);
+      const px = m ? parseInt(m[1], 10) : 32;
+      return { width: Math.round(text.length * px * 0.56) };
+    },
+    __textCalls: textCalls,
+    __gradientStops: gradientStops,
+    __getEllipseCalls: () => ellipseCalls,
+    __getArcCalls: () => arcCalls,
+  } as unknown as CanvasRenderingContext2D & {
+    __textCalls: typeof textCalls;
+    __gradientStops: typeof gradientStops;
+    __getEllipseCalls: () => number;
+    __getArcCalls: () => number;
+  };
+  return ctx;
+}
+
+const mockStoreSemilla: Store = {
+  id: "s_f67_p3c",
+  slug: "kevin-cell",
+  name: "Kevin Cell",
+  phone: "51999888777",
+  countryCode: "51",
+  countryIso: "PE",
+  plan: "semilla",
+  active: true,
+  isPublished: true,
+  createdAt: "2026-12-01T00:00:00Z",
+  whatsappClicks: 0,
+  model: "grid",
+  brandColor: "#1D4ED8",
+  logo: null,
+  categories: [{ id: "c1", name: "Celulares" }],
+  products: [
+    {
+      id: "p1",
+      name: "Combo Regalo Audífonos + Cargador",
+      price: 189,
+      originalPrice: 239,
+      isOnSale: true,
+      categoryId: "c1",
+      image: "/images/demos/celulares-demo/prod_03_auriculares_pro.webp",
+      visible: true,
+      isSample: false,
+    },
+  ],
+};
+
+describe("F67-P3C · Estilo Navidad en canvas, vigencia 1–25 dic y fallbacks sin foto/logo", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("isChristmasStyleActive está activo del 1 al 25 de diciembre (hora Lima) y apagado fuera de ese rango", () => {
+    // 30 nov 23:59 Lima = 1 dic 04:59 UTC -> fuera
+    expect(isChristmasStyleActive(new Date("2026-12-01T04:59:00Z"))).toBe(false);
+    // 1 dic 00:00 Lima = 1 dic 05:00 UTC -> activo
+    expect(isChristmasStyleActive(new Date("2026-12-01T05:00:00Z"))).toBe(true);
+    // 14 dic mediodía Lima -> activo
+    expect(isChristmasStyleActive(new Date("2026-12-14T17:00:00Z"))).toBe(true);
+    // 25 dic 23:59 Lima = 26 dic 04:59 UTC -> activo
+    expect(isChristmasStyleActive(new Date("2026-12-26T04:59:00Z"))).toBe(true);
+    // 26 dic 00:00 Lima = 26 dic 05:00 UTC -> apagado
+    expect(isChristmasStyleActive(new Date("2026-12-26T05:00:00Z"))).toBe(false);
+    // Otro mes -> apagado
+    expect(isChristmasStyleActive(new Date("2026-06-15T17:00:00Z"))).toBe(false);
+  });
+
+  it("la idea 'Navidad' sugiere el estilo 'navidad' con o sin oferta", () => {
+    const ideas = getUpcomingIdeas(new Date("2026-12-14T17:00:00Z"), 45, 2);
+    const navidad = ideas.find((i) => i.title === "Navidad");
+    expect(navidad).toBeDefined();
+    expect(navidad!.suggestedStyle).toBe("navidad");
+    expect(resolveIdeaStyle(navidad!, false)).toBe("navidad");
+    expect(resolveIdeaStyle(navidad!, true)).toBe("navidad");
+  });
+
+  it("StylePreviewStrip incluye 'Navidad' entre 1–25 dic y lo oculta el 26 dic", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-14T17:00:00Z"));
+    const htmlActive = renderToStaticMarkup(
+      <StylePreviewStrip
+        product={mockStoreSemilla.products[0]}
+        store={mockStoreSemilla}
+        onSelectStyle={() => {}}
+        onPickOtherProduct={() => {}}
+      />,
+    );
+    expect(htmlActive).toContain('data-testid="style-preview-card-navidad"');
+
+    vi.setSystemTime(new Date("2026-12-26T17:00:00Z"));
+    const htmlAfter = renderToStaticMarkup(
+      <StylePreviewStrip
+        product={mockStoreSemilla.products[0]}
+        store={mockStoreSemilla}
+        onSelectStyle={() => {}}
+        onPickOtherProduct={() => {}}
+      />,
+    );
+    expect(htmlAfter).not.toContain('data-testid="style-preview-card-navidad"');
+  });
+
+  it("drawStyleNavidad dibuja sin fallar cuando no hay foto ni logo (regalo + solo nombre) y pasa validación en los 3 tamaños", () => {
+    const formats: ShareImageFormat[] = ["historia", "post-ig", "cuadrada"];
+    const productSinFoto: Product = {
+      id: "p_no_img",
+      name: "Set Navideño Gourmet Edición Especial",
+      price: 95,
+      originalPrice: 120,
+      isOnSale: true,
+      categoryId: "c1",
+      image: "",
+      visible: true,
+      isSample: false,
+    };
+
+    for (const fmt of formats) {
+      const ctx = createMockCtx();
+      const data = prepareShareImageData({
+        product: productSinFoto,
+        store: mockStoreSemilla,
+      });
+
+      const { boxes, validation } = drawShareImage(ctx, data, "navidad", fmt, {
+        productImage: null,
+        storeLogoImage: null,
+        qrImage: null,
+      });
+
+      expect(validation.ok, `Validación falló en navidad/${fmt}`).toBe(true);
+      expect(validation.collisions).toEqual([]);
+      expect(validation.safeZoneViolations).toEqual([]);
+      expect(validation.tagViolations).toEqual([]);
+
+      // Cinta dorada y nombre de tienda sin logo
+      expect(ctx.__textCalls.some((c) => c.text.includes("Especial de Navidad"))).toBe(true);
+      expect(ctx.__textCalls.some((c) => c.text === "Kevin Cell")).toBe(true);
+      // Fondo rojo profundo + cinta dorada
+      expect(ctx.__gradientStops.some((g) => g.color === "#9B111E")).toBe(true);
+      expect(ctx.__gradientStops.some((g) => g.color === "#6E0B14")).toBe(true);
+      expect(ctx.__gradientStops.some((g) => g.color === "#D4AF37")).toBe(true);
+      expect(ctx.__gradientStops.some((g) => g.color === "#F5D77A")).toBe(true);
+      // Ícono de regalo dibujado (usa ellipse para el lazo) y esferas/nieve (arc)
+      expect(ctx.__getEllipseCalls()).toBe(2);
+      expect(ctx.__getArcCalls()).toBeGreaterThan(20);
+      // Precio en dorado claro y sello Semilla respetando aire
+      expect(ctx.__textCalls.some((c) => c.text === "S/ 95.00" && c.fillStyle === "#FDE68A")).toBe(true);
+      const badge = boxes.find((b) => b.id === "semillaBadge");
+      expect(badge).toBeDefined();
+    }
+  });
+
+  it("drawStyleNavidad soporta título corto, título de 2 líneas, oferta y precio a consultar sin colisiones", () => {
+    const formats: ShareImageFormat[] = ["historia", "post-ig", "cuadrada"];
+    const cases: Product[] = [
+      { ...mockStoreSemilla.products[0], name: "Taza", isOnSale: false, originalPrice: null },
+      {
+        ...mockStoreSemilla.products[0],
+        name: "Combo Regalo Audífonos Inalámbricos + Cargador Rápido USB-C 35W Edición Limitada",
+      },
+      { ...mockStoreSemilla.products[0], name: "Canasta Corporativa", price: 0, isOnSale: false },
+    ];
+
+    for (const prod of cases) {
+      for (const fmt of formats) {
+        const ctx = createMockCtx();
+        const data = prepareShareImageData({
+          product: prod,
+          store: { ...mockStoreSemilla, plan: "pro", showDiziBranding: false },
+        });
+        const { validation } = drawShareImage(ctx, data, "navidad", fmt, {
+          productImage: { width: 800, height: 800 },
+          storeLogoImage: { width: 200, height: 200 },
+        });
+        expect(validation.ok, `Error en ${prod.name}/${fmt}`).toBe(true);
+      }
+    }
+  });
+});
