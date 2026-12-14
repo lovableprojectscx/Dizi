@@ -26,6 +26,7 @@ import type { Product, Store } from "@/lib/types";
 function createMockCtx() {
   const textCalls: Array<{ text: string; x: number; y: number; fillStyle: any; font: string }> = [];
   const gradientStops: Array<{ offset: number; color: string }> = [];
+  const fillColors: string[] = [];
   let ellipseCalls = 0;
   let arcCalls = 0;
 
@@ -50,9 +51,13 @@ function createMockCtx() {
     ellipse: () => {
       ellipseCalls += 1;
     },
-    fill: () => {},
+    fill: () => {
+      if (typeof ctx.fillStyle === "string") fillColors.push(ctx.fillStyle);
+    },
     stroke: () => {},
-    fillRect: () => {},
+    fillRect: () => {
+      if (typeof ctx.fillStyle === "string") fillColors.push(ctx.fillStyle);
+    },
     strokeRect: () => {},
     clip: () => {},
     drawImage: () => {},
@@ -74,11 +79,13 @@ function createMockCtx() {
     },
     __textCalls: textCalls,
     __gradientStops: gradientStops,
+    __fillColors: fillColors,
     __getEllipseCalls: () => ellipseCalls,
     __getArcCalls: () => arcCalls,
   } as unknown as CanvasRenderingContext2D & {
     __textCalls: typeof textCalls;
     __gradientStops: typeof gradientStops;
+    __fillColors: typeof fillColors;
     __getEllipseCalls: () => number;
     __getArcCalls: () => number;
   };
@@ -220,23 +227,29 @@ describe("F67-P3C · Estilo Navidad en canvas, vigencia 1–25 dic y fallbacks s
       expect(ctx.__gradientStops.some((g) => g.color === "#6E0B14")).toBe(true);
       expect(ctx.__gradientStops.some((g) => g.color === "#D4AF37")).toBe(true);
       expect(ctx.__gradientStops.some((g) => g.color === "#F5D77A")).toBe(true);
-      // Ícono de regalo dibujado (usa ellipse para el lazo) y esferas/nieve (arc)
+      // Sin foto usa tarjeta crema #FFF8E7 + ícono de regalo (usa ellipse para el lazo) y esferas/nieve (arc)
+      expect(ctx.__fillColors).toContain("#FFF8E7");
       expect(ctx.__getEllipseCalls()).toBe(2);
       expect(ctx.__getArcCalls()).toBeGreaterThan(20);
-      // Precio en dorado claro y sello Semilla respetando aire
-      expect(ctx.__textCalls.some((c) => c.text === "S/ 95.00" && c.fillStyle === "#FDE68A")).toBe(true);
+      // Etiqueta dorada #F5D77A con precio #6E0B14 y sello Semilla respetando aire
+      expect(ctx.__fillColors).toContain("#F5D77A");
+      expect(ctx.__textCalls.some((c) => c.text === "S/ 95.00" && c.fillStyle === "#6E0B14")).toBe(true);
+      expect(ctx.__textCalls.some((c) => c.text === "Antes S/ 120.00")).toBe(true);
       const badge = boxes.find((b) => b.id === "semillaBadge");
       expect(badge).toBeDefined();
     }
   });
 
-  it("drawStyleNavidad soporta título corto, título de 2 líneas, oferta y precio a consultar sin colisiones", () => {
+  it("drawStyleNavidad soporta título corto, largo (1 línea con … en Cuadrada), miles en oferta (S/ 4,299.00), pie a 56 px y consulta sin colisiones", () => {
     const formats: ShareImageFormat[] = ["historia", "post-ig", "cuadrada"];
     const cases: Product[] = [
       { ...mockStoreSemilla.products[0], name: "Taza", isOnSale: false, originalPrice: null },
       {
         ...mockStoreSemilla.products[0],
         name: "Combo Regalo Audífonos Inalámbricos + Cargador Rápido USB-C 35W Edición Limitada",
+        price: 4299,
+        originalPrice: 4699,
+        isOnSale: true,
       },
       { ...mockStoreSemilla.products[0], name: "Canasta Corporativa", price: 0, isOnSale: false },
     ];
@@ -248,11 +261,38 @@ describe("F67-P3C · Estilo Navidad en canvas, vigencia 1–25 dic y fallbacks s
           product: prod,
           store: { ...mockStoreSemilla, plan: "pro", showDiziBranding: false },
         });
-        const { validation } = drawShareImage(ctx, data, "navidad", fmt, {
+        const { boxes, validation } = drawShareImage(ctx, data, "navidad", fmt, {
           productImage: { width: 800, height: 800 },
           storeLogoImage: { width: 200, height: 200 },
         });
         expect(validation.ok, `Error en ${prod.name}/${fmt}`).toBe(true);
+
+        // Con foto rellena blanco detrás (por si la foto PNG trae transparencia)
+        expect(ctx.__fillColors).toContain("#FFFFFF");
+
+        // Pie pegado a 56 px del borde inferior cuando no hay branding Semilla
+        const footerBox = boxes.find((b) => b.id === "header")!;
+        const canvasH = fmt === "historia" ? 1920 : fmt === "post-ig" ? 1350 : 1080;
+        expect(footerBox.y + footerBox.height).toBe(canvasH - 56);
+
+        // La cinta se monta sobre el borde superior de la tarjeta
+        const photoBox = boxes.find((b) => b.id === "photo")!;
+        const ribbonBox = boxes.find((b) => b.id === "ribbon")!;
+        expect(ribbonBox.y).toBeLessThan(photoBox.y);
+        expect(ribbonBox.y + ribbonBox.height).toBeGreaterThan(photoBox.y);
+
+        // Precio con separador de miles en la etiqueta #F5D77A
+        if (prod.price === 4299) {
+          expect(ctx.__textCalls.some((c) => c.text === "S/ 4,299.00" && c.fillStyle === "#6E0B14")).toBe(true);
+          expect(ctx.__textCalls.some((c) => c.text === "Antes S/ 4,699.00")).toBe(true);
+        }
+
+        // En Cuadrada el título largo se recorta a 1 línea con '…'
+        if (fmt === "cuadrada" && prod.name.length > 50) {
+          const titleLines = ctx.__textCalls.filter((c) => c.text.startsWith("Combo Regalo"));
+          expect(titleLines.length).toBe(1);
+          expect(titleLines[0].text.endsWith("…")).toBe(true);
+        }
       }
     }
   });

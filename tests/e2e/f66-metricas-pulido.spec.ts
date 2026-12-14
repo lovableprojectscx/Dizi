@@ -257,6 +257,9 @@ const SCENARIO_C: ScenarioConfig = (() => {
 })();
 
 async function setupScenarioMocks(page: Page, sc: ScenarioConfig, opts: { howItWorksSeen?: boolean } = {}) {
+  const fixedNowIso = "2026-12-13T17:00:00.000Z";
+  await page.clock.setFixedTime(new Date(fixedNowIso));
+
   const session = {
     access_token: makeFakeJwt(sc.ownerId, sc.email),
     refresh_token: "mock-refresh-pr2e",
@@ -384,7 +387,7 @@ async function setupScenarioMocks(page: Page, sc: ScenarioConfig, opts: { howItW
     return route.fulfill({
       status: 200,
       contentType: "application/json",
-      body: JSON.stringify({ now: Date.now() }),
+      body: JSON.stringify({ now: Date.parse(fixedNowIso), iso: fixedNowIso }),
     });
   });
 }

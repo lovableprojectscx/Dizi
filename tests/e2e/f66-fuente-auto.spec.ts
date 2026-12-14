@@ -42,6 +42,16 @@ async function decodeQrDataUrl(dataUrl: string): Promise<string | null> {
 }
 
 async function setupAdminMocks(page: Page) {
+  const fixedNowIso = "2026-12-13T17:00:00.000Z";
+  await page.clock.setFixedTime(new Date(fixedNowIso));
+  await page.route("**/api/time", async (route) => {
+    return route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ now: Date.parse(fixedNowIso), iso: fixedNowIso }),
+    });
+  });
+
   const storeId = "33333333-3333-4333-8333-333333333301";
   const ownerId = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
   const email = "pr3.audit@ejemplo.local";

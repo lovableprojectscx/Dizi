@@ -329,7 +329,7 @@ test.describe("F67-P3C · Estilo Navidad en Promociona (movil-android 390×844)"
     await page.keyboard.press("Escape");
     await expect(dialog).toHaveCount(0);
 
-    // 2) Título largo (Historia y Cuadrada)
+    // 2) Título largo (Historia, Publicación y Cuadrada)
     await page
       .getByTestId("marketing-product-card")
       .filter({ hasText: "Combo Regalo Audífonos" })
@@ -341,6 +341,9 @@ test.describe("F67-P3C · Estilo Navidad en Promociona (movil-android 390×844)"
     });
     await page.waitForTimeout(300);
     await saveCanvasPng(page, "navidad-largo-historia.png");
+    await dialog.getByRole("button", { name: "Publicación", exact: true }).click();
+    await page.waitForTimeout(200);
+    await saveCanvasPng(page, "navidad-largo-publicacion.png");
     await dialog.getByRole("button", { name: "Cuadrada", exact: true }).click();
     await page.waitForTimeout(200);
     await saveCanvasPng(page, "navidad-largo-cuadrada.png");
@@ -348,7 +351,7 @@ test.describe("F67-P3C · Estilo Navidad en Promociona (movil-android 390×844)"
     await page.keyboard.press("Escape");
     await expect(dialog).toHaveCount(0);
 
-    // 3) Producto en oferta (Historia y Publicación)
+    // 3) Producto en oferta (Historia, Publicación y Cuadrada)
     await page.getByTestId("marketing-product-card").filter({ hasText: "iPhone 15 Pro" }).click();
     await expect(dialog).toBeVisible();
     await dialog.getByRole("button", { name: /^Navidad/i }).click();
@@ -360,9 +363,12 @@ test.describe("F67-P3C · Estilo Navidad en Promociona (movil-android 390×844)"
     await dialog.getByRole("button", { name: "Publicación", exact: true }).click();
     await page.waitForTimeout(200);
     await saveCanvasPng(page, "navidad-oferta-publicacion.png");
+    await dialog.getByRole("button", { name: "Cuadrada", exact: true }).click();
+    await page.waitForTimeout(200);
+    await saveCanvasPng(page, "navidad-oferta-cuadrada.png");
   });
 
-  test("3. Sin foto ni logo dibuja ícono de regalo y solo el nombre de la tienda, permitiendo descargar PNG", async ({
+  test("3. Sin foto ni logo dibuja ícono de regalo y solo el nombre de la tienda en los 3 tamaños, permitiendo descargar PNG", async ({
     page,
   }) => {
     await setupMarketingMocks(page, {
@@ -385,10 +391,13 @@ test.describe("F67-P3C · Estilo Navidad en Promociona (movil-android 390×844)"
     });
     await page.waitForTimeout(300);
 
-    await saveCanvasPng(page, "navidad-sin-foto-sin-logo-historia.png");
+    await saveCanvasPng(page, "navidad-sin-foto-historia.png");
     await dialog.getByRole("button", { name: "Publicación", exact: true }).click();
     await page.waitForTimeout(200);
-    await saveCanvasPng(page, "navidad-sin-foto-sin-logo-publicacion.png");
+    await saveCanvasPng(page, "navidad-sin-foto-publicacion.png");
+    await dialog.getByRole("button", { name: "Cuadrada", exact: true }).click();
+    await page.waitForTimeout(200);
+    await saveCanvasPng(page, "navidad-sin-foto-cuadrada.png");
 
     const [download] = await Promise.all([
       page.waitForEvent("download"),
