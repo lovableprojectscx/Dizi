@@ -44,10 +44,11 @@ export function PanelHero({
       <div
         className={cn(
           "flex flex-col gap-5",
-          rightSlot && "lg:flex-row lg:items-center lg:justify-between lg:gap-8",
+          rightSlot &&
+            "lg:grid lg:grid-cols-[minmax(0,1fr)_232px] xl:grid-cols-[minmax(0,1fr)_248px] lg:items-center lg:gap-x-8 lg:gap-y-4",
         )}
       >
-        <div className="min-w-0 flex-1 space-y-3">
+        <div className="min-w-0 space-y-3">
           {badge && (
             <span
               data-testid="panel-hero-badge"
@@ -73,15 +74,17 @@ export function PanelHero({
               {subtitle}
             </p>
           )}
-
-          {action && <div className="pt-1 hidden lg:block">{action}</div>}
         </div>
 
         {rightSlot && (
-          <div className="w-full lg:w-[232px] xl:w-[248px] shrink-0">{rightSlot}</div>
+          <div className="w-full lg:col-start-2 lg:row-start-1 lg:row-span-2 shrink-0">{rightSlot}</div>
         )}
 
-        {action && <div className="lg:hidden">{action}</div>}
+        {action && (
+          <div className={cn(rightSlot ? "lg:col-start-1 lg:row-start-2" : "pt-1")}>
+            {action}
+          </div>
+        )}
       </div>
     </section>
   );

@@ -142,7 +142,7 @@ export function SemillaNoticeDialog({ store, config, onDismissed }: SemillaNotic
               3
             </span>
             <span>
-              Después eliges tu plan desde S/ {precioDesde}. Si no, tu catálogo queda en pausa; no se borra nada.
+              Después eliges tu plan desde S/ {precioDesde}/mes. Si no, tu catálogo queda en pausa; no se borra nada.
             </span>
           </li>
         </ol>
@@ -152,7 +152,7 @@ export function SemillaNoticeDialog({ store, config, onDismissed }: SemillaNotic
           <Button
             asChild
             data-testid="semilla-notice-ver-planes"
-            className="h-11 w-full sm:flex-1 rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground font-semibold text-sm"
+            className="h-11 w-full sm:flex-1 rounded-xl bg-primary hover:bg-primary/90 text-dizi-ink font-bold text-sm"
           >
             <Link to="/admin/plan" onClick={handleDismiss}>
               Ver planes

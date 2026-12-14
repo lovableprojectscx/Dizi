@@ -44,6 +44,7 @@ function Dashboard() {
   const fetchData = useApp((s) => s.fetchData);
 
   const [surveyEligible, setSurveyEligible] = useState(false);
+  const [, setCompletaDismissedTick] = useState(0);
   const getMySurveyResponse = useApp((s) => s.getMySurveyResponse);
 
   useEffect(() => {
@@ -66,7 +67,7 @@ function Dashboard() {
     };
   }, [store?.id, store?.plan, store?.slug, store?.subscriptionStatus, getMySurveyResponse]);
 
-  const { isTrial, daysLeft } = store ? getTrialStatus(store) : { isTrial: false, daysLeft: 0 };
+  const { isTrial } = store ? getTrialStatus(store) : { isTrial: false };
 
   // Evaluar logros de prueba Pro al entrar a Inicio (RF-55.7)
   useEffect(() => {
@@ -164,7 +165,11 @@ function Dashboard() {
       />
 
       {/* 2. Una sola tarjeta "Tu siguiente paso" + "También pendiente" */}
-      <NextStepCard store={store} nextStep={nextStep} />
+      <NextStepCard
+        store={store}
+        nextStep={nextStep}
+        onCompletaDismissed={() => setCompletaDismissedTick((t) => t + 1)}
+      />
 
       {/* 3. "Comparte tu tienda" — Bloque único y compacto (F55.1) */}
       <ShareStoreCard store={store} />

@@ -52,6 +52,7 @@ const SidebarProvider = React.forwardRef<
     defaultOpen?: boolean;
     open?: boolean;
     onOpenChange?: (open: boolean) => void;
+    mobileBreakpoint?: number;
   }
 >(
   (
@@ -59,6 +60,7 @@ const SidebarProvider = React.forwardRef<
       defaultOpen = true,
       open: openProp,
       onOpenChange: setOpenProp,
+      mobileBreakpoint,
       className,
       style,
       children,
@@ -66,7 +68,22 @@ const SidebarProvider = React.forwardRef<
     },
     ref,
   ) => {
-    const isMobile = useIsMobile();
+    const defaultIsMobile = useIsMobile();
+    const [customIsMobile, setCustomIsMobile] = React.useState<boolean>(() => {
+      if (!mobileBreakpoint || typeof window === "undefined") return false;
+      return window.innerWidth < mobileBreakpoint;
+    });
+
+    React.useEffect(() => {
+      if (!mobileBreakpoint) return;
+      const mql = window.matchMedia(`(max-width: ${mobileBreakpoint - 1}px)`);
+      const onChange = () => setCustomIsMobile(window.innerWidth < mobileBreakpoint);
+      mql.addEventListener("change", onChange);
+      setCustomIsMobile(window.innerWidth < mobileBreakpoint);
+      return () => mql.removeEventListener("change", onChange);
+    }, [mobileBreakpoint]);
+
+    const isMobile = mobileBreakpoint ? customIsMobile : defaultIsMobile;
     const [openMobile, setOpenMobile] = React.useState(false);
 
     // This is the internal state of the sidebar.
@@ -156,6 +173,7 @@ const Sidebar = React.forwardRef<
     side?: "left" | "right";
     variant?: "sidebar" | "floating" | "inset";
     collapsible?: "offcanvas" | "icon" | "none";
+    desktopBreakpoint?: "md" | "lg";
   }
 >(
   (
@@ -163,6 +181,7 @@ const Sidebar = React.forwardRef<
       side = "left",
       variant = "sidebar",
       collapsible = "offcanvas",
+      desktopBreakpoint = "md",
       className,
       children,
       ...props
@@ -170,6 +189,8 @@ const Sidebar = React.forwardRef<
     ref,
   ) => {
     const { isMobile, state, openMobile, setOpenMobile } = useSidebar();
+    const desktopBlockClass = desktopBreakpoint === "lg" ? "lg:block" : "md:block";
+    const desktopFlexClass = desktopBreakpoint === "lg" ? "lg:flex" : "md:flex";
 
     if (collapsible === "none") {
       return (
@@ -213,7 +234,7 @@ const Sidebar = React.forwardRef<
     return (
       <div
         ref={ref}
-        className="group peer hidden text-sidebar-foreground md:block"
+        className={cn("group peer hidden text-sidebar-foreground", desktopBlockClass)}
         data-state={state}
         data-collapsible={state === "collapsed" ? collapsible : ""}
         data-variant={variant}
@@ -232,7 +253,8 @@ const Sidebar = React.forwardRef<
         />
         <div
           className={cn(
-            "fixed inset-y-0 z-10 hidden h-svh w-(--sidebar-width) transition-[left,right,width] duration-200 ease-linear md:flex",
+            "fixed inset-y-0 z-10 hidden h-svh w-(--sidebar-width) transition-[left,right,width] duration-200 ease-linear",
+            desktopFlexClass,
             side === "left"
               ? "left-0 group-data-[collapsible=offcanvas]:left-[calc(var(--sidebar-width)*-1)]"
               : "right-0 group-data-[collapsible=offcanvas]:right-[calc(var(--sidebar-width)*-1)]",

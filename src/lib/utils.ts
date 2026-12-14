@@ -32,3 +32,17 @@ export function hexLuminance(hex: string): number {
   const b = parseInt(h.slice(4, 6), 16) / 255;
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
+
+/**
+ * Determina si una ruta corresponde al panel de administración o registro,
+ * donde en pantallas < 1024 px el Toaster se ubica arriba para no tapar la barra inferior.
+ */
+export function isTopMobileToasterRoute(pathname: string): boolean {
+  if (!pathname) return false;
+  return (
+    pathname === "/admin" ||
+    pathname.startsWith("/admin/") ||
+    pathname === "/register" ||
+    pathname.startsWith("/register/")
+  );
+}

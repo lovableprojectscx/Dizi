@@ -2,8 +2,7 @@
  * @file admin.tsx
  * @description Layout principal y guardia de autenticación para el panel de administración (/admin/*).
  * Valida la sesión activa del usuario con Supabase Auth antes de cargar cualquier vista hija,
- * provee la estructura visual con sidebar colapsable, barra inferior móvil, soporte para modo
- * de suplantación (impersonation) de super-admin y el asistente de bienvenida (OnboardingWizard).
+ * provee la estructura visual con sidebar colapsable y barra inferior móvil.
  */
 
 import { useState, useEffect } from "react";
@@ -40,6 +39,7 @@ import {
   PauseCircle,
   Clock,
   BarChart3,
+  X,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { getEffectivePlan, PLANS } from "@/lib/types";
@@ -53,10 +53,15 @@ import {
 } from "@/lib/semilla-notice";
 import { SemillaNoticeDialog } from "@/components/admin/SemillaNoticeDialog";
 import { BonoNavidenoDialog } from "@/components/admin/BonoNavidenoDialog";
-import { preloadBonoNavidenoImage, shouldPreloadBonoNavideno } from "@/lib/bono-navideno";
+import {
+  isBienvenidaModalActive,
+  preloadBonoNavidenoImage,
+  shouldPreloadBonoNavideno,
+} from "@/lib/bono-navideno";
 import { supabase } from "@/lib/supabase";
 import {
   Sheet,
+  SheetClose,
   SheetContent,
   SheetDescription,
   SheetHeader,
@@ -116,9 +121,30 @@ function AdminLayout() {
   const setStore = useApp((s) => s.setCurrentStore);
   const router = useRouter();
   const [isMoreOpen, setIsMoreOpen] = useState(false);
+  const [isMoreInteractive, setIsMoreInteractive] = useState(false);
   const [, setSemillaDismissedTick] = useState(0);
 
   const pathname = useRouterState({ select: (r) => r.location.pathname });
+  const searchStr = useRouterState({ select: (r) => r.location.searchStr });
+  const hasWelcomeModal = isBienvenidaModalActive(pathname, searchStr);
+
+  useEffect(() => {
+    if (!isMoreOpen) {
+      setIsMoreInteractive(false);
+      return;
+    }
+    const reduced =
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (reduced) {
+      setIsMoreInteractive(true);
+      return;
+    }
+    setIsMoreInteractive(false);
+    const timer = window.setTimeout(() => setIsMoreInteractive(true), 260);
+    return () => window.clearTimeout(timer);
+  }, [isMoreOpen]);
   const isMoreActive =
     pathname === "/admin/metricas" ||
     pathname === "/admin/configuracion" ||
@@ -174,6 +200,7 @@ function AdminLayout() {
   // F69: Precargar el flyer apenas monta el panel si la tienda podría ser elegible
   const shouldPreloadBono = shouldPreloadBonoNavideno(store, appConfig, {
     impersonating: Boolean(impersonating),
+    hasWelcomeModal,
     storeId,
   });
 
@@ -191,7 +218,8 @@ function AdminLayout() {
     isSessionExpiredActive ||
     !store?.active ||
     Boolean(impersonating) ||
-    isSemillaDialogPending;
+    isSemillaDialogPending ||
+    hasWelcomeModal;
 
   const handleClockSkewOrLoginAction = async () => {
     if (isClockSkewActive) {
@@ -276,7 +304,7 @@ function AdminLayout() {
               <div className="h-12 w-12 border-4 border-primary border-t-transparent rounded-full animate-spin" />
               <div className="space-y-1">
                 <h2 className="text-xl font-bold">Cargando panel...</h2>
-                <p className="text-sm text-muted-foreground">Estamos preparando tu catalogo</p>
+                <p className="text-sm text-muted-foreground">Estamos preparando tu catálogo</p>
               </div>
             </>
           )}
@@ -286,7 +314,7 @@ function AdminLayout() {
   }
 
   return (
-    <SidebarProvider>
+    <SidebarProvider mobileBreakpoint={1024}>
       <div className="min-h-screen flex w-full">
         <AdminSidebar />
         <div className="flex-1 flex flex-col min-w-0">
@@ -493,7 +521,7 @@ function AdminLayout() {
             impersonating={Boolean(impersonating)}
             blockedByHigherPriority={bonoBlockedByHigherPriority}
           />
-          <header className="hidden md:flex h-14 border-b items-center px-3 gap-3 bg-card sticky top-0 z-20">
+          <header className="hidden lg:flex h-14 border-b items-center px-3 gap-3 bg-card sticky top-0 z-20">
             <SidebarTrigger />
             <div className="flex-1" />
             {isValidating && (
@@ -504,17 +532,17 @@ function AdminLayout() {
             )}
           </header>
           {isValidating && (
-            <div className="md:hidden fixed top-3 right-3 z-50 flex items-center gap-1.5 bg-background/90 backdrop-blur border shadow-sm px-2.5 py-1 rounded-full text-[11px] text-muted-foreground animate-pulse select-none">
+            <div className="lg:hidden fixed top-3 right-3 z-50 flex items-center gap-1.5 bg-background/90 backdrop-blur border shadow-sm px-2.5 py-1 rounded-full text-[11px] text-muted-foreground animate-pulse select-none">
               <Loader2 className="h-3 w-3 animate-spin text-primary" />
               <span>Actualizando…</span>
             </div>
           )}
-          <main className="flex-1 p-4 md:p-6 bg-background pb-20 md:pb-6">
+          <main className="flex-1 p-4 lg:p-6 bg-background pb-24 lg:pb-6">
             <Outlet />
           </main>
 
-          {/* Bottom Nav para móvil con botón de 3 Puntos (...) */}
-          <nav className="md:hidden fixed bottom-0 left-0 right-0 h-16 bg-card border-t flex items-center justify-around px-1 z-50 shadow-[0_-4px_10px_rgba(0,0,0,0.08)]">
+          {/* Bottom Nav para móvil y tablet (< 1024 px) con botón de 3 Puntos (...) */}
+          <nav className="lg:hidden fixed bottom-0 left-0 right-0 h-16 bg-card border-t flex items-center justify-around px-1 z-50 shadow-[0_-4px_10px_rgba(0,0,0,0.08)]">
             <MobileNavItem to="/admin/dashboard" icon={Home} label="Inicio" />
             <MobileNavItem to="/admin/productos" icon={Package} label="Productos" />
             <MobileNavItem to="/admin/marketing" icon={Sparkles} label="Promociona" />
@@ -550,30 +578,57 @@ function AdminLayout() {
           <Sheet open={isMoreOpen} onOpenChange={setIsMoreOpen}>
             <SheetContent
               side="bottom"
-              className="rounded-t-3xl p-5 bg-card border-t max-h-[85vh] overflow-y-auto space-y-4 shadow-2xl z-[999]"
+              hideDefaultClose
+              overlayClassName="z-[200]"
+              data-testid="more-menu-sheet"
+              className="rounded-t-3xl p-0 bg-card border-t max-h-[85vh] overflow-y-auto shadow-2xl z-[200]"
             >
-              <SheetHeader className="text-left pb-2 border-b">
-                <SheetTitle className="text-base font-bold flex items-center justify-between">
-                  <span>Menú de Opciones</span>
-                  {store && (
-                    <span className="text-xs font-normal text-muted-foreground bg-muted px-2.5 py-1 rounded-full border">
-                      {store.name}
-                    </span>
-                  )}
-                </SheetTitle>
+              <SheetHeader className="sticky top-0 z-10 bg-card text-left px-5 pt-5 pb-3 border-b space-y-1">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <SheetTitle className="text-base font-bold leading-tight">
+                      Menú de Opciones
+                    </SheetTitle>
+                    {store && (
+                      <span
+                        data-testid="more-menu-store-badge"
+                        className="inline-block max-w-full truncate text-xs font-medium text-muted-foreground bg-muted px-2.5 py-0.5 rounded-full border"
+                      >
+                        {store.name}
+                      </span>
+                    )}
+                  </div>
+                  <SheetClose asChild>
+                    <button
+                      type="button"
+                      data-testid="more-menu-close"
+                      aria-label="Cerrar menú"
+                      className="h-11 w-11 min-h-[44px] min-w-[44px] -mr-1 -mt-1 rounded-xl border border-border/70 bg-background hover:bg-muted text-foreground flex items-center justify-center shrink-0 transition-colors cursor-pointer"
+                    >
+                      <X className="h-5 w-5" aria-hidden="true" />
+                    </button>
+                  </SheetClose>
+                </div>
                 <SheetDescription className="text-xs text-muted-foreground">
                   Accede a todas las herramientas y secciones adicionales de tu tienda.
                 </SheetDescription>
               </SheetHeader>
 
-              <div className="grid grid-cols-1 gap-1.5 py-1">
+              <div
+                data-testid="more-menu-items"
+                data-interactive={isMoreInteractive ? "true" : "false"}
+                className={cn(
+                  "px-5 py-3 pb-6 grid grid-cols-1 gap-1.5",
+                  !isMoreInteractive && "pointer-events-none",
+                )}
+              >
                 <Link
                   to="/admin/metricas"
                   onClick={() => setIsMoreOpen(false)}
                   className="flex items-center justify-between p-3 min-h-[52px] rounded-2xl hover:bg-muted/70 active:bg-muted transition-all border border-transparent hover:border-border"
                 >
                   <div className="flex items-center gap-3">
-                    <div className="h-10 w-10 rounded-xl bg-indigo-100 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 flex items-center justify-center">
+                    <div className="h-10 w-10 rounded-xl bg-indigo-100 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 flex items-center justify-center shrink-0">
                       <BarChart3 className="h-5 w-5" />
                     </div>
                     <div>
@@ -588,16 +643,16 @@ function AdminLayout() {
                       <p className="text-xs text-muted-foreground">Visitas, productos vistos y clics a WhatsApp</p>
                     </div>
                   </div>
-                  <ChevronRight className="h-4 w-4 text-muted-foreground" />
+                  <ChevronRight className="h-4 w-4 text-muted-foreground shrink-0" />
                 </Link>
 
                 <Link
                   to="/admin/configuracion"
                   onClick={() => setIsMoreOpen(false)}
-                  className="flex items-center justify-between p-3 rounded-2xl hover:bg-muted/70 active:bg-muted transition-all border border-transparent hover:border-border"
+                  className="flex items-center justify-between p-3 min-h-[52px] rounded-2xl hover:bg-muted/70 active:bg-muted transition-all border border-transparent hover:border-border"
                 >
                   <div className="flex items-center gap-3">
-                    <div className="h-10 w-10 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 flex items-center justify-center">
+                    <div className="h-10 w-10 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 flex items-center justify-center shrink-0">
                       <Settings className="h-5 w-5" />
                     </div>
                     <div>
@@ -605,16 +660,16 @@ function AdminLayout() {
                       <p className="text-xs text-muted-foreground">Datos del negocio, contacto y moneda</p>
                     </div>
                   </div>
-                  <ChevronRight className="h-4 w-4 text-muted-foreground" />
+                  <ChevronRight className="h-4 w-4 text-muted-foreground shrink-0" />
                 </Link>
 
                 <Link
                   to="/admin/diseno"
                   onClick={() => setIsMoreOpen(false)}
-                  className="flex items-center justify-between p-3 rounded-2xl hover:bg-muted/70 active:bg-muted transition-all border border-transparent hover:border-border"
+                  className="flex items-center justify-between p-3 min-h-[52px] rounded-2xl hover:bg-muted/70 active:bg-muted transition-all border border-transparent hover:border-border"
                 >
                   <div className="flex items-center gap-3">
-                    <div className="h-10 w-10 rounded-xl bg-purple-100 dark:bg-purple-950/50 text-purple-600 dark:text-purple-400 flex items-center justify-center">
+                    <div className="h-10 w-10 rounded-xl bg-purple-100 dark:bg-purple-950/50 text-purple-600 dark:text-purple-400 flex items-center justify-center shrink-0">
                       <Palette className="h-5 w-5" />
                     </div>
                     <div>
@@ -622,16 +677,16 @@ function AdminLayout() {
                       <p className="text-xs text-muted-foreground">Estilos, temas visuales y plantillas</p>
                     </div>
                   </div>
-                  <ChevronRight className="h-4 w-4 text-muted-foreground" />
+                  <ChevronRight className="h-4 w-4 text-muted-foreground shrink-0" />
                 </Link>
 
                 <Link
                   to="/admin/vendedores"
                   onClick={() => setIsMoreOpen(false)}
-                  className="flex items-center justify-between p-3 rounded-2xl hover:bg-muted/70 active:bg-muted transition-all border border-transparent hover:border-border"
+                  className="flex items-center justify-between p-3 min-h-[52px] rounded-2xl hover:bg-muted/70 active:bg-muted transition-all border border-transparent hover:border-border"
                 >
                   <div className="flex items-center gap-3">
-                    <div className="h-10 w-10 rounded-xl bg-teal-100 dark:bg-teal-950/50 text-teal-600 dark:text-teal-400 flex items-center justify-center">
+                    <div className="h-10 w-10 rounded-xl bg-teal-100 dark:bg-teal-950/50 text-teal-600 dark:text-teal-400 flex items-center justify-center shrink-0">
                       <Users className="h-5 w-5" />
                     </div>
                     <div>
@@ -646,16 +701,16 @@ function AdminLayout() {
                       <p className="text-xs text-muted-foreground">WhatsApp múltiple y turnos de atención</p>
                     </div>
                   </div>
-                  <ChevronRight className="h-4 w-4 text-muted-foreground" />
+                  <ChevronRight className="h-4 w-4 text-muted-foreground shrink-0" />
                 </Link>
 
                 <Link
                   to="/admin/plan"
                   onClick={() => setIsMoreOpen(false)}
-                  className="flex items-center justify-between p-3 rounded-2xl hover:bg-muted/70 active:bg-muted transition-all border border-transparent hover:border-border"
+                  className="flex items-center justify-between p-3 min-h-[52px] rounded-2xl hover:bg-muted/70 active:bg-muted transition-all border border-transparent hover:border-border"
                 >
                   <div className="flex items-center gap-3">
-                    <div className="h-10 w-10 rounded-xl bg-amber-100 dark:bg-amber-950/50 text-amber-600 dark:text-amber-400 flex items-center justify-center">
+                    <div className="h-10 w-10 rounded-xl bg-amber-100 dark:bg-amber-950/50 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
                       <Star className="h-5 w-5" />
                     </div>
                     <div>
@@ -663,17 +718,17 @@ function AdminLayout() {
                       <p className="text-xs text-muted-foreground">Límites, beneficios y facturación</p>
                     </div>
                   </div>
-                  <ChevronRight className="h-4 w-4 text-muted-foreground" />
+                  <ChevronRight className="h-4 w-4 text-muted-foreground shrink-0" />
                 </Link>
 
                 {store?.libroReclamacionesActivo && (
                   <Link
                     to="/admin/reclamaciones"
                     onClick={() => setIsMoreOpen(false)}
-                    className="flex items-center justify-between p-3 rounded-2xl hover:bg-muted/70 active:bg-muted transition-all border border-transparent hover:border-border"
+                    className="flex items-center justify-between p-3 min-h-[52px] rounded-2xl hover:bg-muted/70 active:bg-muted transition-all border border-transparent hover:border-border"
                   >
                     <div className="flex items-center gap-3">
-                      <div className="h-10 w-10 rounded-xl bg-blue-100 dark:bg-blue-950/50 text-blue-600 dark:text-blue-400 flex items-center justify-center">
+                      <div className="h-10 w-10 rounded-xl bg-blue-100 dark:bg-blue-950/50 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
                         <ClipboardList className="h-5 w-5" />
                       </div>
                       <div>
@@ -681,7 +736,7 @@ function AdminLayout() {
                         <p className="text-xs text-muted-foreground">Reclamos y quejas registradas</p>
                       </div>
                     </div>
-                    <ChevronRight className="h-4 w-4 text-muted-foreground" />
+                    <ChevronRight className="h-4 w-4 text-muted-foreground shrink-0" />
                   </Link>
                 )}
 
@@ -691,10 +746,10 @@ function AdminLayout() {
                     target="_blank"
                     rel="noopener noreferrer"
                     onClick={() => setIsMoreOpen(false)}
-                    className="flex items-center justify-between p-3 rounded-2xl hover:bg-muted/70 active:bg-muted transition-all border border-transparent hover:border-border"
+                    className="flex items-center justify-between p-3 min-h-[52px] rounded-2xl hover:bg-muted/70 active:bg-muted transition-all border border-transparent hover:border-border"
                   >
                     <div className="flex items-center gap-3">
-                      <div className="h-10 w-10 rounded-xl bg-emerald-100 dark:bg-emerald-950/50 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
+                      <div className="h-10 w-10 rounded-xl bg-emerald-100 dark:bg-emerald-950/50 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
                         <ExternalLink className="h-5 w-5" />
                       </div>
                       <div>
@@ -702,7 +757,7 @@ function AdminLayout() {
                         <p className="text-xs text-muted-foreground">Abrir vista como cliente final</p>
                       </div>
                     </div>
-                    <ChevronRight className="h-4 w-4 text-muted-foreground" />
+                    <ChevronRight className="h-4 w-4 text-muted-foreground shrink-0" />
                   </a>
                 )}
 
@@ -712,28 +767,28 @@ function AdminLayout() {
                     target="_blank"
                     rel="noopener noreferrer"
                     onClick={() => setIsMoreOpen(false)}
-                    className="flex items-center justify-between p-3 rounded-2xl hover:bg-muted/70 active:bg-muted transition-all border border-transparent hover:border-border"
+                    className="flex items-center justify-between p-3 min-h-[52px] rounded-2xl hover:bg-muted/70 active:bg-muted transition-all border border-transparent hover:border-border"
                   >
                     <div className="flex items-center gap-3">
-                      <div className="h-10 w-10 rounded-xl bg-cyan-100 dark:bg-cyan-950/50 text-cyan-600 dark:text-cyan-400 flex items-center justify-center">
+                      <div className="h-10 w-10 rounded-xl bg-cyan-100 dark:bg-cyan-950/50 text-cyan-600 dark:text-cyan-400 flex items-center justify-center shrink-0">
                         <Link2 className="h-5 w-5" />
                       </div>
                       <div>
-                        <p className="text-sm font-semibold text-foreground">Ver mi Bio-Link Público</p>
+                        <p className="text-sm font-semibold text-foreground">Ver mi Link en Bio</p>
                         <p className="text-xs text-muted-foreground">Abrir enlace único para redes sociales</p>
                       </div>
                     </div>
-                    <ChevronRight className="h-4 w-4 text-muted-foreground" />
+                    <ChevronRight className="h-4 w-4 text-muted-foreground shrink-0" />
                   </a>
                 )}
 
                 <Link
                   to="/admin/ayuda"
                   onClick={() => setIsMoreOpen(false)}
-                  className="flex items-center justify-between p-3 rounded-2xl hover:bg-muted/70 active:bg-muted transition-all border border-transparent hover:border-border"
+                  className="flex items-center justify-between p-3 min-h-[52px] rounded-2xl hover:bg-muted/70 active:bg-muted transition-all border border-transparent hover:border-border"
                 >
                   <div className="flex items-center gap-3">
-                    <div className="h-10 w-10 rounded-xl bg-teal-100 dark:bg-teal-950/50 text-teal-600 dark:text-teal-400 flex items-center justify-center">
+                    <div className="h-10 w-10 rounded-xl bg-teal-100 dark:bg-teal-950/50 text-teal-600 dark:text-teal-400 flex items-center justify-center shrink-0">
                       <LifeBuoy className="h-5 w-5" />
                     </div>
                     <div>
@@ -741,7 +796,7 @@ function AdminLayout() {
                       <p className="text-xs text-muted-foreground">Preguntas frecuentes y soporte</p>
                     </div>
                   </div>
-                  <ChevronRight className="h-4 w-4 text-muted-foreground" />
+                  <ChevronRight className="h-4 w-4 text-muted-foreground shrink-0" />
                 </Link>
 
                 <div className="h-[1px] bg-border my-1" />
@@ -753,10 +808,10 @@ function AdminLayout() {
                     await signOut();
                     window.location.href = "/login";
                   }}
-                  className="w-full flex items-center justify-between p-3 rounded-2xl bg-red-50 dark:bg-red-950/30 text-red-600 dark:text-red-400 hover:bg-red-100 dark:hover:bg-red-950/50 transition-all font-semibold text-sm cursor-pointer"
+                  className="w-full flex items-center justify-between p-3 min-h-[52px] rounded-2xl bg-red-50 dark:bg-red-950/30 text-red-600 dark:text-red-400 hover:bg-red-100 dark:hover:bg-red-950/50 transition-all font-semibold text-sm cursor-pointer"
                 >
                   <div className="flex items-center gap-3">
-                    <div className="h-10 w-10 rounded-xl bg-red-100 dark:bg-red-900/50 flex items-center justify-center">
+                    <div className="h-10 w-10 rounded-xl bg-red-100 dark:bg-red-900/50 flex items-center justify-center shrink-0">
                       <LogOut className="h-5 w-5 text-red-600 dark:text-red-400" />
                     </div>
                     <span>Cerrar Sesión</span>

@@ -87,7 +87,7 @@ export function AdminSidebar() {
   ];
 
   return (
-    <Sidebar collapsible="icon">
+    <Sidebar collapsible="icon" desktopBreakpoint="lg">
       <SidebarHeader className="border-b border-border/60 pb-3">
         <Link to="/admin/dashboard" className="flex items-center gap-2 px-3 py-2 hover:opacity-90 transition-opacity">
           <img src="/images/logo-dizi.webp" alt="Dizi" width="74" height="32" className="h-8 w-auto object-contain group-data-[collapsible=icon]:hidden" />
@@ -107,14 +107,14 @@ export function AdminSidebar() {
                 const active = path === it.url;
                 return (
                   <SidebarMenuItem key={it.url}>
-                    <SidebarMenuButton asChild isActive={active}>
-                      <Link to={it.url} className="flex items-center justify-between gap-2 w-full">
-                        <div className="flex items-center gap-2">
-                          <it.icon className="h-4 w-4" />
-                          <span>{it.title}</span>
+                    <SidebarMenuButton asChild isActive={active} tooltip={it.title}>
+                      <Link to={it.url} className="flex items-center justify-between gap-2 w-full min-w-0">
+                        <div className="flex items-center gap-2 min-w-0 group-data-[collapsible=icon]:justify-center">
+                          <it.icon className="h-4 w-4 shrink-0" />
+                          <span className="truncate group-data-[collapsible=icon]:hidden">{it.title}</span>
                         </div>
                         {it.badge && (
-                          <span className="text-[9px] font-extrabold uppercase px-1.5 py-0.5 bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 rounded border border-amber-200/60 group-data-[collapsible=icon]:hidden">
+                          <span className="text-[9px] font-extrabold uppercase px-1.5 py-0.5 bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 rounded border border-amber-200/60 shrink-0 group-data-[collapsible=icon]:hidden">
                             {it.badge}
                           </span>
                         )}
@@ -138,14 +138,14 @@ export function AdminSidebar() {
                 const active = path === it.url;
                 return (
                   <SidebarMenuItem key={it.url}>
-                    <SidebarMenuButton asChild isActive={active}>
-                      <Link to={it.url} className="flex items-center justify-between gap-2 w-full">
-                        <div className="flex items-center gap-2">
-                          <it.icon className="h-4 w-4" />
-                          <span>{it.title}</span>
+                    <SidebarMenuButton asChild isActive={active} tooltip={it.title}>
+                      <Link to={it.url} className="flex items-center justify-between gap-2 w-full min-w-0">
+                        <div className="flex items-center gap-2 min-w-0 group-data-[collapsible=icon]:justify-center">
+                          <it.icon className="h-4 w-4 shrink-0" />
+                          <span className="truncate group-data-[collapsible=icon]:hidden">{it.title}</span>
                         </div>
                         {it.badge && (
-                          <span className="text-[9px] font-extrabold uppercase px-1.5 py-0.5 bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 rounded border border-amber-200/60 group-data-[collapsible=icon]:hidden">
+                          <span className="text-[9px] font-extrabold uppercase px-1.5 py-0.5 bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 rounded border border-amber-200/60 shrink-0 group-data-[collapsible=icon]:hidden">
                             {it.badge}
                           </span>
                         )}
@@ -169,14 +169,14 @@ export function AdminSidebar() {
                 const active = path === it.url;
                 return (
                   <SidebarMenuItem key={it.url}>
-                    <SidebarMenuButton asChild isActive={active}>
-                      <Link to={it.url} className="flex items-center justify-between gap-2 w-full">
-                        <div className="flex items-center gap-2">
-                          <it.icon className="h-4 w-4" />
-                          <span>{it.title}</span>
+                    <SidebarMenuButton asChild isActive={active} tooltip={it.title}>
+                      <Link to={it.url} className="flex items-center justify-between gap-2 w-full min-w-0">
+                        <div className="flex items-center gap-2 min-w-0 group-data-[collapsible=icon]:justify-center">
+                          <it.icon className="h-4 w-4 shrink-0" />
+                          <span className="truncate group-data-[collapsible=icon]:hidden">{it.title}</span>
                         </div>
                         {it.badge && (
-                          <span className="text-[9px] font-extrabold uppercase px-1.5 py-0.5 bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 rounded border border-amber-200/60 group-data-[collapsible=icon]:hidden">
+                          <span className="text-[9px] font-extrabold uppercase px-1.5 py-0.5 bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 rounded border border-amber-200/60 shrink-0 group-data-[collapsible=icon]:hidden">
                             {it.badge}
                           </span>
                         )}
@@ -189,14 +189,15 @@ export function AdminSidebar() {
               {/* Cerrar Sesión */}
               <SidebarMenuItem>
                 <SidebarMenuButton
+                  tooltip="Cerrar Sesión"
                   onClick={async () => {
                     await signOut();
                     window.location.href = "/login";
                   }}
                   className="text-destructive hover:text-destructive hover:bg-destructive/10"
                 >
-                  <LogOut className="h-4 w-4" />
-                  <span>Cerrar Sesión</span>
+                  <LogOut className="h-4 w-4 shrink-0" />
+                  <span className="truncate group-data-[collapsible=icon]:hidden">Cerrar Sesión</span>
                 </SidebarMenuButton>
               </SidebarMenuItem>
             </SidebarMenu>

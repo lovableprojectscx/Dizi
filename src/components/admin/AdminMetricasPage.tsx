@@ -612,7 +612,6 @@ function MetricsLoadingSkeleton() {
 }
 
 const HOW_IT_WORKS_SEEN_KEY = "dizi_metrics_how_it_works_seen_v1";
-const METRICS_TOAST_CLASS = "mb-[72px] md:mb-0";
 
 function readHowItWorksInitialOpen(): boolean {
   try {
@@ -742,7 +741,7 @@ export function AdminMetricasPage() {
 
   const markCopied = useCallback((id: string, successText: string) => {
     setCopiedId(id);
-    toast.success(successText, { className: METRICS_TOAST_CLASS });
+    toast.success(successText);
     window.setTimeout(() => {
       setCopiedId((prev) => (prev === id ? null : prev));
     }, 2200);
@@ -754,7 +753,7 @@ export function AdminMetricasPage() {
       if (ok) {
         markCopied(id, `Enlace para ${label} copiado`);
       } else {
-        toast.error("No se pudo copiar el enlace", { className: METRICS_TOAST_CLASS });
+        toast.error("No se pudo copiar el enlace");
       }
     },
     [markCopied],
@@ -766,7 +765,7 @@ export function AdminMetricasPage() {
       if (ok) {
         markCopied("store_link", "Enlace de tu tienda copiado");
       } else {
-        toast.error("No se pudo copiar el enlace", { className: METRICS_TOAST_CLASS });
+        toast.error("No se pudo copiar el enlace");
       }
     },
     [markCopied],
@@ -779,7 +778,7 @@ export function AdminMetricasPage() {
     if (ok) {
       markCopied("store_link_rec", "Enlace de tu tienda copiado");
     } else {
-      toast.error("No se pudo copiar el enlace", { className: METRICS_TOAST_CLASS });
+      toast.error("No se pudo copiar el enlace");
     }
   }, [store, markCopied]);
 
