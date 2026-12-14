@@ -1,30 +1,41 @@
 import * as React from "react";
 import { Toaster as Sonner } from "sonner";
 
-type ToasterProps = React.ComponentProps<typeof Sonner>;
+type ToasterProps = React.ComponentProps<typeof Sonner> & {
+  topOnMobile?: boolean;
+};
 
 const MOBILE_NAV_BREAKPOINT = 1024;
 
-const Toaster = ({ ...props }: ToasterProps) => {
+const Toaster = ({
+  topOnMobile = false,
+  position,
+  offset,
+  mobileOffset,
+  ...props
+}: ToasterProps) => {
   const [isMobileViewport, setIsMobileViewport] = React.useState<boolean>(() => {
     if (typeof window === "undefined") return false;
     return window.innerWidth < MOBILE_NAV_BREAKPOINT;
   });
 
   React.useEffect(() => {
+    if (!topOnMobile) return;
     const mql = window.matchMedia(`(max-width: ${MOBILE_NAV_BREAKPOINT - 1}px)`);
     const update = () => setIsMobileViewport(window.innerWidth < MOBILE_NAV_BREAKPOINT);
     mql.addEventListener("change", update);
     update();
     return () => mql.removeEventListener("change", update);
-  }, []);
+  }, [topOnMobile]);
+
+  const useTopMobile = topOnMobile && isMobileViewport;
 
   return (
     <Sonner
       className="toaster group"
-      position={isMobileViewport ? "top-center" : "bottom-right"}
-      offset={isMobileViewport ? { top: 12 } : undefined}
-      mobileOffset={isMobileViewport ? { top: 12 } : undefined}
+      position={useTopMobile ? "top-center" : position}
+      offset={useTopMobile ? { top: 12 } : offset}
+      mobileOffset={useTopMobile ? { top: 12 } : mobileOffset}
       toastOptions={{
         classNames: {
           toast:

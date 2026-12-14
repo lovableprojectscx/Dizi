@@ -23,6 +23,7 @@ import { CatalogPdfExportButton } from "@/components/public/CatalogPdfExport";
 import { CelebrationSlide } from "@/components/register/CelebrationSlide";
 import { SemillaNoticeDialog } from "@/components/admin/SemillaNoticeDialog";
 import { getNextStep } from "@/lib/panel-home";
+import { isTopMobileToasterRoute } from "@/lib/utils";
 import type { Product, Store } from "@/lib/types";
 
 function makeStore(productCount: number, categoryCount = 1): Store {
@@ -123,5 +124,20 @@ describe("F67-P3A · Pruebas unitarias de componentes y flujos", () => {
       accessState: "activa",
     });
     expect(afterDismiss.principal.id).toBe("promote");
+  });
+
+  it("isTopMobileToasterRoute limita Toaster superior a /admin/* y /register sin mover /t/* ni /bio/*", () => {
+    expect(isTopMobileToasterRoute("/admin")).toBe(true);
+    expect(isTopMobileToasterRoute("/admin/dashboard")).toBe(true);
+    expect(isTopMobileToasterRoute("/admin/metricas")).toBe(true);
+    expect(isTopMobileToasterRoute("/register")).toBe(true);
+    expect(isTopMobileToasterRoute("/register/")).toBe(true);
+
+    expect(isTopMobileToasterRoute("/t/modas-rosa")).toBe(false);
+    expect(isTopMobileToasterRoute("/t/modas-rosa/vestidos")).toBe(false);
+    expect(isTopMobileToasterRoute("/bio/modas-rosa")).toBe(false);
+    expect(isTopMobileToasterRoute("/")).toBe(false);
+    expect(isTopMobileToasterRoute("/super/tiendas")).toBe(false);
+    expect(isTopMobileToasterRoute("/admin-algo")).toBe(false);
   });
 });

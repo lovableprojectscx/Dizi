@@ -10,6 +10,7 @@ import {
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { trackPageView } from "@/lib/meta-pixel";
+import { isTopMobileToasterRoute } from "@/lib/utils";
 
 import appCss from "../styles.css?url";
 
@@ -197,7 +198,7 @@ function RootComponent() {
     <QueryClientProvider client={queryClient}>
       <TooltipProvider>
         <Outlet />
-        <Toaster />
+        <Toaster topOnMobile={isTopMobileToasterRoute(pathname)} />
       </TooltipProvider>
     </QueryClientProvider>
   );

@@ -547,4 +547,98 @@ test.describe("F67 Parte 3A · Primer ingreso, Inicio y Menú Más", () => {
     const shot1280 = savePath("despues-sidebar-colapsada-1280.png");
     if (shot1280) await page.screenshot({ path: shot1280 });
   });
+
+  test("E7: En catálogo público (/t/*) el Toaster sigue abajo como en master y en /admin/* sale arriba (390x844)", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+
+    // 1. Catálogo público (/t/zz-audit-f67p3a): aviso debe quedar abajo (data-y-position="bottom")
+    const publicStorePayload = {
+      id: STORE_ID,
+      slug: "zz-audit-f67p3a",
+      name: "Tienda Prueba F67-P3A",
+      phone: "51999888777",
+      country_code: "51",
+      country_iso: "PE",
+      plan: "pro",
+      active: true,
+      is_published: true,
+      paused: false,
+      model: "grid",
+      niche: "moda",
+      estilo_anterior: false,
+      show_dizi_branding: true,
+      categories: [{ id: "cat-pub-1", name: "Destacados" }],
+      products: [
+        {
+          id: "prod-pub-1",
+          name: "Producto Estrella Público",
+          price: 89,
+          description: "Producto de prueba catálogo público",
+          category_id: "cat-pub-1",
+          visible: true,
+          is_sample: false,
+          image: "/images/demos/celulares-demo/prod_01_smartphone_pro.webp",
+          variations: [],
+        },
+      ],
+      total_products_count: 1,
+    };
+
+    await page.addInitScript(() => {
+      if (navigator.clipboard) {
+        navigator.clipboard.writeText = async () => {};
+      }
+      if ("share" in navigator) {
+        Object.defineProperty(navigator, "share", { value: undefined, configurable: true });
+      }
+    });
+
+    await page.route("**/rest/v1/rpc/get_public_store*", async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(publicStorePayload),
+      });
+    });
+    await page.route("**/rest/v1/rpc/record_store_event*", async (route) => {
+      await route.fulfill({ status: 200, contentType: "application/json", body: "null" });
+    });
+
+    await page.goto("/t/zz-audit-f67p3a", { waitUntil: "networkidle" });
+    await expect(page.getByText("Producto Estrella Público").first()).toBeVisible({ timeout: 15000 });
+    await page.getByText("Producto Estrella Público").first().click();
+
+    const shareProdBtn = page.locator('button[title="Compartir enlace de este producto"]');
+    await expect(shareProdBtn).toBeVisible({ timeout: 8000 });
+    await shareProdBtn.click();
+
+    const publicToast = page.locator("[data-sonner-toast]").first();
+    await expect(publicToast).toBeVisible();
+    await page.waitForTimeout(250);
+    await expect(page.locator("[data-sonner-toaster]").first()).toHaveAttribute(
+      "data-y-position",
+      "bottom",
+    );
+    const publicToastBox = await publicToast.boundingBox();
+    expect(publicToastBox).not.toBeNull();
+    expect(publicToastBox!.y).toBeGreaterThan(422);
+
+    // 2. Panel /admin/dashboard: aviso sale arriba (data-y-position="top")
+    await setupAdminMocks(page, 15);
+    await page.goto("/admin/dashboard", { waitUntil: "networkidle" });
+    await page.getByTestId("btn-copy-link").click();
+
+    const adminToast = page.locator("[data-sonner-toast]").first();
+    await expect(adminToast).toBeVisible();
+    await page.waitForTimeout(250);
+    await expect(page.locator("[data-sonner-toaster]").first()).toHaveAttribute(
+      "data-y-position",
+      "top",
+    );
+    const adminToastBox = await adminToast.boundingBox();
+    expect(adminToastBox).not.toBeNull();
+    expect(adminToastBox!.y).toBeLessThan(200);
+  });
 });
