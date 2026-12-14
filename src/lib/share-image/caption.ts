@@ -7,7 +7,7 @@
 import { formatPrice } from "@/lib/whatsapp";
 import { getDiscount } from "@/lib/discount";
 
-export type CaptionTemplate = "novedad" | "oferta" | "simple";
+export type CaptionTemplate = "novedad" | "oferta" | "simple" | "especial";
 
 export interface CaptionProductInput {
   name: string;
@@ -25,9 +25,12 @@ export interface GenerateCaptionOptions {
   productUrl: string;
   template?: CaptionTemplate;
   productEmoji?: string | null;
+  /** Encabezado personalizado para plantilla "especial" (ej. "🎄 Especial de Navidad en Tienda"). */
+  customHeader?: string | null;
 }
 
 export const PRODUCT_EMOJI_LIST = [
+  { id: "🎄", label: "Navidad", emoji: "🎄" },
   { id: "👟", label: "Calzado / Zapatillas", emoji: "👟" },
   { id: "👗", label: "Moda / Vestidos", emoji: "👗" },
   { id: "💍", label: "Joyería / Accesorios", emoji: "💍" },
@@ -115,7 +118,9 @@ export function generateCaption(options: GenerateCaptionOptions): string {
 
   // 1. Encabezado
   let header = "";
-  if (template === "novedad") {
+  if (template === "especial" && options.customHeader?.trim()) {
+    header = `${options.customHeader.trim()}\n\n`;
+  } else if (template === "novedad" || template === "especial") {
     header = `✨ NUEVO en ${storeName} ✨\n\n`;
   } else if (template === "oferta") {
     header = `🔥 OFERTA en ${storeName} 🔥\n\n`;

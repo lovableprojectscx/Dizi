@@ -1,11 +1,11 @@
 /**
  * @file admin.marketing.tsx
- * @description Área "Promociona" (/admin/marketing) renovada en F54:
+ * @description Área "Promociona" (/admin/marketing) (F54 / F67-P3B):
  * 1. Franja índigo de cabecera ("Promociona").
- * 2. "Así se ve tu producto" (StylePreviewStrip diferido con 3 o 4 miniaturas reales en canvas).
- * 3. "Ideas para vender" (PromoIdeas con fechas próximas de Perú en hora de Lima).
- * 4. Cuadrícula de fotos grandes con buscador ("Elige un producto").
- * 5. Sin ShareCatalogCard (queda solo en Inicio).
+ * 2. Tarjeta compacta de catálogo ("Comparte tu catálogo") con miniatura y modal de edición.
+ * 3. "Ideas para vender" (Navidad y fechas de Perú) con selector de producto antes de abrir el creador.
+ * 4. "Elige un producto" visible en la primera pantalla móvil (390 px).
+ * 5. "Así se ve tu producto" (StylePreviewStrip diferido).
  */
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
@@ -22,6 +22,13 @@ import { PromoIdeas } from "@/components/admin/PromoIdeas";
 import { CatalogImageCard } from "@/components/admin/CatalogImageCard";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import type { CaptionTemplate } from "@/lib/share-image/caption";
 import type { ShareImageStyle } from "@/lib/share-image/types";
 import type { Product } from "@/lib/types";
@@ -46,6 +53,7 @@ interface DialogSelection {
   product: Product;
   initialStyle?: ShareImageStyle;
   initialCaptionTemplate?: CaptionTemplate;
+  promoIdea?: PromoIdea | null;
 }
 
 function StylePreviewFallback() {
@@ -73,6 +81,8 @@ function AdminMarketingPage() {
 
   const [searchQuery, setSearchQuery] = useState("");
   const [dialogSelection, setDialogSelection] = useState<DialogSelection | null>(null);
+  const [pickingForIdea, setPickingForIdea] = useState<PromoIdea | null>(null);
+  const [pickerSearch, setPickerSearch] = useState("");
   const productsSectionRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
@@ -98,6 +108,16 @@ function AdminMarketingPage() {
     );
   }, [visibleProducts, searchQuery]);
 
+  const pickerFilteredProducts = useMemo(() => {
+    const q = pickerSearch.trim().toLowerCase();
+    if (!q) return visibleProducts;
+    return visibleProducts.filter(
+      (p) =>
+        p.name.toLowerCase().includes(q) ||
+        (p.description && p.description.toLowerCase().includes(q)),
+    );
+  }, [visibleProducts, pickerSearch]);
+
   if (!store) {
     return (
       <div className="flex items-center justify-center h-[60vh]">
@@ -110,24 +130,33 @@ function AdminMarketingPage() {
     productsSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
 
-  const handleCreateForIdea = (idea: PromoIdea) => {
-    const targetProduct = heroProduct ?? visibleProducts[0];
-    if (!targetProduct) return;
+  const openDialogForIdeaAndProduct = (idea: PromoIdea, product: Product) => {
     const data = prepareShareImageData({
-      product: targetProduct,
+      product,
       store,
       baseUrl: typeof window !== "undefined" ? window.location.origin : undefined,
     });
     const style = resolveIdeaStyle(idea, data.isOnSale);
     setDialogSelection({
-      product: targetProduct,
+      product,
       initialStyle: style,
       initialCaptionTemplate: idea.captionTemplate,
+      promoIdea: idea,
     });
   };
 
+  const handleCreateForIdea = (idea: PromoIdea) => {
+    if (visibleProducts.length === 0) return;
+    if (visibleProducts.length === 1) {
+      openDialogForIdeaAndProduct(idea, visibleProducts[0]);
+      return;
+    }
+    setPickerSearch("");
+    setPickingForIdea(idea);
+  };
+
   return (
-    <div className="space-y-7 max-w-5xl mx-auto pb-12">
+    <div className="space-y-4 sm:space-y-6 max-w-5xl mx-auto pb-12">
       {/* 1. Franja índigo de cabecera */}
       <PanelHero
         title="Promociona"
@@ -163,49 +192,33 @@ function AdminMarketingPage() {
         </div>
       ) : (
         <>
-          {/* 1.5 "Comparte tu catálogo completo" (RF-55.12 / RF-55.13) */}
+          {/* 2. Bloque compacto de catálogo (F67-P3B) */}
           <CatalogImageCard
             store={store}
+            compact
             dismissible={false}
-            title="Comparte tu catálogo completo"
-            subtitle="Descarga o comparte una imagen promocional con tus productos para publicar en tus estados"
+            title="Comparte tu catálogo"
+            subtitle="Imagen lista con tus productos y QR"
           />
-
-          {/* 2. "Así se ve tu producto" (miniaturas en canvas cargadas en diferido) */}
-          {heroProduct && (
-            <React.Suspense fallback={<StylePreviewFallback />}>
-              <StylePreviewStrip
-                product={heroProduct}
-                store={store}
-                onSelectStyle={(style) =>
-                  setDialogSelection({
-                    product: heroProduct,
-                    initialStyle: style,
-                  })
-                }
-                onPickOtherProduct={handleScrollToProducts}
-              />
-            </React.Suspense>
-          )}
 
           {/* 3. "Ideas para vender" */}
           <PromoIdeas ideas={upcomingIdeas} onCreateForIdea={handleCreateForIdea} />
 
-          {/* 4. "Elige un producto" (cuadrícula de fotos grandes + buscador) */}
+          {/* 4. "Elige un producto" (cuadrícula de fotos + buscador, visible en primera pantalla móvil) */}
           <section
             ref={productsSectionRef}
             id="promociona-productos"
             data-testid="marketing-product-grid"
             aria-label="Elige un producto"
-            className="space-y-4 scroll-mt-20"
+            className="space-y-3 scroll-mt-20"
           >
-            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2.5">
               <div className="space-y-0.5">
-                <h2 className="font-heading font-semibold text-[22px] sm:text-[24px] leading-tight text-foreground">
+                <h2 className="font-heading font-semibold text-[20px] sm:text-[22px] leading-tight text-foreground">
                   Elige un producto
                 </h2>
                 <p className="text-[13px] text-muted-foreground">
-                  Toca cualquier producto para crear su imagen en historia, post o cuadrado
+                  Toca cualquier producto para crear su imagen en historia, publicación o cuadrada
                 </p>
               </div>
 
@@ -270,8 +283,109 @@ function AdminMarketingPage() {
               </div>
             )}
           </section>
+
+          {/* 5. "Así se ve tu producto" (miniaturas en canvas cargadas en diferido) */}
+          {heroProduct && (
+            <React.Suspense fallback={<StylePreviewFallback />}>
+              <StylePreviewStrip
+                product={heroProduct}
+                store={store}
+                onSelectStyle={(style) =>
+                  setDialogSelection({
+                    product: heroProduct,
+                    initialStyle: style,
+                  })
+                }
+                onPickOtherProduct={handleScrollToProducts}
+              />
+            </React.Suspense>
+          )}
         </>
       )}
+
+      {/* Selector de producto al tocar "Crear para {fecha}" */}
+      <Dialog
+        open={Boolean(pickingForIdea)}
+        onOpenChange={(open) => {
+          if (!open) setPickingForIdea(null);
+        }}
+      >
+        <DialogContent
+          data-testid="idea-product-picker-dialog"
+          className="max-w-md w-[95vw] sm:w-full p-0 max-h-[88dvh] flex flex-col overflow-hidden gap-0"
+        >
+          <DialogHeader className="px-4 pt-4 pb-3 border-b shrink-0 text-left pr-12">
+            <DialogTitle className="text-base sm:text-lg font-bold">
+              Elige un producto para {pickingForIdea?.title}
+            </DialogTitle>
+            <DialogDescription className="text-xs text-muted-foreground">
+              {pickingForIdea?.advice || "Selecciona el producto que quieres promocionar."}
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="px-4 pt-3 pb-2 border-b shrink-0">
+            <div className="relative">
+              <Search
+                className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground pointer-events-none"
+                aria-hidden="true"
+              />
+              <Input
+                type="text"
+                placeholder="Buscar producto..."
+                value={pickerSearch}
+                onChange={(e) => setPickerSearch(e.target.value)}
+                className="pl-9 min-h-[44px] text-[15px] rounded-xl bg-background"
+              />
+            </div>
+          </div>
+
+          <div className="flex-1 overflow-y-auto p-3 space-y-2">
+            {pickerFilteredProducts.length === 0 ? (
+              <p className="py-8 text-center text-sm text-muted-foreground">
+                No se encontraron productos para "{pickerSearch}".
+              </p>
+            ) : (
+              pickerFilteredProducts.map((product) => {
+                const thumbUrl = product.image ? toSupabaseUrl(product.image) || product.image : null;
+                return (
+                  <button
+                    key={product.id}
+                    type="button"
+                    data-testid="idea-picker-product-option"
+                    onClick={() => {
+                      if (!pickingForIdea) return;
+                      const idea = pickingForIdea;
+                      setPickingForIdea(null);
+                      openDialogForIdeaAndProduct(idea, product);
+                    }}
+                    className="w-full flex items-center gap-3 p-2.5 rounded-xl border border-border bg-card hover:border-primary/60 hover:bg-muted/40 text-left transition-colors min-h-[56px] cursor-pointer"
+                  >
+                    <div className="h-12 w-12 rounded-lg bg-muted overflow-hidden shrink-0 flex items-center justify-center">
+                      {thumbUrl ? (
+                        <img
+                          src={thumbUrl}
+                          alt={product.name}
+                          className="h-full w-full object-cover"
+                        />
+                      ) : (
+                        <ImageIcon className="h-5 w-5 text-muted-foreground/60" aria-hidden="true" />
+                      )}
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <div className="text-sm font-semibold text-foreground line-clamp-1">
+                        {product.name}
+                      </div>
+                      <div className="text-xs font-bold text-brand mt-0.5">
+                        {formatPrice(product.price)}
+                      </div>
+                    </div>
+                  </button>
+                );
+              })
+            )}
+          </div>
+        </DialogContent>
+      </Dialog>
 
       {/* Modal reutilizado: ShareImageDialog con source="marketing" */}
       {dialogSelection && (
@@ -286,6 +400,26 @@ function AdminMarketingPage() {
             source="marketing"
             initialStyle={dialogSelection.initialStyle}
             initialCaptionTemplate={dialogSelection.initialCaptionTemplate}
+            promoIdea={dialogSelection.promoIdea}
+            products={visibleProducts}
+            onSelectProduct={(nextProduct) => {
+              setDialogSelection((prev) => {
+                if (!prev) return null;
+                if (prev.promoIdea) {
+                  const data = prepareShareImageData({
+                    product: nextProduct,
+                    store,
+                    baseUrl: typeof window !== "undefined" ? window.location.origin : undefined,
+                  });
+                  return {
+                    ...prev,
+                    product: nextProduct,
+                    initialStyle: resolveIdeaStyle(prev.promoIdea, data.isOnSale),
+                  };
+                }
+                return { ...prev, product: nextProduct };
+              });
+            }}
           />
         </React.Suspense>
       )}

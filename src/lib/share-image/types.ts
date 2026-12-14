@@ -36,6 +36,10 @@ export interface ShareImageData {
   catalogProductUrl: string;
   showBranding: boolean;
   brandingText: string;
+  /** Etiqueta promocional corta opcional en la imagen (ej. "PROMO NAVIDAD"). */
+  promoBadgeText?: string | null;
+  /** Identificador de campaña estacional (ej. "navidad") para acento visual. */
+  seasonId?: string | null;
 }
 
 export interface BoundingBox {

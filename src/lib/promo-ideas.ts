@@ -20,6 +20,14 @@ export interface PromoIdea {
   /** Fecha objetivo en formato YYYY-MM-DD (Lima) o `null` para la idea permanente. */
   dateIso: string | null;
   isPermanent: boolean;
+  /** Encabezado estacional con marcador `{tienda}` (ej. "🎄 Especial de Navidad en {tienda}"). */
+  captionHeaderTemplate?: string;
+  /** Etiqueta corta opcional en la imagen (ej. "PROMO NAVIDAD"). */
+  imageBadgeText?: string;
+  /** Emoji sugerido para el producto en esta fecha. */
+  suggestedEmoji?: string;
+  /** Color temático de campaña (hex). */
+  themeColor?: string;
 }
 
 interface CalendarDate {
@@ -93,6 +101,10 @@ export function getPeruPromoDatesForYear(year: number): Array<{
   suggestedStyle: ShareImageStyle;
   fallbackStyle?: ShareImageStyle;
   captionTemplate: CaptionTemplate;
+  captionHeaderTemplate: string;
+  imageBadgeText: string;
+  suggestedEmoji: string;
+  themeColor: string;
 }> {
   const mothersDay = getNthWeekdayOfMonth(year, 5, 0, 2); // 2.º domingo de mayo
   const fathersDay = getNthWeekdayOfMonth(year, 6, 0, 3); // 3.er domingo de junio
@@ -105,7 +117,11 @@ export function getPeruPromoDatesForYear(year: number): Array<{
       title: "San Valentín",
       advice: "Publica tus regalos estrella con precio claro.",
       suggestedStyle: "marco-color",
-      captionTemplate: "novedad",
+      captionTemplate: "especial",
+      captionHeaderTemplate: "💘 Especial de San Valentín en {tienda}",
+      imageBadgeText: "SAN VALENTÍN",
+      suggestedEmoji: "🎁",
+      themeColor: "#BE123C",
     },
     {
       id: `dia-de-la-mujer-${year}`,
@@ -113,7 +129,11 @@ export function getPeruPromoDatesForYear(year: number): Array<{
       title: "Día de la Mujer",
       advice: "Arma un detalle listo para regalar y muéstralo.",
       suggestedStyle: "editorial",
-      captionTemplate: "novedad",
+      captionTemplate: "especial",
+      captionHeaderTemplate: "💐 Especial Día de la Mujer en {tienda}",
+      imageBadgeText: "DÍA DE LA MUJER",
+      suggestedEmoji: "🌸",
+      themeColor: "#7E22CE",
     },
     {
       id: `dia-de-la-madre-${year}`,
@@ -121,7 +141,11 @@ export function getPeruPromoDatesForYear(year: number): Array<{
       title: "Día de la Madre",
       advice: "Es la fecha que más vende: publica una semana antes.",
       suggestedStyle: "etiqueta",
-      captionTemplate: "novedad",
+      captionTemplate: "especial",
+      captionHeaderTemplate: "💐 Especial Día de la Madre en {tienda}",
+      imageBadgeText: "ESPECIAL MAMÁ",
+      suggestedEmoji: "🌸",
+      themeColor: "#BE185D",
     },
     {
       id: `dia-del-padre-${year}`,
@@ -129,7 +153,11 @@ export function getPeruPromoDatesForYear(year: number): Array<{
       title: "Día del Padre",
       advice: "Muestra opciones por rango de precio.",
       suggestedStyle: "etiqueta",
-      captionTemplate: "simple",
+      captionTemplate: "especial",
+      captionHeaderTemplate: "🎁 Especial Día del Padre en {tienda}",
+      imageBadgeText: "ESPECIAL PAPÁ",
+      suggestedEmoji: "🎁",
+      themeColor: "#1E3A8A",
     },
     {
       id: `fiestas-patrias-${year}`,
@@ -137,7 +165,11 @@ export function getPeruPromoDatesForYear(year: number): Array<{
       title: "Fiestas Patrias",
       advice: "Un producto en rojo y blanco llama la atención.",
       suggestedStyle: "marco-color",
-      captionTemplate: "simple",
+      captionTemplate: "especial",
+      captionHeaderTemplate: "🇵🇪 Especial de Fiestas Patrias en {tienda}",
+      imageBadgeText: "FIESTAS PATRIAS",
+      suggestedEmoji: "🎁",
+      themeColor: "#B91C1C",
     },
     {
       id: `fin-de-octubre-${year}`,
@@ -145,7 +177,11 @@ export function getPeruPromoDatesForYear(year: number): Array<{
       title: "Fin de octubre",
       advice: "Aprovecha el feriado largo para recordar tu catálogo.",
       suggestedStyle: "editorial",
-      captionTemplate: "simple",
+      captionTemplate: "especial",
+      captionHeaderTemplate: "✨ Especial Fin de Octubre en {tienda}",
+      imageBadgeText: "PROMO OCTUBRE",
+      suggestedEmoji: "🛍️",
+      themeColor: "#C2410C",
     },
     {
       id: `black-friday-${year}`,
@@ -154,7 +190,11 @@ export function getPeruPromoDatesForYear(year: number): Array<{
       advice: "Si tienes oferta, este es el día de mostrarla.",
       suggestedStyle: "oferta",
       fallbackStyle: "etiqueta",
-      captionTemplate: "oferta",
+      captionTemplate: "especial",
+      captionHeaderTemplate: "🔥 Especial Black Friday en {tienda}",
+      imageBadgeText: "BLACK FRIDAY",
+      suggestedEmoji: "🛍️",
+      themeColor: "#111827",
     },
     {
       id: `navidad-${year}`,
@@ -162,7 +202,11 @@ export function getPeruPromoDatesForYear(year: number): Array<{
       title: "Navidad",
       advice: "Publica tus regalos desde ya; la gente compra con anticipación.",
       suggestedStyle: "marco-color",
-      captionTemplate: "novedad",
+      captionTemplate: "especial",
+      captionHeaderTemplate: "🎄 Especial de Navidad en {tienda}",
+      imageBadgeText: "PROMO NAVIDAD",
+      suggestedEmoji: "🎄",
+      themeColor: "#B91C1C",
     },
   ];
 }
@@ -197,6 +241,10 @@ export function getUpcomingIdeas(
         daysUntil: diff,
         dateIso: formatIsoDate(entry.date),
         isPermanent: false,
+        captionHeaderTemplate: entry.captionHeaderTemplate,
+        imageBadgeText: entry.imageBadgeText,
+        suggestedEmoji: entry.suggestedEmoji,
+        themeColor: entry.themeColor,
       };
     })
     .filter((idea) => idea.daysUntil !== null && idea.daysUntil >= 0 && idea.daysUntil <= windowDays)
@@ -227,4 +275,16 @@ export function formatIdeaCountdown(idea: PromoIdea): string {
   if (idea.daysUntil === 0) return "Hoy";
   if (idea.daysUntil === 1) return "Mañana";
   return `En ${idea.daysUntil} días`;
+}
+
+/**
+ * Construye el encabezado de texto para una idea estacional reemplazando `{tienda}`.
+ */
+export function formatIdeaCaptionHeader(
+  idea: Pick<PromoIdea, "captionHeaderTemplate" | "title"> | null | undefined,
+  storeName: string,
+): string | null {
+  if (!idea?.captionHeaderTemplate) return null;
+  const cleanStore = (storeName || "Mi Tienda").trim();
+  return idea.captionHeaderTemplate.replace(/\{tienda\}/g, cleanStore);
 }

@@ -162,8 +162,23 @@ export function getContainedBox(
   };
 }
 
+function fitLineWithEllipsis(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  maxWidth: number
+): string {
+  const ellipsis = "…";
+  if (ctx.measureText(text).width <= maxWidth) return text;
+  let trimmed = text.trimEnd();
+  while (trimmed.length > 1 && ctx.measureText(`${trimmed}${ellipsis}`).width > maxWidth) {
+    trimmed = trimmed.slice(0, -1).trimEnd();
+  }
+  return `${trimmed}${ellipsis}`;
+}
+
 /**
  * Divide un texto en múltiples líneas respetando un ancho máximo.
+ * Llena todas las líneas disponibles hasta `maxLines` y agrega "…" solo si no entra.
  */
 export function wrapText(
   ctx: CanvasRenderingContext2D,
@@ -171,23 +186,40 @@ export function wrapText(
   maxWidth: number,
   maxLines: number = 2
 ): string[] {
-  const words = (text || "").split(" ");
+  if (maxLines <= 0) return [];
+  const words = (text || "").trim().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return [];
+
   const lines: string[] = [];
   let currentLine = "";
+  let i = 0;
 
-  for (let i = 0; i < words.length; i++) {
+  while (i < words.length) {
     const word = words[i];
     const testLine = currentLine ? `${currentLine} ${word}` : word;
-    const metrics = ctx.measureText(testLine);
-    if (metrics.width > maxWidth && currentLine) {
-      lines.push(currentLine);
-      currentLine = word;
-      if (lines.length === maxLines - 1) {
-        break;
-      }
-    } else {
+    if (ctx.measureText(testLine).width <= maxWidth) {
       currentLine = testLine;
+      i++;
+      continue;
     }
+
+    if (!currentLine) {
+      if (lines.length === maxLines - 1) {
+        lines.push(fitLineWithEllipsis(ctx, word, maxWidth));
+        return lines;
+      }
+      lines.push(word);
+      i++;
+      continue;
+    }
+
+    if (lines.length === maxLines - 1) {
+      lines.push(fitLineWithEllipsis(ctx, `${currentLine}…`, maxWidth));
+      return lines;
+    }
+
+    lines.push(currentLine);
+    currentLine = "";
   }
 
   if (currentLine && lines.length < maxLines) {
@@ -348,6 +380,106 @@ function drawFallbackLogo(
 }
 
 /**
+ * Dibuja una etiqueta promocional corta opcional (ej. "PROMO NAVIDAD") sin colisionar con la cabecera.
+ */
+function drawPromoBadge(
+  ctx: CanvasRenderingContext2D,
+  data: ShareImageData,
+  format: ShareImageFormat,
+  boxes: BoundingBox[],
+  opts: {
+    inverted?: boolean;
+    y?: number;
+    fallbackInPhoto?: { x: number; y: number };
+    forceCorner?: { x: number; y: number };
+  } = {}
+): void {
+  const rawBadge = (data.promoBadgeText || "").trim();
+  if (!rawBadge) return;
+  const label = rawBadge.slice(0, 24).toUpperCase();
+
+  ctx.save();
+  ctx.font = "800 24px 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif";
+  const textW = ctx.measureText(label).width;
+  const badgeW = Math.min(440, Math.round(textW + 40));
+  const badgeH = 48;
+
+  let badgeX = 1080 - 48 - badgeW;
+  let badgeY = opts.y ?? (format === "historia" ? 261 : 40);
+
+  if (opts.forceCorner) {
+    badgeX = opts.forceCorner.x;
+    badgeY = opts.forceCorner.y;
+  } else {
+    const headerBox = boxes.find((b) => b.id === "header");
+    if (headerBox && headerBox.x + headerBox.width + 16 > badgeX && opts.fallbackInPhoto) {
+      badgeX = opts.fallbackInPhoto.x;
+      badgeY = opts.fallbackInPhoto.y;
+    }
+  }
+
+  const fillColor = opts.inverted ? "#FEF3C7" : data.primaryColor || "#B91C1C";
+  const textColor = opts.inverted ? "#7F1D1D" : getContrastColor(fillColor);
+
+  ctx.fillStyle = fillColor;
+  roundRect(ctx, badgeX, badgeY, badgeW, badgeH, 24);
+  ctx.fill();
+
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = opts.inverted ? "rgba(255, 255, 255, 0.85)" : "rgba(255, 255, 255, 0.35)";
+  ctx.stroke();
+
+  ctx.fillStyle = textColor;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(label, badgeX + badgeW / 2, badgeY + badgeH / 2, badgeW - 24);
+  ctx.restore();
+
+  boxes.push({
+    id: "promoBadge",
+    x: badgeX,
+    y: badgeY,
+    width: badgeW,
+    height: badgeH,
+  });
+}
+
+/**
+ * Dibuja un acento decorativo sutil cuando la campaña es Navidad (no invade cajas de texto).
+ */
+function drawSeasonalAccent(
+  ctx: CanvasRenderingContext2D,
+  data: ShareImageData,
+  format: ShareImageFormat,
+  darkBg: boolean = false
+): void {
+  if (data.seasonId !== "navidad") return;
+  const dims = SHARE_IMAGE_SIZES[format];
+  const W = dims.width;
+  const H = dims.height;
+
+  ctx.save();
+  const dotColor = darkBg ? "rgba(254, 243, 199, 0.35)" : "rgba(185, 28, 28, 0.14)";
+  const goldColor = darkBg ? "rgba(250, 204, 21, 0.38)" : "rgba(22, 101, 52, 0.16)";
+
+  const stars = [
+    { x: 48, y: format === "historia" ? 190 : 20, r: 6, color: goldColor },
+    { x: W - 64, y: format === "historia" ? 210 : 24, r: 5, color: dotColor },
+    { x: W - 96, y: format === "historia" ? 185 : 18, r: 4, color: goldColor },
+    { x: 54, y: H - 36, r: 5, color: dotColor },
+    { x: W - 54, y: H - 36, r: 5, color: goldColor },
+  ];
+
+  for (const s of stars) {
+    ctx.fillStyle = s.color;
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+/**
  * 1. Estilo Etiqueta (`etiqueta`)
  * Foto a sangre o en vitrina y precio dentro de una etiqueta colgante dinámica.
  */
@@ -404,6 +536,11 @@ export function drawStyleEtiqueta(
 
   // Cabecera de la tienda
   drawStoreHeader(ctx, data, format, false, boxes, options.storeLogoImage);
+  drawSeasonalAccent(ctx, data, format, false);
+  drawPromoBadge(ctx, data, format, boxes, {
+    y: isStory ? 261 : 40,
+    fallbackInPhoto: { x: stageX + 20, y: stageY + 20 },
+  });
 
   // Etiqueta de precio colgante calculada dinámicamente
   ctx.save();
@@ -498,40 +635,48 @@ export function drawStyleEtiqueta(
   // Textos del footer
   ctx.fillStyle = "#0F172A";
   const titleFontPx = isStory ? 56 : (isPostIg ? 50 : 46);
+  const titleLineHeight = isStory ? 64 : (isPostIg ? 56 : 50);
+  const titleMaxW = qrX - 100;
+  const titleStartY = footerY + (isStory ? 24 : 18);
   ctx.font = `700 ${titleFontPx}px 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif`;
   ctx.textAlign = "left";
   ctx.textBaseline = "top";
-  const titleLines = wrapText(ctx, data.productName, qrX - 80, 2);
-  ctx.fillText(titleLines[0] || data.productName, 76, footerY + (isStory ? 28 : 20));
+  const titleLines = wrapText(ctx, data.productName, titleMaxW, 2);
+  const drawnLines = titleLines.length > 0 ? titleLines : [data.productName];
+  drawnLines.forEach((line, idx) => {
+    ctx.fillText(line, 76, titleStartY + idx * titleLineHeight);
+  });
+  const titleTotalH = drawnLines.length * titleLineHeight;
 
   boxes.push({
     id: "title",
     x: 76,
-    y: footerY + (isStory ? 28 : 20),
-    width: qrX - 80,
-    height: titleFontPx,
+    y: titleStartY,
+    width: titleMaxW,
+    height: titleTotalH,
   });
 
   if (!isConsult && data.isOnSale && data.originalPrice) {
-    ctx.font = "600 36px 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif";
+    ctx.font = "600 34px 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif";
     ctx.fillStyle = "#94A3B8";
     const origStr = `Antes ${formatCurrency(data.originalPrice)}`;
-    ctx.fillText(origStr, 76, footerY + 102);
+    const origY = titleStartY + titleTotalH + (isStory ? 10 : 8);
+    ctx.fillText(origStr, 76, origY);
 
     const origW = ctx.measureText(origStr).width;
     ctx.strokeStyle = "#DC2626";
     ctx.lineWidth = 3;
     ctx.beginPath();
-    ctx.moveTo(76, footerY + 122);
-    ctx.lineTo(76 + origW, footerY + 122);
+    ctx.moveTo(76, origY + 19);
+    ctx.lineTo(76 + origW, origY + 19);
     ctx.stroke();
 
     boxes.push({
       id: "origPrice",
       x: 76,
-      y: footerY + 102,
+      y: origY,
       width: origW,
-      height: 40,
+      height: 38,
     });
   }
 
@@ -581,12 +726,18 @@ export function drawStyleEditorial(
   ctx.restore();
 
   boxes.push({ id: "header", x: 48, y: headerY - 18, width: 400, height: 36 });
+  drawSeasonalAccent(ctx, data, format, false);
 
   // Foto inmersiva
   const photoTop = headerY + 36;
   const photoBottom = isStory ? (data.showBranding ? 1200 : 1230) : (isPostIg ? 890 : 660);
   const photoH = photoBottom - photoTop;
   const photoW = W - 96;
+
+  drawPromoBadge(ctx, data, format, boxes, {
+    y: isStory ? 250 : 24,
+    fallbackInPhoto: { x: 64, y: photoTop + 16 },
+  });
 
   const imgW = options.productImage?.naturalWidth || options.productImage?.width || 1000;
   const imgH = options.productImage?.naturalHeight || options.productImage?.height || 1000;
@@ -613,6 +764,10 @@ export function drawStyleEditorial(
     y: photoBox.y,
     width: photoBox.width,
     height: photoBox.height,
+  });
+
+  drawPromoBadge(ctx, data, format, boxes, {
+    forceCorner: { x: 62, y: photoTop + photoH - 48 - 18 },
   });
 
   // Línea divisoria
@@ -718,6 +873,12 @@ export function drawStyleMarcoColor(
 
   // Cabecera en franja aislada (Y = 265 en Historia, Y = 44 en Post-IG y Cuadrada)
   drawStoreHeader(ctx, data, format, true, boxes, options.storeLogoImage);
+  drawSeasonalAccent(ctx, data, format, true);
+  drawPromoBadge(ctx, data, format, boxes, {
+    inverted: true,
+    y: isStory ? 261 : 40,
+    fallbackInPhoto: { x: (isStory ? 36 : 24) + 20, y: (isStory ? 353 : 96) + 20 },
+  });
 
   // Marco y contenedor blanco para la foto (producto protagonista con mínimo espacio en blanco)
   const frameThick = isStory ? 36 : 24;
@@ -864,6 +1025,7 @@ export function drawStyleOferta(
   // Cabecera aislada (Y = 265 en Historia, Y = 34 en Post-IG y Cuadrada)
   const headerY = isStory ? 265 : 34;
   drawStoreHeader(ctx, data, format, true, boxes, options.storeLogoImage);
+  drawSeasonalAccent(ctx, data, format, true);
 
   // Badge "-X% DCTO" (solo si no es A consultar y tiene oferta)
   if (!isConsult && data.isOnSale && data.discountPct) {
@@ -927,6 +1089,10 @@ export function drawStyleOferta(
     y: photoBox.y,
     width: photoBox.width,
     height: photoBox.height,
+  });
+
+  drawPromoBadge(ctx, data, format, boxes, {
+    forceCorner: { x: 62, y: photoTop + photoH - 48 - 18 },
   });
 
   // Cucarda flotante "AHORRAS S/ ..." (solo si no es A consultar)

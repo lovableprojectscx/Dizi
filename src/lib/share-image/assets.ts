@@ -35,6 +35,40 @@ function loadCorsImage(url: string): Promise<HTMLImageElement> {
   });
 }
 
+export interface ShareAssetsCacheEntry {
+  key: string;
+  assets: LoadedShareImageAssets;
+}
+
+/**
+ * Clave estable de recursos externos para evitar descargas repetidas al cambiar estilo o tamaño.
+ */
+export function getShareAssetsCacheKey(
+  shareData: Pick<ShareImageData, "catalogProductUrl" | "storeLogoUrl" | "productImageUrl">,
+): string {
+  return `${shareData.catalogProductUrl}::${shareData.storeLogoUrl || ""}::${shareData.productImageUrl || ""}`;
+}
+
+/**
+ * Resuelve recursos reutilizando caché cuando la clave (producto, logo y foto) no cambia.
+ */
+export async function resolveShareAssetsWithCache(
+  shareData: Pick<ShareImageData, "catalogProductUrl" | "storeLogoUrl" | "productImageUrl">,
+  cacheRef: { current: ShareAssetsCacheEntry | null },
+  options: LoadShareImageAssetsOptions & { forceReload?: boolean } = {},
+  loader: typeof loadShareImageAssets = loadShareImageAssets,
+): Promise<{ assets: LoadedShareImageAssets; reloaded: boolean }> {
+  const key = getShareAssetsCacheKey(shareData);
+  if (!options.forceReload && cacheRef.current && cacheRef.current.key === key) {
+    return { assets: cacheRef.current.assets, reloaded: false };
+  }
+  const assets = await loader(shareData, options);
+  if (!options.signal?.aborted) {
+    cacheRef.current = { key, assets };
+  }
+  return { assets, reloaded: true };
+}
+
 /**
  * Carga en memoria fuentes, QR, logo y foto del producto para `drawShareImage`.
  * Reutilizado por `ShareImageDialog` y `StylePreviewStrip` sin duplicar lógica CORS.
@@ -139,7 +173,7 @@ export async function loadCatalogImageAssets(
   let qrImage: HTMLCanvasElement | null = null;
   let storeLogoImage: HTMLImageElement | null = null;
   const productImages: HTMLImageElement[] = [];
-  const imageError: string | null = null;
+  let imageError: string | null = null;
 
   await ensureShareImageFontsLoaded();
   if (signal?.aborted) {
@@ -184,6 +218,8 @@ export async function loadCatalogImageAssets(
     .filter((p) => !p.isSample && p.visible && p.image && p.image.trim().length > 0)
     .slice(0, 4);
 
+  let failedCount = 0;
+
   for (const prod of eligibleProducts) {
     if (signal?.aborted) break;
     const url = getOriginalImageUrl(prod.image!);
@@ -199,10 +235,19 @@ export async function loadCatalogImageAssets(
           const imgFallback = await loadCorsImage(fallbackUrl);
           productImages.push(imgFallback);
         } catch {
-          // Ignorar fallo de foto individual
+          failedCount += 1;
         }
+      } else {
+        failedCount += 1;
       }
     }
+  }
+
+  if (!signal?.aborted && eligibleProducts.length > 0 && failedCount > 0) {
+    imageError =
+      productImages.length === 0
+        ? "No se pudieron cargar las fotos de tus productos para el collage."
+        : "Algunas fotos del collage no se pudieron cargar.";
   }
 
   return {
