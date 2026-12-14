@@ -129,6 +129,28 @@ describe("store-events (F66 PR 1 + PR 1b)", () => {
         }),
       ).toBe("whatsapp");
 
+      // F66 PR 3b: WebView integrado de WhatsApp en Android incluye token WA4A/<versión>
+      expect(
+        detectTrafficSource({
+          search: "",
+          referrer: "",
+          userAgent:
+            "Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/131.0.6778.200 Mobile Safari/537.36 WA4A/2.26.48.78",
+          currentOrigin: origin,
+        }),
+      ).toBe("whatsapp");
+
+      // Chrome normal en Android sin token WA4A no se clasifica como whatsapp
+      const chromeAndroidSource = detectTrafficSource({
+        search: "",
+        referrer: "",
+        userAgent:
+          "Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778.200 Mobile Safari/537.36",
+        currentOrigin: origin,
+      });
+      expect(chromeAndroidSource).not.toBe("whatsapp");
+      expect(chromeAndroidSource).toBe("directo");
+
       expect(
         detectTrafficSource({
           search: "",
