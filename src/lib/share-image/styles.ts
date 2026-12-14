@@ -1523,6 +1523,490 @@ export function drawStyleCatalogo(
   return boxes;
 }
 
+function drawFourPointStar(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  outerR: number,
+  innerR: number
+): void {
+  ctx.beginPath();
+  for (let i = 0; i < 8; i++) {
+    const r = i % 2 === 0 ? outerR : innerR;
+    const angle = (i * Math.PI) / 4;
+    const px = cx + Math.cos(angle) * r;
+    const py = cy + Math.sin(angle) * r;
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+  ctx.fill();
+}
+
+function drawChristmasOrnament(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  stringLen: number,
+  radius: number,
+  baseColor: string,
+  highlightColor: string
+): void {
+  const cy = stringLen + radius + 6;
+  ctx.save();
+
+  // Hilo fino dorado desde el borde superior
+  ctx.strokeStyle = "#F5D77A";
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.moveTo(cx, 0);
+  ctx.lineTo(cx, stringLen);
+  ctx.stroke();
+
+  // Casquillo dorado
+  const capW = Math.round(radius * 0.44);
+  const capH = Math.round(radius * 0.28);
+  ctx.fillStyle = "#D4AF37";
+  roundRect(ctx, cx - capW / 2, stringLen - 2, capW, capH + 4, 4);
+  ctx.fill();
+
+  // Esfera con degradado o color base
+  if (typeof ctx.createRadialGradient === "function") {
+    const grad = ctx.createRadialGradient(
+      cx - radius * 0.3,
+      cy - radius * 0.3,
+      radius * 0.1,
+      cx,
+      cy,
+      radius
+    );
+    grad.addColorStop(0, highlightColor);
+    grad.addColorStop(0.65, baseColor);
+    grad.addColorStop(1, baseColor);
+    ctx.fillStyle = grad;
+  } else {
+    ctx.fillStyle = baseColor;
+  }
+  ctx.beginPath();
+  ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Borde sutil y brillo especular
+  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = "rgba(245, 215, 122, 0.65)";
+  ctx.stroke();
+
+  ctx.fillStyle = "rgba(255, 255, 255, 0.48)";
+  ctx.beginPath();
+  ctx.arc(cx - radius * 0.32, cy - radius * 0.32, Math.max(4, radius * 0.22), 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.restore();
+}
+
+function drawGiftIconPlaceholder(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  size: number
+): void {
+  const half = size / 2;
+  const boxX = cx - half;
+  const boxY = cy - half + size * 0.08;
+  const boxW = size;
+  const boxH = size * 0.84;
+  const lidH = boxH * 0.24;
+  const ribbonW = Math.max(16, Math.round(size * 0.14));
+
+  ctx.save();
+
+  // Cuerpo de la caja en rojo profundo
+  ctx.fillStyle = "#9B111E";
+  roundRect(ctx, boxX + 8, boxY + lidH, boxW - 16, boxH - lidH, 16);
+  ctx.fill();
+
+  // Tapa de la caja ligeramente más ancha
+  ctx.fillStyle = "#B91C1C";
+  roundRect(ctx, boxX, boxY, boxW, lidH + 6, 12);
+  ctx.fill();
+
+  // Cinta dorada vertical y horizontal
+  ctx.fillStyle = "#D4AF37";
+  ctx.fillRect(cx - ribbonW / 2, boxY, ribbonW, boxH);
+  ctx.fillRect(boxX + 8, boxY + lidH + (boxH - lidH) * 0.42, boxW - 16, ribbonW);
+
+  // Lazo superior en dorado claro
+  ctx.strokeStyle = "#F5D77A";
+  ctx.lineWidth = Math.max(8, Math.round(size * 0.065));
+  ctx.beginPath();
+  ctx.ellipse(cx - size * 0.16, boxY - size * 0.05, size * 0.15, size * 0.09, -0.35, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.ellipse(cx + size * 0.16, boxY - size * 0.05, size * 0.15, size * 0.09, 0.35, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.restore();
+}
+
+/**
+ * 5. Estilo Navidad (`navidad`) — F67 Parte 3C.
+ * Fondo rojo profundo con nieve sutil y estrellas doradas, esferas arriba, cinta dorada,
+ * foto en tarjeta blanca con borde dorado, título blanco en 2 líneas, precio dorado y pie limpio.
+ */
+export function drawStyleNavidad(
+  ctx: CanvasRenderingContext2D,
+  data: ShareImageData,
+  format: ShareImageFormat,
+  options: DrawOptions = {}
+): BoundingBox[] {
+  const boxes: BoundingBox[] = [];
+  const W = 1080;
+  const dims = SHARE_IMAGE_SIZES[format];
+  const H = dims.height;
+  const isStory = format === "historia";
+  const isPostIg = format === "post-ig";
+  const isConsult = Boolean(data.isConsultPrice || !data.price || data.price <= 0);
+
+  // 1. Fondo rojo profundo (#9B111E -> #6E0B14)
+  const bgGrad = ctx.createLinearGradient(0, 0, 0, H);
+  bgGrad.addColorStop(0, "#9B111E");
+  bgGrad.addColorStop(1, "#6E0B14");
+  ctx.fillStyle = bgGrad;
+  ctx.fillRect(0, 0, W, H);
+
+  // 2. Nieve sutil (opacidad 20-60%) y estrellitas doradas en el fondo
+  const snowPoints: Array<[number, number, number, number]> = [
+    [0.06, 0.08, 5, 0.45], [0.14, 0.14, 3, 0.30], [0.22, 0.05, 7, 0.50], [0.35, 0.11, 4, 0.25],
+    [0.48, 0.06, 5, 0.35], [0.64, 0.09, 4, 0.40], [0.77, 0.04, 6, 0.55], [0.91, 0.12, 4, 0.30],
+    [0.04, 0.26, 6, 0.40], [0.95, 0.28, 7, 0.50], [0.03, 0.45, 5, 0.35], [0.97, 0.48, 4, 0.30],
+    [0.05, 0.66, 8, 0.55], [0.94, 0.64, 6, 0.45], [0.08, 0.78, 4, 0.30], [0.92, 0.77, 5, 0.40],
+    [0.16, 0.85, 6, 0.35], [0.84, 0.86, 5, 0.35], [0.10, 0.94, 4, 0.25], [0.89, 0.95, 7, 0.45],
+    [0.28, 0.72, 4, 0.22], [0.72, 0.71, 5, 0.25], [0.42, 0.82, 3, 0.28], [0.58, 0.81, 4, 0.28],
+    [0.03, 0.56, 3, 0.22], [0.96, 0.38, 6, 0.42], [0.20, 0.20, 4, 0.30], [0.80, 0.19, 4, 0.32],
+  ];
+
+  ctx.save();
+  for (const [rx, ry, r, alpha] of snowPoints) {
+    ctx.fillStyle = `rgba(255, 255, 255, ${alpha})`;
+    ctx.beginPath();
+    ctx.arc(Math.round(rx * W), Math.round(ry * H), r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  const starPoints: Array<[number, number, number, number]> = [
+    [0.18, 0.10, 12, 0.75],
+    [0.83, 0.09, 11, 0.70],
+    [0.05, 0.35, 10, 0.55],
+    [0.95, 0.36, 12, 0.65],
+    [0.06, 0.73, 11, 0.60],
+    [0.94, 0.72, 10, 0.55],
+    [0.24, 0.92, 9, 0.50],
+    [0.76, 0.92, 11, 0.60],
+  ];
+  for (const [rx, ry, r, alpha] of starPoints) {
+    ctx.fillStyle = `rgba(245, 215, 122, ${alpha})`;
+    drawFourPointStar(ctx, Math.round(rx * W), Math.round(ry * H), r, r * 0.38);
+  }
+  ctx.restore();
+
+  // 3. Esferas navideñas colgando de hilos finos arriba
+  if (isStory) {
+    drawChristmasOrnament(ctx, 115, 105, 34, "#D4AF37", "#F5D77A");
+    drawChristmasOrnament(ctx, 235, 65, 28, "#0F5132", "#198754");
+    drawChristmasOrnament(ctx, 845, 70, 28, "#E2E8F0", "#FFFFFF");
+    drawChristmasOrnament(ctx, 965, 110, 34, "#D4AF37", "#F5D77A");
+  } else {
+    drawChristmasOrnament(ctx, 84, 24, 24, "#D4AF37", "#F5D77A");
+    drawChristmasOrnament(ctx, 168, 12, 20, "#0F5132", "#198754");
+    drawChristmasOrnament(ctx, 912, 14, 20, "#E2E8F0", "#FFFFFF");
+    drawChristmasOrnament(ctx, 996, 26, 24, "#D4AF37", "#F5D77A");
+  }
+
+  // 4. Cinta dorada (#D4AF37 -> #F5D77A) con "🎄 Especial de Navidad"
+  const ribbonW = isStory ? 620 : isPostIg ? 560 : 540;
+  const ribbonH = isStory ? 74 : isPostIg ? 62 : 54;
+  const ribbonX = Math.round((W - ribbonW) / 2);
+  const ribbonY = isStory ? 252 : isPostIg ? 32 : 26;
+
+  ctx.save();
+  const ribbonGrad = ctx.createLinearGradient(ribbonX, ribbonY, ribbonX + ribbonW, ribbonY + ribbonH);
+  ribbonGrad.addColorStop(0, "#D4AF37");
+  ribbonGrad.addColorStop(0.5, "#F5D77A");
+  ribbonGrad.addColorStop(1, "#D4AF37");
+  ctx.fillStyle = ribbonGrad;
+  roundRect(ctx, ribbonX, ribbonY, ribbonW, ribbonH, Math.round(ribbonH / 2));
+  ctx.fill();
+
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = "rgba(255, 255, 255, 0.55)";
+  ctx.stroke();
+
+  ctx.fillStyle = "#4A040A";
+  ctx.font = `800 ${isStory ? 36 : isPostIg ? 32 : 28}px 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif`;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText("🎄 Especial de Navidad", W / 2, ribbonY + ribbonH / 2 + 1);
+  ctx.restore();
+
+  boxes.push({
+    id: "ribbon",
+    x: ribbonX,
+    y: ribbonY,
+    width: ribbonW,
+    height: ribbonH,
+  });
+
+  // 5. Tarjeta blanca centrada con borde dorado fino y sombra suave
+  const cardX = isStory ? 56 : isPostIg ? 56 : 64;
+  const cardW = W - cardX * 2;
+  const cardY = ribbonY + ribbonH + (isStory ? 26 : isPostIg ? 20 : 16);
+  const footerH = isStory ? 176 : isPostIg ? 156 : 144;
+  const footerY = isStory
+    ? data.showBranding
+      ? 1372
+      : 1410
+    : H - footerH - (data.showBranding ? 94 : 24);
+
+  const cardH = isStory
+    ? data.showBranding
+      ? 720
+      : 760
+    : isPostIg
+      ? data.showBranding
+        ? 686
+        : 740
+      : data.showBranding
+        ? 482
+        : 534;
+
+  // Sombra suave
+  ctx.save();
+  ctx.fillStyle = "rgba(20, 2, 5, 0.30)";
+  roundRect(ctx, cardX + 4, cardY + 10, cardW, cardH, 28);
+  ctx.fill();
+
+  // Tarjeta blanca
+  ctx.fillStyle = "#FFFFFF";
+  roundRect(ctx, cardX, cardY, cardW, cardH, 28);
+  ctx.fill();
+
+  // Borde dorado fino
+  ctx.lineWidth = 4;
+  ctx.strokeStyle = "#D4AF37";
+  ctx.stroke();
+  ctx.restore();
+
+  const innerPad = 18;
+  if (options.productImage && typeof ctx.drawImage === "function") {
+    const imgW = options.productImage?.naturalWidth || options.productImage?.width || 1000;
+    const imgH = options.productImage?.naturalHeight || options.productImage?.height || 1000;
+    const photoBox = getContainedBox(
+      imgW,
+      imgH,
+      cardX + innerPad,
+      cardY + innerPad,
+      cardW - innerPad * 2,
+      cardH - innerPad * 2
+    );
+    try {
+      ctx.drawImage(options.productImage, photoBox.x, photoBox.y, photoBox.width, photoBox.height);
+    } catch {
+      drawGiftIconPlaceholder(ctx, W / 2, cardY + cardH / 2, Math.round(Math.min(cardW, cardH) * 0.36));
+    }
+  } else {
+    drawGiftIconPlaceholder(ctx, W / 2, cardY + cardH / 2, Math.round(Math.min(cardW, cardH) * 0.36));
+  }
+
+  boxes.push({
+    id: "photo",
+    x: cardX,
+    y: cardY,
+    width: cardW,
+    height: cardH,
+  });
+
+  // Etiqueta opcional corta si el usuario la escribió manualmente
+  drawPromoBadge(ctx, data, format, boxes, {
+    inverted: true,
+    forceCorner: { x: cardX + 20, y: cardY + cardH - 66 },
+  });
+
+  // 6. Debajo: nombre del producto (hasta 2 líneas, wrapText 3B) en blanco + precio grande en dorado claro
+  const textBandTop = cardY + cardH;
+  const textBandH = footerY - textBandTop;
+
+  const titleFontPx = isStory ? 50 : isPostIg ? 44 : 40;
+  const titleLineHeight = isStory ? 56 : isPostIg ? 50 : 46;
+  const hasSale = !isConsult && Boolean(data.isOnSale && data.originalPrice);
+  const origFontPx = isStory ? 32 : isPostIg ? 28 : 26;
+  const priceFontPx = isConsult
+    ? isStory
+      ? 72
+      : isPostIg
+        ? 64
+        : 58
+    : isStory
+      ? 88
+      : isPostIg
+        ? 78
+        : 70;
+
+  ctx.save();
+  ctx.font = `700 ${titleFontPx}px 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif`;
+  const titleLines = wrapText(ctx, data.productName, 920, 2);
+  const drawnLines = titleLines.length > 0 ? titleLines : [data.productName];
+  const titleTotalH = drawnLines.length * titleLineHeight;
+
+  const gapAfterTitle = isStory ? 12 : 8;
+  const origBlockH = hasSale ? origFontPx + 8 : 0;
+  const totalContentH = titleTotalH + gapAfterTitle + origBlockH + priceFontPx;
+  const blockStartY = Math.round(textBandTop + Math.max(10, (textBandH - totalContentH) / 2));
+
+  ctx.fillStyle = "#FFFFFF";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "top";
+  drawnLines.forEach((line, idx) => {
+    ctx.fillText(line, W / 2, blockStartY + idx * titleLineHeight);
+  });
+
+  boxes.push({
+    id: "title",
+    x: 80,
+    y: blockStartY,
+    width: 920,
+    height: titleTotalH,
+  });
+
+  let nextY = blockStartY + titleTotalH + gapAfterTitle;
+
+  if (hasSale && data.originalPrice) {
+    ctx.font = `600 ${origFontPx}px 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif`;
+    ctx.fillStyle = "rgba(255, 255, 255, 0.86)";
+    const origStr = `Antes ${formatCurrency(data.originalPrice)}`;
+    ctx.fillText(origStr, W / 2, nextY);
+
+    const ow = ctx.measureText(origStr).width;
+    ctx.strokeStyle = "#F5D77A";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(W / 2 - ow / 2, nextY + Math.round(origFontPx * 0.55));
+    ctx.lineTo(W / 2 + ow / 2, nextY + Math.round(origFontPx * 0.55));
+    ctx.stroke();
+
+    boxes.push({
+      id: "origPrice",
+      x: Math.round(W / 2 - ow / 2),
+      y: nextY,
+      width: ow,
+      height: origFontPx + 2,
+    });
+    nextY += origBlockH;
+  }
+
+  const priceStr = getPriceDisplay(data);
+  ctx.fillStyle = "#FDE68A";
+  ctx.font = `800 ${priceFontPx}px 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif`;
+  ctx.fillText(priceStr, W / 2, nextY);
+
+  const pw = ctx.measureText(priceStr).width;
+  boxes.push({
+    id: "price",
+    x: Math.round(W / 2 - pw / 2),
+    y: nextY,
+    width: pw,
+    height: priceFontPx,
+  });
+  ctx.restore();
+
+  // 7. Pie limpio sobre fondo blanco: logo/nombre a la izquierda, QR a la derecha
+  const footerX = 48;
+  const footerW = W - footerX * 2;
+  ctx.save();
+  ctx.fillStyle = "#FFFFFF";
+  roundRect(ctx, footerX, footerY, footerW, footerH, 24);
+  ctx.fill();
+
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = "#D4AF37";
+  ctx.stroke();
+
+  const qrSize = isStory ? 116 : isPostIg ? 104 : 96;
+  const qrX = footerX + footerW - qrSize - 26;
+  const qrY = Math.round(footerY + (footerH - qrSize) / 2 - 8);
+
+  if (options.qrImage && typeof ctx.drawImage === "function") {
+    try {
+      ctx.drawImage(options.qrImage, qrX, qrY, qrSize, qrSize);
+    } catch {
+      drawMockQrPattern(ctx, qrX, qrY, qrSize);
+    }
+  } else {
+    drawMockQrPattern(ctx, qrX, qrY, qrSize);
+  }
+
+  ctx.fillStyle = "#64748B";
+  ctx.font = "700 16px 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "top";
+  ctx.fillText("Escanea y pide", qrX + qrSize / 2, qrY + qrSize + 4);
+
+  // Izquierda del pie: si hay logo -> logo + nombre; si no hay logo -> solo el nombre
+  const leftPad = footerX + 26;
+  const logoSize = isStory ? 68 : 58;
+  let textStartX = leftPad;
+
+  if (options.storeLogoImage && typeof ctx.drawImage === "function") {
+    const logoY = Math.round(footerY + (footerH - logoSize) / 2);
+    try {
+      ctx.save();
+      roundRect(ctx, leftPad, logoY, logoSize, logoSize, 16);
+      ctx.clip();
+      ctx.drawImage(options.storeLogoImage, leftPad, logoY, logoSize, logoSize);
+      ctx.restore();
+      textStartX = leftPad + logoSize + 18;
+    } catch {
+      // Sin logo dibujado: mostrar solo el nombre
+      textStartX = leftPad;
+    }
+  }
+
+  const maxNameW = qrX - textStartX - 20;
+  const storeFontPx = isStory ? 38 : isPostIg ? 34 : 32;
+  const rawUrl = data.catalogProductUrl || `https://dizi.idenza.site/t/${data.storeSlug}`;
+  const cleanUrl = rawUrl.split("?")[0].replace(/^https?:\/\//, "");
+
+  ctx.fillStyle = "#1E1B4B";
+  ctx.font = `800 ${storeFontPx}px 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif`;
+  ctx.textAlign = "left";
+  ctx.textBaseline = "middle";
+  ctx.fillText(data.storeName, textStartX, footerY + footerH * 0.40, maxNameW);
+
+  ctx.fillStyle = "#64748B";
+  ctx.font = `600 ${isStory ? 24 : 21}px 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif`;
+  ctx.fillText(cleanUrl, textStartX, footerY + footerH * 0.67, maxNameW);
+  ctx.restore();
+
+  boxes.push({
+    id: "header",
+    x: footerX,
+    y: footerY,
+    width: qrX - footerX - 16,
+    height: footerH,
+  });
+
+  boxes.push({
+    id: "qr",
+    x: qrX,
+    y: qrY,
+    width: qrSize,
+    height: qrSize,
+  });
+
+  // 8. Sello Semilla en zona segura
+  drawSemillaBadgeSafe(ctx, data, format, boxes);
+
+  return boxes;
+}
+
 /**
  * Renderizador central para cualquiera de los estilos aprobados.
  */
@@ -1556,6 +2040,9 @@ export function drawShareImage(
       break;
     case "catalogo":
       boxes = drawStyleCatalogo(ctx, data, format, options);
+      break;
+    case "navidad":
+      boxes = drawStyleNavidad(ctx, data, format, options);
       break;
     default:
       boxes = drawStyleEtiqueta(ctx, data, format, options);
