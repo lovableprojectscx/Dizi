@@ -136,13 +136,23 @@ describe("F67-P3C · Estilo Navidad en canvas, vigencia 1–25 dic y fallbacks s
     expect(isChristmasStyleActive(new Date("2026-06-15T17:00:00Z"))).toBe(false);
   });
 
-  it("la idea 'Navidad' sugiere el estilo 'navidad' con o sin oferta", () => {
+  it("la idea 'Navidad' sugiere el estilo 'navidad' con o sin oferta; otras fechas mantienen su estilo original", () => {
     const ideas = getUpcomingIdeas(new Date("2026-12-14T17:00:00Z"), 45, 2);
     const navidad = ideas.find((i) => i.title === "Navidad");
     expect(navidad).toBeDefined();
     expect(navidad!.suggestedStyle).toBe("navidad");
     expect(resolveIdeaStyle(navidad!, false)).toBe("navidad");
     expect(resolveIdeaStyle(navidad!, true)).toBe("navidad");
+
+    const sanValentin = getUpcomingIdeas(new Date("2026-02-01T17:00:00Z"), 45, 2).find(
+      (i) => i.title === "San Valentín",
+    );
+    expect(sanValentin?.suggestedStyle).toBe("marco-color");
+
+    const fiestas = getUpcomingIdeas(new Date("2026-07-10T17:00:00Z"), 45, 2).find(
+      (i) => i.title === "Fiestas Patrias",
+    );
+    expect(fiestas?.suggestedStyle).toBe("marco-color");
   });
 
   it("StylePreviewStrip incluye 'Navidad' entre 1–25 dic y lo oculta el 26 dic", () => {
