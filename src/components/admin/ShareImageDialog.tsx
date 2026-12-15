@@ -21,6 +21,7 @@ import {
   Check,
   RefreshCw,
   ArrowLeftRight,
+  Gift,
 } from "lucide-react";
 import {
   Dialog,
@@ -48,7 +49,7 @@ import {
   DEFAULT_PRODUCT_EMOJI,
   type CaptionTemplate,
 } from "@/lib/share-image/caption";
-import { formatIdeaCaptionHeader, type PromoIdea } from "@/lib/promo-ideas";
+import { formatIdeaCaptionHeader, isChristmasStyleActive, type PromoIdea } from "@/lib/promo-ideas";
 import { logShareEvent } from "@/lib/share-image/metrics";
 import type {
   ShareImageData,
@@ -105,6 +106,12 @@ const STYLES_CONFIG: {
     label: "Oferta",
     desc: "Liquidación y ahorro",
     icon: Percent,
+  },
+  {
+    id: "navidad",
+    label: "Navidad",
+    desc: "Especial navideño",
+    icon: Gift,
   },
 ];
 
@@ -184,14 +191,25 @@ export function ShareImageDialog({
     [baseShareData],
   );
 
+  const christmasActive = isChristmasStyleActive();
+  const availableStyles = useMemo(
+    () =>
+      STYLES_CONFIG.filter(
+        (st) => st.id !== "navidad" || christmasActive || initialStyle === "navidad",
+      ),
+    [christmasActive, initialStyle],
+  );
+
   // Sincronizar paso, estilo y opciones de campaña al abrir o cambiar idea
   useEffect(() => {
     if (!open) return;
     setStep("imagen");
     setShowProductSwitcher(false);
-    setStyle(initialStyle ?? "etiqueta");
-    setPromoBadgeText(promoIdea?.imageBadgeText ?? "");
-    setUseIdeaTheme(Boolean(promoIdea?.themeColor));
+    const effectiveInitial = initialStyle ?? "etiqueta";
+    setStyle(effectiveInitial);
+    // En estilo "navidad" la cinta ya dice "🎄 Especial de Navidad", por lo que la etiqueta opcional arranca vacía
+    setPromoBadgeText(effectiveInitial === "navidad" ? "" : (promoIdea?.imageBadgeText ?? ""));
+    setUseIdeaTheme(effectiveInitial !== "navidad" && Boolean(promoIdea?.themeColor));
   }, [open, initialStyle, promoIdea?.id, promoIdea?.imageBadgeText, promoIdea?.themeColor, product?.id]);
 
   // Si el producto no tiene oferta real ni es a consultar y estaba en estilo oferta, pasar a etiqueta
@@ -658,7 +676,7 @@ export function ShareImageDialog({
                   Estilo
                 </label>
                 <div className="grid grid-cols-2 gap-2">
-                  {STYLES_CONFIG.map((st) => {
+                  {availableStyles.map((st) => {
                     const Icon = st.icon;
                     const isOferta = st.id === "oferta";
                     const isOfertaDisabled = isOferta && !shareData.isOnSale && !shareData.isConsultPrice;
@@ -671,7 +689,7 @@ export function ShareImageDialog({
                         disabled={isOfertaDisabled}
                         onClick={() => setStyle(st.id)}
                         title={isOfertaDisabled ? "Disponible solo en productos con descuento" : st.desc}
-                        className={`p-2.5 min-h-[44px] rounded-xl border text-left transition flex items-start gap-2 cursor-pointer ${
+                        className={`p-2 min-h-[44px] rounded-xl border text-left transition flex items-start gap-2 cursor-pointer ${
                           isSelected
                             ? "border-primary bg-primary/10 text-foreground shadow-xs"
                             : isOfertaDisabled
@@ -705,7 +723,7 @@ export function ShareImageDialog({
                   >
                     Etiqueta en la imagen (opcional)
                   </label>
-                  {promoIdea?.themeColor && (
+                  {promoIdea?.themeColor && style !== "navidad" && (
                     <button
                       type="button"
                       data-testid="toggle-idea-theme"

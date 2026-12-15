@@ -201,7 +201,7 @@ export function getPeruPromoDatesForYear(year: number): Array<{
       date: { year, month: 12, day: 25 },
       title: "Navidad",
       advice: "Publica tus regalos desde ya; la gente compra con anticipación.",
-      suggestedStyle: "marco-color",
+      suggestedStyle: "navidad",
       captionTemplate: "especial",
       captionHeaderTemplate: "🎄 Especial de Navidad en {tienda}",
       imageBadgeText: "PROMO NAVIDAD",
@@ -275,6 +275,14 @@ export function formatIdeaCountdown(idea: PromoIdea): string {
   if (idea.daysUntil === 0) return "Hoy";
   if (idea.daysUntil === 1) return "Mañana";
   return `En ${idea.daysUntil} días`;
+}
+
+/**
+ * Indica si el estilo estacional "Navidad" debe estar disponible hoy (del 1 al 25 de diciembre, hora Lima).
+ */
+export function isChristmasStyleActive(now: Date = new Date()): boolean {
+  const { month, day } = getLimaCalendarDate(now);
+  return month === 12 && day >= 1 && day <= 25;
 }
 
 /**

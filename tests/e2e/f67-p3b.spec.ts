@@ -271,12 +271,12 @@ test.describe("F67-P3B · Promociona, Navidad y ShareImageDialog en móvil (390�
     // Elegir iPhone 15 Pro 256GB
     await picker.getByTestId("idea-picker-product-option").filter({ hasText: "iPhone 15 Pro 256GB" }).click();
 
-    // Se abre ShareImageDialog con temática navideña
+    // Se abre ShareImageDialog con estilo "Navidad" seleccionado y etiqueta opcional vacía (F67-P3C)
     const dialog = page.getByTestId("share-image-dialog");
     await expect(dialog).toBeVisible();
     await expect(dialog).toContainText("Imagen para Navidad");
-    await expect(dialog.getByTestId("share-promo-badge-input")).toHaveValue("PROMO NAVIDAD");
-    await expect(dialog.getByTestId("toggle-idea-theme")).toContainText("Diseño Navidad");
+    await expect(dialog.getByRole("button", { name: /^Navidad/i })).toHaveClass(/border-primary/);
+    await expect(dialog.getByTestId("share-promo-badge-input")).toHaveValue("");
 
     // Etiquetas de tamaño limpias (sin 9:16, 4:5, 1:1)
     await expect(dialog.getByRole("button", { name: "Historia", exact: true })).toBeVisible();

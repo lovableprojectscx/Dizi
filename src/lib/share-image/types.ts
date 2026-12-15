@@ -3,7 +3,7 @@
  * @description Tipos e interfaces para el generador de imágenes de estados e historias (F46).
  */
 
-export type ShareImageStyle = "etiqueta" | "editorial" | "marco-color" | "oferta" | "catalogo";
+export type ShareImageStyle = "etiqueta" | "editorial" | "marco-color" | "oferta" | "catalogo" | "navidad";
 
 export type ShareImageFormat = "historia" | "post-ig" | "cuadrada";
 
