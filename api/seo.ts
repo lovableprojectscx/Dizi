@@ -1,6 +1,6 @@
 import fs from "fs";
 import path from "path";
-import { DEFAULT_SUPABASE_URL, SEO_CACHE_CONTROL, renderSeoHtml } from "../functions/_lib/seo-core.js";
+import { DEFAULT_SUPABASE_URL, SEO_CACHE_CONTROL, renderSeoHtml } from "./_lib/seo-core.js";
 
 const SUPABASE_URL =
   process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL || DEFAULT_SUPABASE_URL;

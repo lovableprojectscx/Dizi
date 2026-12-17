@@ -1,4 +1,4 @@
-import { scrapeFacebookPage } from "../_lib/scrape-fb-core";
+import { scrapeFacebookPage } from "../../api/_lib/scrape-fb-core";
 import { applySecurityHeaders } from "../_lib/security-headers";
 
 const CORS_HEADERS: Record<string, string> = {

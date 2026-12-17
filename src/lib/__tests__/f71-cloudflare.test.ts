@@ -7,7 +7,7 @@ import vercelScrapeFbHandler from "../../../api/scrape-fb";
 import { handleCloudflareSeo } from "../../../functions/_lib/seo";
 import { onRequestGet as cfTimeGet } from "../../../functions/api/time";
 import { onRequestGet as cfScrapeFbGet } from "../../../functions/api/scrape-fb";
-import { arrayBufferToBase64 } from "../../../functions/_lib/scrape-fb-core";
+import { arrayBufferToBase64 } from "../../../api/_lib/scrape-fb-core";
 import { SECURITY_HEADERS } from "../../../functions/_lib/security-headers";
 
 const BASE_HTML = fs.readFileSync(path.join(process.cwd(), "index.html"), "utf-8");

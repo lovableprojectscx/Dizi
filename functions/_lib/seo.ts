@@ -1,5 +1,5 @@
 import { applySecurityHeaders } from "./security-headers";
-import { DEFAULT_SUPABASE_URL, SEO_CACHE_CONTROL, renderSeoHtml } from "./seo-core";
+import { DEFAULT_SUPABASE_URL, SEO_CACHE_CONTROL, renderSeoHtml } from "../../api/_lib/seo-core";
 
 export interface CloudflareSeoEnv {
   ASSETS: {

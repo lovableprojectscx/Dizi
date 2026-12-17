@@ -1,4 +1,4 @@
-import { isFacebookHost, scrapeFacebookPage } from "../functions/_lib/scrape-fb-core.js";
+import { isFacebookHost, scrapeFacebookPage } from "./_lib/scrape-fb-core.js";
 
 export { isFacebookHost };
 
