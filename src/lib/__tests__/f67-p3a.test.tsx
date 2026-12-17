@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
@@ -63,6 +63,15 @@ function makeStore(productCount: number, categoryCount = 1): Store {
 }
 
 describe("F67-P3A · Pruebas unitarias de componentes y flujos", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-10T15:00:00Z"));
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it("PDF compact button se desactiva con 0 productos visibles y muestra aviso", () => {
     const emptyStore = makeStore(0, 1);
     const html = renderToStaticMarkup(
