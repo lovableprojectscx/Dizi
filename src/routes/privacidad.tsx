@@ -31,7 +31,7 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 }
 
 function PrivacidadPage() {
-  const lastUpdated = "Mayo 2026";
+  const lastUpdated = "Diciembre 2026";
 
   return (
     <div className="min-h-screen bg-muted/30">
@@ -202,7 +202,7 @@ function PrivacidadPage() {
             <ul className="space-y-1 mt-2">
               {[
                 "Supabase — base de datos y autenticación (supabase.com)",
-                "Vercel — hosting y entrega de la aplicación (vercel.com)",
+                "Cloudflare — hosting y entrega de la aplicación (cloudflare.com)",
               ].map((item, i) => (
                 <li key={i} className="flex items-start gap-2 text-sm">
                   <span className="text-primary font-bold mt-0.5">•</span>

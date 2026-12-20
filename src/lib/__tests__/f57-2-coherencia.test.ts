@@ -114,7 +114,7 @@ describe("F57.2 · Coherencia (Escenarios 1, 2, 3, 4, 5, 6, 7, 8, 12, 13, 15, 16
   // --------------------------------------------------------------------------
   // Escenario 6: /terminos sin "plan gratuito" (salvo mención histórica en §5) y fecha actualizada
   // --------------------------------------------------------------------------
-  it("Escenario 6: /terminos sin 'plan gratuito' (salvo mención histórica en §5), fecha Noviembre 2026 y textos exactos", () => {
+  it("Escenario 6: /terminos sin 'plan gratuito' (salvo mención histórica en §5), fecha actualizada y textos exactos", () => {
     const terminosTsxPath = path.join(repoRoot, "src/routes/terminos.tsx");
     const content = fs.readFileSync(terminosTsxPath, "utf-8");
 
@@ -123,7 +123,7 @@ describe("F57.2 · Coherencia (Escenarios 1, 2, 3, 4, 5, 6, 7, 8, 12, 13, 15, 16
     expect(cleanedContent.toLowerCase()).not.toContain("plan gratuito");
 
     const normalizedContent = content.replace(/\s+/g, " ");
-    expect(content).toContain('lastUpdated = "Noviembre 2026"');
+    expect(content).toContain('lastUpdated = "Diciembre 2026"');
     expect(content).toContain("Etapa de lanzamiento");
     expect(content).toContain("El plan gratuito Semilla deja de ofrecerse");
     expect(normalizedContent).toContain("24 de diciembre de 2026");
