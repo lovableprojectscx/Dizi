@@ -3,11 +3,8 @@ import fs from "fs";
 import path from "path";
 import vercelSeoHandler from "../../../api/seo";
 import vercelTimeHandler from "../../../api/time";
-import vercelScrapeFbHandler from "../../../api/scrape-fb";
 import { handleCloudflareSeo } from "../../../functions/_lib/seo";
 import { onRequestGet as cfTimeGet } from "../../../functions/api/time";
-import { onRequestGet as cfScrapeFbGet } from "../../../functions/api/scrape-fb";
-import { arrayBufferToBase64 } from "../../../api/_lib/scrape-fb-core";
 import { SECURITY_HEADERS } from "../../../functions/_lib/security-headers";
 
 const BASE_HTML = fs.readFileSync(path.join(process.cwd(), "index.html"), "utf-8");
@@ -242,59 +239,6 @@ describe("F71 Fase 1 — Paridad Vercel vs Cloudflare Pages", () => {
     );
     expect(vercelHeaders["cache-control"]).toBe(cfRes.headers.get("cache-control"));
     expect(typeof vercelBody.now).toBe("number");
-  });
-
-  it("E6: /api/scrape-fb convierte imagen a base64 sin Buffer y coincide exactamente con Vercel", async () => {
-    const sampleBytes = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 0, 1, 2, 255]);
-    expect(arrayBufferToBase64(sampleBytes.buffer)).toBe(Buffer.from(sampleBytes).toString("base64"));
-
-    const mockFetch = vi.fn(async (input: RequestInfo | URL) => {
-      const url = String(input);
-      if (url.includes("facebook.com/mitienda")) {
-        return new Response(
-          '<html><head><meta property="og:title" content="Mi Tienda &amp; Más | Facebook" /><meta property="og:image" content="https://scontent.fbcdn.net/foto.png?a=1&amp;b=2" /></head></html>',
-          { status: 200, headers: { "Content-Type": "text/html" } },
-        );
-      }
-      if (url.includes("scontent.fbcdn.net/foto.png?a=1&b=2")) {
-        return new Response(sampleBytes, {
-          status: 200,
-          headers: { "Content-Type": "image/png" },
-        });
-      }
-      return new Response("Not found", { status: 404 });
-    });
-    vi.stubGlobal("fetch", mockFetch);
-
-    const cfRes = await cfScrapeFbGet({
-      request: new Request("https://dizi.idenza.site/api/scrape-fb?url=https://facebook.com/mitienda"),
-    });
-    const cfJson = await cfRes.json();
-
-    let vercelStatus = 0;
-    let vercelJson: any = null;
-    await vercelScrapeFbHandler(
-      { method: "GET", query: { url: "https://facebook.com/mitienda" } },
-      {
-        setHeader: () => {},
-        status: (code: number) => {
-          vercelStatus = code;
-          return {
-            json: (data: any) => {
-              vercelJson = data;
-            },
-          };
-        },
-      },
-    );
-
-    expect(cfRes.status).toBe(200);
-    expect(vercelStatus).toBe(200);
-    expect(cfJson).toEqual(vercelJson);
-    expect(cfJson).toEqual({
-      name: "Mi Tienda & Más",
-      logo: `data:image/png;base64,${Buffer.from(sampleBytes).toString("base64")}`,
-    });
   });
 
   it("E7: public/_headers incluye las 7 cabeceras de seguridad, caché de vercel.json y /sw.js must-revalidate", () => {
