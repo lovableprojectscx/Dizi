@@ -21,6 +21,27 @@ export default defineConfig(({ mode }) => {
       tailwindcss(),
       tsconfigPaths(),
       {
+        name: "dizi-build-meta",
+        transformIndexHtml() {
+          const buildSha =
+            (
+              process.env.CF_PAGES_COMMIT_SHA ||
+              process.env.VERCEL_GIT_COMMIT_SHA ||
+              "local"
+            ).trim() || "local";
+          return [
+            {
+              tag: "meta",
+              attrs: {
+                name: "dizi-build",
+                content: buildSha,
+              },
+              injectTo: "head",
+            },
+          ];
+        },
+      },
+      {
         name: "api-routes-dev-server",
         configureServer(server) {
           server.middlewares.use(async (req, res, next) => {

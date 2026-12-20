@@ -1,17 +1,55 @@
 name: Smoke Producción (Nivel 2)
 
 on:
-  deployment_status:
+  push:
+    branches: [master]
+  schedule:
+    - cron: "0 11 * * *" # Diario a las 6:00 a.m. hora Lima (11:00 UTC)
   workflow_dispatch:
 
 jobs:
+  wait-deploy:
+    name: Esperar publicación en Cloudflare Pages
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Esperar marcador dizi-build en https://dizi.idenza.site (cada 15 s, máx 20 min)
+        shell: bash
+        env:
+          EXPECTED_SHA: ${{ github.sha }}
+          TARGET_URL: https://dizi.idenza.site
+        run: |
+          set -euo pipefail
+          MAX_ATTEMPTS=80
+          SLEEP_SECONDS=15
+          LAST_SEEN="(sin respuesta o sin meta dizi-build)"
+
+          for ((i=1; i<=MAX_ATTEMPTS; i++)); do
+            TS=$(date +%s)
+            HTML=$(curl -sS --max-time 15 -H "Cache-Control: no-cache" "${TARGET_URL}/?_smoke_check=${TS}" || true)
+            SEEN=$(printf '%s' "$HTML" | sed -n 's/.*<meta[[:space:]]\+name="dizi-build"[[:space:]]\+content="\([^"]*\)".*/\1/p' | head -n 1)
+            if [ -n "$SEEN" ]; then
+              LAST_SEEN="$SEEN"
+            fi
+
+            echo "Intento ${i}/${MAX_ATTEMPTS}: esperado=${EXPECTED_SHA} | visto=${LAST_SEEN}"
+            if [ "$SEEN" = "$EXPECTED_SHA" ]; then
+              echo "Producción ya sirve el commit ${EXPECTED_SHA}."
+              exit 0
+            fi
+
+            if [ "$i" -lt "$MAX_ATTEMPTS" ]; then
+              sleep "$SLEEP_SECONDS"
+            fi
+          done
+
+          echo "::error title=Timeout esperando deploy en Cloudflare Pages::Se agotaron 20 minutos sin ver el commit en ${TARGET_URL}. Esperado: ${EXPECTED_SHA} | Último visto: ${LAST_SEEN}"
+          exit 1
+
   smoke-catalogo:
     name: Smoke Catálogo y Landing (solo lectura)
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      (github.event_name == 'deployment_status' &&
-       github.event.deployment_status.state == 'success' &&
-       github.event.deployment.environment == 'Production')
+    needs: wait-deploy
+    if: always() && (needs.wait-deploy.result == 'success' || needs.wait-deploy.result == 'skipped')
     runs-on: ubuntu-latest
 
     steps:
@@ -48,13 +86,10 @@ jobs:
 
   smoke-panel:
     name: Smoke Panel zz-smoke (solo lectura)
-    needs: smoke-catalogo
+    needs: [wait-deploy, smoke-catalogo]
     if: >-
       always() &&
-      (github.event_name == 'workflow_dispatch' ||
-       (github.event_name == 'deployment_status' &&
-        github.event.deployment_status.state == 'success' &&
-        github.event.deployment.environment == 'Production'))
+      (needs.wait-deploy.result == 'success' || needs.wait-deploy.result == 'skipped')
     runs-on: ubuntu-latest
 
     steps:
