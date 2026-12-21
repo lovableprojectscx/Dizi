@@ -3021,7 +3021,7 @@ function ProductsPage() {
 
               {/* F70: Montar únicamente la vista activa (escritorio o móvil) y renderizar por tandas de 30 */}
               {!isMobile ? (
-                <div className="border rounded-xl bg-card overflow-x-auto">
+                <div className="hidden md:block border rounded-xl bg-card overflow-x-auto">
                   <Table>
                     <TableHeader>
                       <TableRow>
@@ -3069,7 +3069,7 @@ function ProductsPage() {
                   </Table>
                 </div>
               ) : (
-                <div className="flex flex-col gap-3">
+                <div className="flex flex-col gap-3 md:hidden">
                   {filteredProducts.length === 0 && (
                     <p className="text-center text-sm text-muted-foreground py-10">
                       No se encontraron productos que coincidan con la búsqueda.
