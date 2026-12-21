@@ -5,7 +5,12 @@
  */
 
 import { ImageIcon } from "lucide-react";
-import { toSupabaseUrl } from "@/lib/image-utils";
+import {
+  getThumbnailUrl,
+  getOriginalImageUrl,
+  handleImageError,
+  toSupabaseUrl,
+} from "@/lib/image-utils";
 import { cn } from "@/lib/utils";
 import type { Product } from "@/lib/types";
 
@@ -47,7 +52,9 @@ export function ProductMosaic({ products }: ProductMosaicProps) {
       className={cn("grid gap-2", gridColsClass)}
     >
       {items.map((product) => {
-        const src = toSupabaseUrl(product.image) || product.image;
+        const thumbSrc = getThumbnailUrl(product.image);
+        const origSrc = getOriginalImageUrl(product.image) || toSupabaseUrl(product.image) || product.image;
+        const src = thumbSrc || origSrc;
         return (
           <div
             key={product.id}
@@ -59,6 +66,7 @@ export function ProductMosaic({ products }: ProductMosaicProps) {
               src={src}
               alt={product.name}
               loading="lazy"
+              onError={(e) => handleImageError(e, [thumbSrc, origSrc, toSupabaseUrl(product.image)])}
               className="h-full w-full object-cover"
             />
           </div>

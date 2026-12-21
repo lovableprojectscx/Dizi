@@ -222,33 +222,62 @@ export function isStoreInactiveCandidate(
 }
 
 let cachedConfig: AppConfigState = { pausaActiva: false, pausaDesde: null, semillaFin: null };
+let cachedConfigAt = 0;
+let inFlightConfigPromise: Promise<AppConfigState> | null = null;
+const APP_CONFIG_TTL_MS = 60 * 1000;
 
 /**
- * Consulta la configuración global de app_config en Supabase con caché en memoria.
+ * Limpia el caché en memoria de app_config (solo para pruebas).
  */
-export async function fetchAppConfig(): Promise<AppConfigState> {
-  try {
-    const { data, error } = await supabase.from("app_config").select("key, value");
-    if (!error && data) {
-      const config: AppConfigState = { pausaActiva: false, pausaDesde: null, semillaFin: null };
-      for (const row of data as any[]) {
-        if (row.key === "pausa_activa") {
-          config.pausaActiva = row.value === true || row.value === "true";
-        }
-        if (row.key === "pausa_desde") {
-          config.pausaDesde = row.value ? String(row.value).replace(/"/g, "") : null;
-        }
-        if (row.key === "semilla_fin") {
-          config.semillaFin = row.value ? String(row.value).replace(/"/g, "") : null;
-        }
-      }
-      cachedConfig = config;
-      return config;
-    }
-  } catch {
-    // Si la tabla aún no existe o hay falla de red, mantiene valor seguro
+export function resetAppConfigCacheForTest(): void {
+  cachedConfig = { pausaActiva: false, pausaDesde: null, semillaFin: null };
+  cachedConfigAt = 0;
+  inFlightConfigPromise = null;
+}
+
+/**
+ * Consulta la configuración global de app_config en Supabase con deduplicación en vuelo y TTL corto.
+ */
+export async function fetchAppConfig(force: boolean = false): Promise<AppConfigState> {
+  if (!force && cachedConfigAt > 0 && Date.now() - cachedConfigAt < APP_CONFIG_TTL_MS) {
+    return cachedConfig;
   }
-  return cachedConfig;
+  if (!force && inFlightConfigPromise) {
+    return inFlightConfigPromise;
+  }
+
+  const promise = (async () => {
+    try {
+      const { data, error } = await supabase.from("app_config").select("key, value");
+      if (!error && data) {
+        const config: AppConfigState = { pausaActiva: false, pausaDesde: null, semillaFin: null };
+        for (const row of data as any[]) {
+          if (row.key === "pausa_activa") {
+            config.pausaActiva = row.value === true || row.value === "true";
+          }
+          if (row.key === "pausa_desde") {
+            config.pausaDesde = row.value ? String(row.value).replace(/"/g, "") : null;
+          }
+          if (row.key === "semilla_fin") {
+            config.semillaFin = row.value ? String(row.value).replace(/"/g, "") : null;
+          }
+        }
+        cachedConfig = config;
+        cachedConfigAt = Date.now();
+        return config;
+      }
+    } catch {
+      // Si la tabla aún no existe o hay falla de red, mantiene valor seguro
+    }
+    return cachedConfig;
+  })().finally(() => {
+    if (inFlightConfigPromise === promise) {
+      inFlightConfigPromise = null;
+    }
+  });
+
+  inFlightConfigPromise = promise;
+  return promise;
 }
 
 /**

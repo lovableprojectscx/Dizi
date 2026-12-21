@@ -11,7 +11,6 @@
 
 import React, { useState, useEffect, useRef, useMemo, useCallback, Suspense } from "react";
 import { Link } from "@tanstack/react-router";
-import QRCode from "qrcode";
 import { toast } from "sonner";
 import { withUtmSource } from "@/lib/category-link";
 import { WhatsAppIcon } from "@/components/icons/WhatsAppIcon";
@@ -39,10 +38,6 @@ import {
 import { cn } from "@/lib/utils";
 import { useApp } from "@/lib/store";
 import type { Store } from "@/lib/types";
-import { prepareCatalogShareData } from "@/lib/share-image/data";
-import { loadCatalogImageAssets } from "@/lib/share-image/assets";
-import { drawShareImage } from "@/lib/share-image/styles";
-import { logShareEvent } from "@/lib/share-image/metrics";
 import { claimTrialRewards } from "@/lib/trial-rewards";
 import { supabase } from "@/lib/supabase";
 
@@ -66,8 +61,12 @@ export function ShareStoreCard({ store, className }: ShareStoreCardProps) {
   const [qrError, setQrError] = useState(false);
   const [qrLoading, setQrLoading] = useState(false);
 
+  const cardRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const assetsRef = useRef<any>(null);
+  const canvasReadyRef = useRef(false);
+  const canvasPromiseRef = useRef<Promise<void> | null>(null);
+  const [isCardVisible, setIsCardVisible] = useState(false);
 
   const origin = typeof window !== "undefined" && window.location?.origin
     ? window.location.origin
@@ -95,16 +94,41 @@ export function ShareStoreCard({ store, className }: ShareStoreCardProps) {
   const has3OrMore = eligibleProducts.length >= 3;
   const hasZeroProducts = visibleProducts.length === 0;
 
-  // Generar QR para el diálogo de QR
+  // F70: Observar visibilidad de la tarjeta para diferir la descarga de share-image/* y fotos del canvas
+  useEffect(() => {
+    if (isCardVisible) return;
+    const node = cardRef.current;
+    if (!node) return;
+    if (typeof IntersectionObserver === "undefined") {
+      setIsCardVisible(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setIsCardVisible(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: "50px" },
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [isCardVisible]);
+
+  // F70: Generar QR bajo demanda (solo al abrir el diálogo QR o reintentar)
   const generateQr = useCallback(() => {
     if (!qrCatalogUrl) return;
     setQrLoading(true);
     setQrError(false);
-    QRCode.toDataURL(qrCatalogUrl, {
-      width: 400,
-      margin: 1,
-      color: { dark: "#0f172a", light: "#ffffff" },
-    })
+    import("qrcode")
+      .then(({ default: QRCode }) =>
+        QRCode.toDataURL(qrCatalogUrl, {
+          width: 400,
+          margin: 1,
+          color: { dark: "#0f172a", light: "#ffffff" },
+        }),
+      )
       .then((url) => {
         setQrDataUrl(url);
         setQrError(false);
@@ -118,25 +142,44 @@ export function ShareStoreCard({ store, className }: ShareStoreCardProps) {
       });
   }, [qrCatalogUrl]);
 
+  // Si cambia el slug/URL de la tienda, invalidar el QR previo
   useEffect(() => {
-    generateQr();
-  }, [generateQr]);
+    setQrDataUrl("");
+    setQrError(false);
+  }, [qrCatalogUrl]);
 
-  // Cargar recursos y dibujar miniatura en canvas (solo cuando hay >= 3 productos)
   useEffect(() => {
-    if (!has3OrMore) return;
-    let active = true;
-    const abortController = new AbortController();
+    if (qrOpen && !qrDataUrl && !qrLoading && !qrError) {
+      generateQr();
+    }
+  }, [qrOpen, qrDataUrl, qrLoading, qrError, generateQr]);
 
-    async function loadThumb() {
-      setLoadingThumb(true);
-      try {
-        const assets = await loadCatalogImageAssets(store, origin, {
-          signal: abortController.signal,
-          qrSize: 260,
-        });
+  // F70: Cargar recursos y dibujar miniatura en canvas bajo demanda (cuando es visible o al tocar Compartir)
+  const ensureCanvasReady = useCallback(
+    async (signal?: AbortSignal) => {
+      if (!has3OrMore) return;
+      if (canvasReadyRef.current) return;
+      if (canvasPromiseRef.current) return canvasPromiseRef.current;
 
-        if (active) {
+      const task = (async () => {
+        setLoadingThumb(true);
+        try {
+          const [{ loadCatalogImageAssets }, { prepareCatalogShareData }, { drawShareImage }] =
+            await Promise.all([
+              import("@/lib/share-image/assets"),
+              import("@/lib/share-image/data"),
+              import("@/lib/share-image/styles"),
+            ]);
+
+          if (signal?.aborted) return;
+
+          const assets = await loadCatalogImageAssets(store, origin, {
+            signal,
+            qrSize: 260,
+          });
+
+          if (signal?.aborted) return;
+
           assetsRef.current = assets;
           const canvas = canvasRef.current;
           if (canvas) {
@@ -144,27 +187,46 @@ export function ShareStoreCard({ store, className }: ShareStoreCardProps) {
             if (ctx) {
               const shareData = prepareCatalogShareData(store, origin);
               drawShareImage(ctx, shareData, "catalogo", "historia", assets);
+              canvasReadyRef.current = true;
             }
           }
+        } catch (err) {
+          if (!signal?.aborted) {
+            console.warn("[ShareStoreCard] Error preparando miniatura:", err);
+          }
+        } finally {
+          if (!signal?.aborted) {
+            setLoadingThumb(false);
+          }
+          canvasPromiseRef.current = null;
         }
-      } catch (err) {
-        console.warn("[ShareStoreCard] Error preparando miniatura:", err);
-      } finally {
-        if (active) setLoadingThumb(false);
-      }
-    }
+      })();
 
-    loadThumb();
+      canvasPromiseRef.current = task;
+      return task;
+    },
+    [store, origin, has3OrMore],
+  );
 
+  // Reiniciar estado de canvas si cambia la tienda o productos elegibles
+  useEffect(() => {
+    canvasReadyRef.current = false;
+    canvasPromiseRef.current = null;
+  }, [store, origin, eligibleProducts.length, has3OrMore]);
+
+  useEffect(() => {
+    if (!has3OrMore || !isCardVisible) return;
+    const abortController = new AbortController();
+    void ensureCanvasReady(abortController.signal);
     return () => {
-      active = false;
       abortController.abort();
     };
-  }, [store, origin, eligibleProducts.length, has3OrMore]);
+  }, [has3OrMore, isCardVisible, ensureCanvasReady]);
 
   // Acciones posteriores a compartir: métrica en share_events y claim de logros Pro
   const triggerPostShareActions = async () => {
     try {
+      const { logShareEvent } = await import("@/lib/share-image/metrics");
       await logShareEvent(supabase, {
         storeId: store.id,
         productId: null,
@@ -214,6 +276,8 @@ export function ShareStoreCard({ store, className }: ShareStoreCardProps) {
 
     try {
       if (has3OrMore) {
+        // Asegurar que el canvas esté dibujado incluso si el usuario tocó Compartir antes de hacerse visible
+        await ensureCanvasReady();
         // Compartir imagen + texto + link
         const canvas = canvasRef.current;
         let blob: Blob | null = null;
@@ -305,6 +369,7 @@ export function ShareStoreCard({ store, className }: ShareStoreCardProps) {
 
   return (
     <Card
+      ref={cardRef}
       className={cn("border border-border/80 rounded-2xl bg-card shadow-xs overflow-hidden", className)}
       data-testid="share-store-card"
     >

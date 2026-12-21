@@ -72,7 +72,6 @@ import { CLOCK_SKEW_THRESHOLD_MS, checkClockSkew, getClockSkewState, subscribeCl
 import { SAVE_ERROR_MESSAGES } from "@/lib/save-errors";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
-import { validatePhone } from "@/lib/phone";
 import { DIZI_SUPPORT_PHONE, buildWaUrl } from "@/lib/whatsapp";
 
 /**
@@ -195,7 +194,49 @@ function AdminLayout() {
   const showSemillaNotice = store ? shouldShowSemillaNotice(store, appConfig) : false;
   const semillaFinFormatted = formatSemillaFin(appConfig);
   const semillaDaysLeft = daysUntilSemillaFin(appConfig);
-  const isPhoneValid = store ? validatePhone(store.countryIso || "PE", store.phone).ok : true;
+  const [isPhoneValid, setIsPhoneValid] = useState(true);
+
+  // F70: Cargar libphonenumber bajo demanda después de montar el panel (una sola regla: validatePhone)
+  useEffect(() => {
+    if (!store) {
+      setIsPhoneValid(true);
+      return;
+    }
+    let cancelled = false;
+    const countryIso = store.countryIso || "PE";
+    const phone = store.phone;
+    const runValidation = () => {
+      void import("@/lib/phone")
+        .then(({ validatePhone }) => {
+          if (!cancelled) {
+            setIsPhoneValid(validatePhone(countryIso, phone).ok);
+          }
+        })
+        .catch(() => {
+          // Si falla la carga del chunk, no mostrar falso banner rojo
+        });
+    };
+
+    const ric = (window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    }).requestIdleCallback;
+    const cic = (window as Window & { cancelIdleCallback?: (id: number) => void }).cancelIdleCallback;
+
+    if (typeof ric === "function") {
+      const idleId = ric(runValidation, { timeout: 1500 });
+      return () => {
+        cancelled = true;
+        cic?.(idleId);
+      };
+    }
+
+    const timerId = window.setTimeout(runValidation, 300);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timerId);
+    };
+  }, [store?.id, store?.countryIso, store?.phone]);
 
   // F69: Precargar el flyer apenas monta el panel si la tienda podría ser elegible
   const shouldPreloadBono = shouldPreloadBonoNavideno(store, appConfig, {
