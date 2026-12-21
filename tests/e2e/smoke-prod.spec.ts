@@ -28,6 +28,7 @@ function isWatchedOrigin(url: string): boolean {
   return (
     url.includes("dizi.idenza.site") ||
     url.includes(".supabase.co") ||
+    url.includes(".pages.dev") ||
     url.includes(".vercel.app")
   );
 }

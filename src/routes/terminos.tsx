@@ -44,7 +44,7 @@ function Bullets({ items }: { items: string[] }) {
 }
 
 function TerminosPage() {
-  const lastUpdated = "Noviembre 2026";
+  const lastUpdated = "Diciembre 2026";
 
   return (
     <div className="min-h-screen bg-muted/30">
@@ -295,7 +295,7 @@ function TerminosPage() {
               Trabajamos para que Dizi esté disponible de forma continua, pero{" "}
               <strong>no garantizamos un funcionamiento libre de interrupciones</strong>. El servicio
               se apoya en proveedores de infraestructura externos (Supabase para base de datos y
-              almacenamiento, Vercel para el alojamiento) y depende de WhatsApp para el flujo de
+              almacenamiento, Cloudflare para el alojamiento) y depende de WhatsApp para el flujo de
               pedidos. Una falla o un cambio de política en cualquiera de ellos puede afectar
               temporalmente el servicio.
             </p>
