@@ -36,6 +36,12 @@ import {
 } from "@/lib/product-form";
 import { ProductConflictError } from "@/lib/product-sync";
 import { resolveFilteredSwapIndices } from "@/lib/product-order";
+import {
+  PRODUCTS_PAGE_SIZE,
+  getNextVisibleCount,
+  sliceVisibleProducts,
+} from "@/lib/product-list-window";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { ImageUploadGuided } from "@/components/admin/ImageUploadGuided";
 import { Button } from "@/components/ui/button";
 import {
@@ -2047,6 +2053,10 @@ function ProductsPage() {
   // Buscador y filtro de productos para el administrador
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCategoryFilter, setSelectedCategoryFilter] = useState<string>("all");
+  const isMobile = useIsMobile();
+  const [visibleCount, setVisibleCount] = useState(PRODUCTS_PAGE_SIZE);
+  const loadMoreSentinelRef = useRef<HTMLDivElement | null>(null);
+  const prevFilterKeyRef = useRef("");
 
   const filteredProducts = useMemo(() => {
     if (!store?.products) return [];
@@ -2061,6 +2071,47 @@ function ProductsPage() {
       return matchesSearch && matchesCategory;
     });
   }, [store?.products, searchQuery, selectedCategoryFilter]);
+
+  // F70: Al cambiar búsqueda o filtro de categoría, volver a la tanda inicial (30) y arriba.
+  // No se reinicia al editar, ocultar, duplicar, crear o reordenar productos.
+  useEffect(() => {
+    const nextKey = `${searchQuery}\0${selectedCategoryFilter}`;
+    if (prevFilterKeyRef.current !== "" && prevFilterKeyRef.current !== nextKey) {
+      setVisibleCount(PRODUCTS_PAGE_SIZE);
+      if (typeof window !== "undefined") {
+        window.scrollTo({ top: 0 });
+      }
+    }
+    prevFilterKeyRef.current = nextKey;
+  }, [searchQuery, selectedCategoryFilter]);
+
+  const windowedProducts = useMemo(
+    () => sliceVisibleProducts(filteredProducts, visibleCount),
+    [filteredProducts, visibleCount]
+  );
+
+  const hasMoreVisibleProducts = windowedProducts.length < filteredProducts.length;
+
+  useEffect(() => {
+    if (!hasMoreVisibleProducts) return;
+    const sentinel = loadMoreSentinelRef.current;
+    if (!sentinel) return;
+    if (typeof IntersectionObserver === "undefined") {
+      setVisibleCount(filteredProducts.length);
+      return;
+    }
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setVisibleCount((prev) => getNextVisibleCount(prev, filteredProducts.length));
+        }
+      },
+      { rootMargin: "300px" }
+    );
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [hasMoreVisibleProducts, filteredProducts.length, isMobile]);
 
   const categoryMap = useMemo(() => {
     const map = new Map<string, { label: string; iconKey?: string }>();
@@ -2968,83 +3019,93 @@ function ProductsPage() {
                 </div>
               )}
 
-              {/* Tabla desktop */}
-              <div className="hidden md:block border rounded-xl bg-card overflow-x-auto">
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead className="w-16">Foto</TableHead>
-                      <TableHead>Nombre</TableHead>
-                      <TableHead>Precio</TableHead>
-                      <TableHead>Categoría</TableHead>
-                      <TableHead>Visible</TableHead>
-                      <TableHead className="w-24">Orden</TableHead>
-                      <TableHead className="text-right">Acciones</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {filteredProducts.map((p, idx) => {
-                      const catInfo = categoryMap.get(p.categoryId) || { label: "Sin categoría", iconKey: "" };
-                      return (
-                        <ProductTableRow
-                          key={p.id}
-                          p={p}
-                          idx={idx}
-                          totalCount={filteredProducts.length}
-                          storeModel={store.model}
-                          storeNiche={store.niche}
-                          categoryLabel={catInfo.label}
-                          categoryIconKey={catInfo.iconKey}
-                          onEdit={handleOpenEdit}
-                          onDelete={handleConfirmDelete}
-                          onToggle={handleToggleVisible}
-                          onSwap={handleSwapOrder}
-                          onShare={handleOpenShare}
-                        />
-                      );
-                    })}
-                    {filteredProducts.length === 0 && (
+              {/* F70: Montar únicamente la vista activa (escritorio o móvil) y renderizar por tandas de 30 */}
+              {!isMobile ? (
+                <div className="border rounded-xl bg-card overflow-x-auto">
+                  <Table>
+                    <TableHeader>
                       <TableRow>
-                        <TableCell
-                          colSpan={7}
-                          className="text-center text-sm text-muted-foreground py-10"
-                        >
-                          No se encontraron productos que coincidan con la búsqueda.
-                        </TableCell>
+                        <TableHead className="w-16">Foto</TableHead>
+                        <TableHead>Nombre</TableHead>
+                        <TableHead>Precio</TableHead>
+                        <TableHead>Categoría</TableHead>
+                        <TableHead>Visible</TableHead>
+                        <TableHead className="w-24">Orden</TableHead>
+                        <TableHead className="text-right">Acciones</TableHead>
                       </TableRow>
-                    )}
-                  </TableBody>
-                </Table>
-              </div>
+                    </TableHeader>
+                    <TableBody>
+                      {windowedProducts.map((p, idx) => {
+                        const catInfo = categoryMap.get(p.categoryId) || { label: "Sin categoría", iconKey: "" };
+                        return (
+                          <ProductTableRow
+                            key={p.id}
+                            p={p}
+                            idx={idx}
+                            totalCount={filteredProducts.length}
+                            storeModel={store.model}
+                            storeNiche={store.niche}
+                            categoryLabel={catInfo.label}
+                            categoryIconKey={catInfo.iconKey}
+                            onEdit={handleOpenEdit}
+                            onDelete={handleConfirmDelete}
+                            onToggle={handleToggleVisible}
+                            onSwap={handleSwapOrder}
+                            onShare={handleOpenShare}
+                          />
+                        );
+                      })}
+                      {filteredProducts.length === 0 && (
+                        <TableRow>
+                          <TableCell
+                            colSpan={7}
+                            className="text-center text-sm text-muted-foreground py-10"
+                          >
+                            No se encontraron productos que coincidan con la búsqueda.
+                          </TableCell>
+                        </TableRow>
+                      )}
+                    </TableBody>
+                  </Table>
+                </div>
+              ) : (
+                <div className="flex flex-col gap-3">
+                  {filteredProducts.length === 0 && (
+                    <p className="text-center text-sm text-muted-foreground py-10">
+                      No se encontraron productos que coincidan con la búsqueda.
+                    </p>
+                  )}
+                  {windowedProducts.map((p, idx) => {
+                    const catInfo = categoryMap.get(p.categoryId) || { label: "Sin categoría", iconKey: "" };
+                    return (
+                      <ProductMobileCard
+                        key={p.id}
+                        p={p}
+                        idx={idx}
+                        totalCount={filteredProducts.length}
+                        storeModel={store.model}
+                        storeNiche={store.niche}
+                        categoryLabel={catInfo.label}
+                        categoryIconKey={catInfo.iconKey}
+                        onEdit={handleOpenEdit}
+                        onDelete={handleConfirmDelete}
+                        onToggle={handleToggleVisible}
+                        onSwap={handleSwapOrder}
+                        onShare={handleOpenShare}
+                      />
+                    );
+                  })}
+                </div>
+              )}
 
-              {/* Cards móvil */}
-              <div className="flex flex-col gap-3 md:hidden">
-                {filteredProducts.length === 0 && (
-                  <p className="text-center text-sm text-muted-foreground py-10">
-                    No se encontraron productos que coincidan con la búsqueda.
-                  </p>
-                )}
-                {filteredProducts.map((p, idx) => {
-                  const catInfo = categoryMap.get(p.categoryId) || { label: "Sin categoría", iconKey: "" };
-                  return (
-                    <ProductMobileCard
-                      key={p.id}
-                      p={p}
-                      idx={idx}
-                      totalCount={filteredProducts.length}
-                      storeModel={store.model}
-                      storeNiche={store.niche}
-                      categoryLabel={catInfo.label}
-                      categoryIconKey={catInfo.iconKey}
-                      onEdit={handleOpenEdit}
-                      onDelete={handleConfirmDelete}
-                      onToggle={handleToggleVisible}
-                      onSwap={handleSwapOrder}
-                      onShare={handleOpenShare}
-                    />
-                  );
-                })}
-              </div>
+              {hasMoreVisibleProducts && (
+                <div
+                  ref={loadMoreSentinelRef}
+                  data-testid="products-load-more-sentinel"
+                  aria-hidden="true"
+                  className="h-2 w-full"
+                />
+              )}
             </>
           )}
         </TabsContent>
