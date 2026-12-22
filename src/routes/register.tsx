@@ -173,7 +173,12 @@ function RegisterPage() {
         if (!parsed?.id || !parsed?.slug) return;
         const { data } = await supabase.auth.getSession();
         if (cancelled || !data?.session) return;
-        navigate({ to: "/admin/productos", search: { bienvenida: 1, modo: "fotos" } as any });
+        window.sessionStorage.removeItem(JUST_CREATED_KEY);
+        navigate({
+          to: "/admin/productos",
+          search: { bienvenida: 1, modo: "fotos" } as any,
+          replace: true,
+        });
       } catch {
         // Ignorar si sessionStorage no está disponible o JSON inválido
       }

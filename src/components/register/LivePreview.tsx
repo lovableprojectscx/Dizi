@@ -139,7 +139,12 @@ export default function LivePreview({
             transform: `scale(${scale})`,
           }}
         >
-          <PublicCatalog store={previewStore} mode="catalog" isMockup={true} />
+          {/* Remate #1: solo en vista compacta celular ocultamos recomendados para que se vean los productos en 238px */}
+          <PublicCatalog
+            store={{ ...previewStore, showFeatured: false }}
+            mode="catalog"
+            isMockup={true}
+          />
         </div>
 
         {showWhatsappButton && (

@@ -46,6 +46,7 @@ export function FirstSessionProgress({
   const inertWrapperRef = useRef<HTMLDivElement | null>(null);
   const [previewReady, setPreviewReady] = useState(false);
   const [frameWidth, setFrameWidth] = useState(328);
+  const [scaledContentHeight, setScaledContentHeight] = useState<number | null>(null);
 
   const isComplete = publishedCount >= targetCount;
   const clampedCount = Math.min(publishedCount, targetCount);
@@ -206,11 +207,25 @@ export function FirstSessionProgress({
     await handleCopyAndLog();
   };
 
-  if (typeof document === "undefined") return null;
-
-  // Escala compacta para que portada + primer producto (foto, nombre, precio) se vean completos sin deslizar
   const baseRenderWidth = 390;
   const scaleFactor = Math.min(1, frameWidth / baseRenderWidth);
+
+  // Medir altura real sin escala para que el contenedor escalado no deje espacio blanco abajo (Remate #2)
+  useEffect(() => {
+    const el = inertWrapperRef.current;
+    if (!el) return;
+    const updateHeight = () => {
+      const h = el.scrollHeight || el.offsetHeight;
+      if (h > 0) setScaledContentHeight(Math.ceil(h * scaleFactor));
+    };
+    updateHeight();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(updateHeight);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [scaleFactor, store.products.length, previewReady]);
+
+  if (typeof document === "undefined") return null;
 
   const content = (
     <div
@@ -262,7 +277,7 @@ export function FirstSessionProgress({
           </a>
         </div>
 
-        {/* Vista previa real: contenedor `inert` + capa <a> hermana (sin enlaces anidados) */}
+        {/* Vista previa real: <a> hermano DENTRO del scroll para permitir deslizar y tocar sin huecos (Remate #2) */}
         <div
           ref={previewFrameRef}
           className="rounded-2xl border border-border bg-card shadow-sm overflow-hidden flex-1 min-h-[320px] max-h-[480px] relative"
@@ -274,34 +289,39 @@ export function FirstSessionProgress({
             className="f73-progress-preview w-full h-full overflow-y-auto overscroll-contain touch-pan-y"
           >
             <div
-              ref={inertWrapperRef}
-              className="origin-top-left pointer-events-none select-none"
-              style={{
-                width: `${baseRenderWidth}px`,
-                transform: `scale(${scaleFactor})`,
-              }}
+              className="relative w-full"
+              style={scaledContentHeight ? { height: `${scaledContentHeight}px` } : undefined}
             >
-              <Suspense
-                fallback={
-                  <div className="flex items-center justify-center h-[320px] text-sm text-muted-foreground">
-                    Cargando tu catálogo...
-                  </div>
-                }
+              <div
+                ref={inertWrapperRef}
+                className="origin-top-left pointer-events-none select-none"
+                style={{
+                  width: `${baseRenderWidth}px`,
+                  transform: `scale(${scaleFactor})`,
+                }}
               >
-                <LazyPublicCatalog store={store} mode="catalog" isMockup={true} />
-              </Suspense>
+                <Suspense
+                  fallback={
+                    <div className="flex items-center justify-center h-[320px] text-sm text-muted-foreground">
+                      Cargando tu catálogo...
+                    </div>
+                  }
+                >
+                  <LazyPublicCatalog store={store} mode="catalog" isMockup={true} />
+                </Suspense>
+              </div>
+
+              {/* Enlace hermano que cubre todo el contenido escalado: tocar abre la tienda, deslizar mueve el scroll */}
+              <a
+                href={publicUrl}
+                target="_blank"
+                rel="noreferrer"
+                data-testid="first-session-preview-link"
+                aria-label="Abrir mi tienda en otra pestaña"
+                className="absolute inset-0 z-10 cursor-pointer"
+              />
             </div>
           </div>
-
-          {/* Enlace hermano (NO envuelve PublicCatalog) */}
-          <a
-            href={publicUrl}
-            target="_blank"
-            rel="noreferrer"
-            data-testid="first-session-preview-link"
-            aria-label="Abrir mi tienda en otra pestaña"
-            className="absolute inset-0 z-10 cursor-pointer"
-          />
         </div>
 
         {/* RF-73.20: Botones según cantidad (1-4 vs 5+), NUNCA dos naranjas */}
