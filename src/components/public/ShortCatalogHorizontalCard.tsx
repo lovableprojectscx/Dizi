@@ -8,7 +8,7 @@ import {
   handleImageError,
   NO_IMAGE_PLACEHOLDER,
 } from "@/lib/image-utils";
-import { getOfferBadgeText } from "@/lib/products";
+import { getOfferBadgeText } from "@/lib/discount";
 import type { PhotoAspect } from "@/lib/photo-format";
 import type { Product, Store } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -69,10 +69,10 @@ export const ShortCatalogHorizontalCard: React.FC<ShortCatalogHorizontalCardProp
   const hasDiscount = Boolean(
     p.isOnSale && p.originalPrice && p.price && p.originalPrice > p.price,
   );
-  const variantCount = Array.isArray(p.variants) ? p.variants.length : 0;
+  const variantCount = Array.isArray(p.variations) ? p.variations.length : 0;
   const variantSummary =
     variantCount > 0
-      ? p.variants!
+      ? p.variations!
           .slice(0, 3)
           .map((v) => v.name)
           .filter(Boolean)

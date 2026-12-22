@@ -6761,7 +6761,7 @@ export function PublicCatalog({
                   {(() => {
                     const gridProducts =
                       activeCat === "all"
-                        ? (!isNarrowing
+                        ? (!isNarrowing && !shortLayout.hideCarouselAll
                             ? filtered.filter(
                                 (p) =>
                                   !(
@@ -7654,7 +7654,7 @@ export function PublicCatalog({
                       {(() => {
                         const gridProducts =
                           activeCat === "all"
-                            ? (!isNarrowing
+                            ? (!isNarrowing && !shortLayout.hideCarouselAll
                                 ? filtered.filter(
                                     (p) =>
                                       !(
@@ -8584,7 +8584,7 @@ export function PublicCatalog({
                   {(() => {
                     const gridProducts =
                       activeCat === "all"
-                        ? (!isNarrowing
+                        ? (!isNarrowing && !shortLayout.hideCarouselAll
                             ? filtered.filter(
                                 (p) =>
                                   !(

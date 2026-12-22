@@ -426,9 +426,10 @@ export function buildPreviewStore({
     showFeatured: true,
     showDiscountPct: false,
     showDiziBranding: false,
-    createdAt: "2026-11-18T00:00:00.000Z",
+    createdAt: new Date().toISOString(),
     whatsappClicks: 0,
     categories: [{ id: "preview_cat_1", name: "Catálogo" }],
     products: getPreviewProductsForRubro(defaults.rubro.id),
+    totalProductsCount: getPreviewProductsForRubro(defaults.rubro.id).length,
   };
 }

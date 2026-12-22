@@ -137,7 +137,13 @@ export default function LivePreview({
             margin-top: 6px !important;
             margin-bottom: 4px !important;
             min-height: 68px !important;
+            max-height: 82px !important;
             padding: 8px 12px !important;
+          }
+          .f53-compact-preview [data-testid="brand-cover"] img,
+          .f53-compact-preview [data-testid="brand-cover"] > div.rounded-full {
+            width: 48px !important;
+            height: 48px !important;
           }
           .f53-compact-preview main,
           .f53-compact-preview [data-testid="catalog-main"],
