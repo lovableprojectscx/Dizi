@@ -315,7 +315,8 @@ test.describe("F53 · Registro en slides con vista previa en vivo (Escenarios 1 
     await expect(page.getByTestId("celebration-store-link")).toContainText(
       /Tu link:\s*dizi\.idenza\.site\/t\/floreria-maria/,
     );
-    await expect(page.getByText("Puedes cambiarlo cuando quieras en Configuración")).toBeVisible();
+    await expect(page.getByTestId("celebration-choose-5-photos-btn")).toBeVisible();
+    await expect(page.getByTestId("celebration-go-admin-btn")).toBeVisible();
     await expect(page.getByTestId("preview-test-mode-banner")).toHaveCount(0);
     await expect(page.getByTestId("celebration-preview-notice")).toHaveCount(0);
     await expect(page.getByText(/Tienda creada con éxito/i)).toHaveCount(0);
@@ -505,7 +506,7 @@ test.describe("F53 · Registro en slides con vista previa en vivo (Escenarios 1 
     await page.getByRole("button", { name: /crear mi catálogo/i }).click();
 
     await expect(page.getByTestId("register-celebration-slide")).toBeVisible({ timeout: 10000 });
-    await expect(page.getByText(/Activar plan por WhatsApp/i)).toBeVisible();
+    await expect(page.getByTestId("celebration-invite-line")).toContainText("Plan Catálogo Pro");
 
     expect(tracker.storeUpdateBodies[0]?.signup_utm).toBe("tiktok");
     expect(tracker.storeUpdateBodies[0]?.referred_by).toBe("AMIGO26");
@@ -601,15 +602,10 @@ test.describe("F53 · Registro en slides con vista previa en vivo (Escenarios 1 
     await expect(page.getByTestId("celebration-store-link")).toContainText(
       /Tu link:\s*dizi\.idenza\.site\/t\/floreria-maria/,
     );
-    // El emoji 🎉 debe quedar en la misma línea que "en línea!" (sin quedar solo en una línea)
-    const nowrapRects = await page
-      .locator('[data-testid="register-celebration-slide"] h1 .whitespace-nowrap')
-      .evaluate((el) => {
-        const range = document.createRange();
-        range.selectNodeContents(el);
-        return range.getClientRects().length;
-      });
-    expect(nowrapRects).toBe(1);
+    // RF-73.16: el título muestra el nombre de la tienda creada de forma clara
+    await expect(page.locator('[data-testid="register-celebration-slide"] h1').first()).toContainText(
+      /Florería María ya está creada!/i,
+    );
     await saveCaptura(page, "f53-p6-celebracion-1280px.png", true);
   });
 

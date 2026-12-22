@@ -2,6 +2,8 @@ import { test, expect, type Page } from "@playwright/test";
 import fs from "node:fs";
 import path from "node:path";
 
+test.use({ serviceWorkers: "block" });
+
 const SUPA_HOST = "zkqzdwxjthjdjchimmds.supabase.co";
 const STORE_ID = "00000000-0000-4000-8000-00000000f73a";
 const USER_ID = "00000000-0000-4000-8000-00000000f73b";
@@ -315,8 +317,11 @@ test.describe("F73-A Cierre · A1-A5 y B1-B4", () => {
     await page.locator("#acceptTerms").check();
     await page.getByRole("button", { name: /crear mi catálogo/i }).click();
 
-    await expect(page.getByTestId("brand-cover")).toBeVisible({ timeout: 15000 });
-    const margins = await page.getByTestId("brand-cover").evaluate((el) => {
+    const celebration = page.getByTestId("register-celebration-slide");
+    await expect(celebration).toBeVisible({ timeout: 15000 });
+    const brandCover = celebration.getByTestId("brand-cover");
+    await expect(brandCover).toBeVisible({ timeout: 15000 });
+    const margins = await brandCover.evaluate((el) => {
       const s = getComputedStyle(el);
       return { left: s.marginLeft, right: s.marginRight };
     });

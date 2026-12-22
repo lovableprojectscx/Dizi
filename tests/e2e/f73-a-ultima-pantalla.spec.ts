@@ -2,6 +2,8 @@ import { test, expect, type Page } from "@playwright/test";
 import fs from "node:fs";
 import path from "node:path";
 
+test.use({ serviceWorkers: "block" });
+
 const SUPA_HOST = "zkqzdwxjthjdjchimmds.supabase.co";
 const STORE_ID = "00000000-0000-4000-8000-00000000f73a";
 const USER_ID = "00000000-0000-4000-8000-00000000f73b";

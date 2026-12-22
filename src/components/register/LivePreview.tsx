@@ -119,11 +119,13 @@ export default function LivePreview({
 
   if (compact) {
     const scale = compactWidth / 360;
+    const compactHeight = Math.round(256 * scale);
     return (
       <div
         ref={compactRef}
         data-testid="live-preview-compact"
-        className="f53-live-preview f53-compact-preview relative w-full h-[238px] rounded-2xl border border-[#312E81]/18 bg-white overflow-hidden shadow-sm pointer-events-none select-none"
+        className="f53-live-preview f53-compact-preview relative w-full rounded-2xl border border-[#312E81]/18 bg-white overflow-hidden shadow-sm pointer-events-none select-none"
+        style={{ height: `${compactHeight}px` }}
       >
         <style>{`
           ${placeholderCss}
@@ -131,6 +133,34 @@ export default function LivePreview({
           .f53-compact-preview div.flex.gap-2:has(input),
           .f53-compact-preview div.relative:has(> input),
           .f53-compact-preview div.space-y-3:has(> .overflow-x-auto) { display: none !important; }
+          .f53-compact-preview [data-testid="brand-cover"] {
+            margin-top: 6px !important;
+            margin-bottom: 4px !important;
+            min-height: 68px !important;
+            padding: 8px 12px !important;
+          }
+          .f53-compact-preview main,
+          .f53-compact-preview [data-testid="catalog-main"],
+          .f53-compact-preview section {
+            padding-top: 2px !important;
+            margin-top: 0 !important;
+          }
+          .f53-compact-preview h2,
+          .f53-compact-preview h3 {
+            margin-top: 2px !important;
+            margin-bottom: 4px !important;
+          }
+          .f53-compact-preview .pt-6,
+          .f53-compact-preview .pt-8,
+          .f53-compact-preview .mt-6,
+          .f53-compact-preview .mt-8,
+          .f53-compact-preview .py-4,
+          .f53-compact-preview .py-5,
+          .f53-compact-preview .py-6 {
+            padding-top: 4px !important;
+            padding-bottom: 4px !important;
+            margin-top: 4px !important;
+          }
         `}</style>
         <div
           className="origin-top-left"

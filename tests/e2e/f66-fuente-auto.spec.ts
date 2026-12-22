@@ -349,30 +349,16 @@ test.describe("F66 PR 3 — WhatsApp automático, QR decodificado y bloque Opcio
 
     await expect(page.getByTestId("register-celebration-slide")).toBeVisible({ timeout: 10000 });
 
-    const waBtn = page.getByRole("link", { name: "Enviar por WhatsApp" });
-    await expect(waBtn).toBeVisible();
-    const href = await waBtn.getAttribute("href");
-    expect(href).toBeTruthy();
-    const waUrl = new URL(href!);
-    expect(waUrl.hostname).toBe("wa.me");
-    const waText = waUrl.searchParams.get("text") || "";
-    expect(waText).toContain("/t/miel-andina?utm_source=whatsapp");
-
-    // Interceptar clic sin abrir WhatsApp real (popup abortado)
-    const [popup] = await Promise.all([
-      page.waitForEvent("popup").catch(() => null),
-      waBtn.click(),
-    ]);
-    if (popup) await popup.close();
-    expect(interceptedWaUrl || href).toContain("wa.me");
-
-    // Botón genérico "Compartir mi link" NO lleva utm_source
-    await page.getByRole("button", { name: "Compartir mi link" }).click();
+    // RF-73.16 / RF-73.17a: la última pantalla ya no tiene botón 'Enviar por WhatsApp'
+    // y tocar el link copia la URL limpia sin utm_source.
+    await expect(page.getByRole("link", { name: "Enviar por WhatsApp" })).toHaveCount(0);
+    await page.getByTestId("celebration-store-link").click();
     const writes: string[] = await page.evaluate(() =>
       JSON.parse(window.localStorage.getItem("dizi_clipboard_writes") || "[]"),
     );
     expect(writes.at(-1)).toMatch(/\/t\/miel-andina$/);
     expect(writes.at(-1)).not.toContain("utm_source");
+    expect(interceptedWaUrl).toBeNull();
   });
 
   test("2. Inicio (ShareStoreCard): 'Enviar por WhatsApp' con utm_source=whatsapp, Link limpio y QR decodificado con utm_source=qr", async ({

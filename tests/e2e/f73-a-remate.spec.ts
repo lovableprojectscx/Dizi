@@ -2,6 +2,8 @@ import { test, expect, type Page } from "@playwright/test";
 import fs from "node:fs";
 import path from "node:path";
 
+test.use({ serviceWorkers: "block" });
+
 const SUPA_HOST = "zkqzdwxjthjdjchimmds.supabase.co";
 const STORE_ID = "00000000-0000-4000-8000-00000000f73a";
 const USER_ID = "00000000-0000-4000-8000-00000000f73b";
@@ -18,16 +20,17 @@ const DEMO_FILES = [
 const DEMO_BUFFERS = DEMO_FILES.map((name) => fs.readFileSync(path.join(DEMO_IMG_DIR, name)));
 const DEMO_PATHS = DEMO_FILES.map((name) => `/images/demos/boutique-demo/${name}`);
 
-const DESIGNS_9 = [
+const DESIGNS_10 = [
   "grid",
   "vitrina",
   "arch",
   "overlay",
   "diagonal",
-  "editorial",
   "bite",
   "nature",
   "bloom_general",
+  "perfil",
+  "editorial",
 ];
 
 const RUBROS_12 = [
@@ -277,12 +280,20 @@ async function waitForRealImages(page: Page, selector: string) {
       async () =>
         page.evaluate((sel) => {
           const imgs = Array.from(document.querySelectorAll<HTMLImageElement>(`${sel} img`));
-          return imgs.length > 0 && imgs.every((img) => img.complete && img.naturalWidth > 0);
+          if (imgs.length === 0) return "no-imgs";
+          const hasSinFoto = imgs.some((img) => {
+            const src = img.currentSrc || img.getAttribute("src") || "";
+            return src.includes("sin-foto.svg") || src.includes("sin-foto");
+          });
+          if (hasSinFoto) return "sin-foto-src";
+          return imgs.every((img) => img.complete && img.naturalWidth > 0) ? "ok" : "loading";
         }, selector),
       { timeout: 15000 },
     )
-    .toBe(true);
-  await page.waitForTimeout(300);
+    .toBe("ok");
+  await page.waitForTimeout(250);
+  const sinFotoCount = await page.locator(selector).getByText("Sin foto").count();
+  expect(sinFotoCount).toBe(0);
 }
 
 test.describe("F73-A Remate", () => {
@@ -346,9 +357,10 @@ test.describe("F73-A Remate", () => {
     expect(remainingKey).toBeNull();
   });
 
-  test("Remate #5: 9 diseños con 1 producto a 360×800 en lámina compuesta", async ({ page }) => {
+  test("Remate #5: 10 diseños (incl. perfil y editorial) con 1 producto a 360×800 en lámina compuesta", async ({ page }) => {
+    test.setTimeout(90000);
     const tiles: Array<{ label: string; buf: Buffer }> = [];
-    for (const model of DESIGNS_9) {
+    for (const model of DESIGNS_10) {
       await page.setViewportSize({ width: 360, height: 800 });
       await page.evaluate(() => window.sessionStorage.clear()).catch(() => undefined);
       await mountMocks(page, { existingCount: 0, model });
@@ -363,10 +375,11 @@ test.describe("F73-A Remate", () => {
       const frame = page.getByTestId("first-session-progress");
       tiles.push({ label: model, buf: await frame.screenshot() });
     }
-    await makeCollagePng(page, tiles, 3, "remate_9_disenos_360.png");
+    await makeCollagePng(page, tiles, 5, "ultimo_10_disenos_360.png");
   });
 
   test("Remate #1 y #6: 12 rubros en LivePreview compacto a 360 y 412 px (con fotos visibles en todos)", async ({ page }) => {
+    test.setTimeout(90000);
     const RUBRO_LABELS: Array<[string, RegExp]> = [
       ["floreria", /florer[ií]a/i],
       ["ropa", /ropa y moda/i],
@@ -382,7 +395,7 @@ test.describe("F73-A Remate", () => {
       ["general", /otro|general/i],
     ];
 
-    for (const width of [360, 412]) {
+    for (const width of [360, 390, 412, 430]) {
       const tiles: Array<{ label: string; buf: Buffer }> = [];
       await page.setViewportSize({ width, height: 800 });
       await mountMocks(page, { existingCount: 0 });
@@ -391,7 +404,6 @@ test.describe("F73-A Remate", () => {
       await page.getByRole("button", { name: "Continuar" }).click();
 
       for (const [id, pattern] of RUBRO_LABELS) {
-        // Volver al paso 2 si auto-avanzó tras tocar el rubro
         const heading = page.getByRole("heading", { name: /qu[eé].*vendes/i });
         if ((await heading.count()) === 0) {
           await page.getByRole("button", { name: /atr[aá]s|volver/i }).first().click();
@@ -400,9 +412,26 @@ test.describe("F73-A Remate", () => {
         const preview = page.getByTestId("live-preview-compact");
         await expect(preview).toBeVisible({ timeout: 10000 });
         await page.waitForTimeout(250);
-        tiles.push({ label: `${id} (${width}px)`, buf: await preview.screenshot() });
+        // Verificar que la primera foto se ve >= 60 px dentro de la caja
+        const visibleImgHeight = await preview.evaluate((box) => {
+          const boxRect = box.getBoundingClientRect();
+          const imgs = Array.from(box.querySelectorAll<HTMLImageElement>("img"));
+          let maxVis = 0;
+          for (const img of imgs) {
+            const r = img.getBoundingClientRect();
+            const vis = Math.max(0, Math.min(r.bottom, boxRect.bottom) - Math.max(r.top, boxRect.top));
+            if (vis > maxVis) maxVis = vis;
+          }
+          return maxVis;
+        });
+        expect(visibleImgHeight, `${id} @ ${width}px`).toBeGreaterThanOrEqual(60);
+        if (width === 360 || width === 412) {
+          tiles.push({ label: `${id} (${width}px)`, buf: await preview.screenshot() });
+        }
       }
-      await makeCollagePng(page, tiles, 3, `remate_12_rubros_${width}.png`);
+      if (width === 360 || width === 412) {
+        await makeCollagePng(page, tiles, 3, `ultimo_12_rubros_${width}.png`);
+      }
     }
   });
 });
