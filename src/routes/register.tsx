@@ -158,6 +158,36 @@ function RegisterPage() {
   const leadTrackedRef = useRef(false);
   const completeRegTrackedRef = useRef(false);
 
+  const JUST_CREATED_KEY = "dizi_f73a_just_created_store";
+
+  // Si esta pestaña acaba de crear su tienda y la dueña recarga o vuelve con Atrás
+  // con la sesión activa, llevarla a elegir sus fotos en vez de un registro vacío (Ajuste 5).
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const raw = window.sessionStorage.getItem(JUST_CREATED_KEY);
+        if (!raw) return;
+        const parsed = JSON.parse(raw) as { id?: string; slug?: string };
+        if (!parsed?.id || !parsed?.slug) return;
+        const { data } = await supabase.auth.getSession();
+        if (cancelled || !data?.session) return;
+        window.sessionStorage.removeItem(JUST_CREATED_KEY);
+        navigate({
+          to: "/admin/productos",
+          search: { bienvenida: 1, modo: "fotos" } as any,
+          replace: true,
+        });
+      } catch {
+        // Ignorar si sessionStorage no está disponible o JSON inválido
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [navigate]);
+
   const [step, setStep] = useState<RegisterStep>(1);
   const [hasLoadedPreview, setHasLoadedPreview] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
@@ -572,6 +602,14 @@ function RegisterPage() {
         trackCompleteRegistration(rubroDefaults.rubro.id, "/register");
       }
       setCurrentStore(newStoreId);
+      try {
+        window.sessionStorage.setItem(
+          JUST_CREATED_KEY,
+          JSON.stringify({ id: newStoreId, slug: cleanSlug }),
+        );
+      } catch {
+        // Ignorar si sessionStorage no está disponible
+      }
       setCreatedStoreData({
         id: newStoreId,
         slug: cleanSlug,
@@ -681,7 +719,9 @@ function RegisterPage() {
         ) : undefined
       }
       renderPreview={(compact) =>
-        !hasLoadedPreview && step === 1 ? (
+        step === 6 ? (
+          compact ? null : <PreviewHeaderStub storeName={storeName} />
+        ) : !hasLoadedPreview && step === 1 ? (
           <PreviewHeaderStub storeName={storeName} />
         ) : (
           <Suspense fallback={<PreviewHeaderStub storeName={storeName} />}>
@@ -1039,14 +1079,47 @@ function RegisterPage() {
           slug={createdStoreData.slug}
           requestedPlan={requestedPlan}
           isPreviewTestMode={previewTestMode}
+          niche={selectedNiche}
+          phone={isPhoneValid ? storePhone : ""}
+          countryCode={phoneCountryDial}
+          countryIso={phoneCountryIso}
+          invitePlan={invitePlan}
+          inviteDurationText={inviteDurationText}
           onGoToFirstProduct={() => {
             if (previewTestMode) {
-              toast.info("Modo prueba: en producción este botón te lleva a subir tu primer producto.");
+              toast.info("Modo prueba: en producción este botón abre la galería para elegir tus fotos.");
               return;
+            }
+            try {
+              window.sessionStorage.removeItem(JUST_CREATED_KEY);
+            } catch {
+              // Ignorar
+            }
+            navigate({ to: "/admin/productos", search: { bienvenida: 1, modo: "fotos" } as any });
+          }}
+          onGoToSingleProduct={() => {
+            if (previewTestMode) {
+              toast.info("Modo prueba: en producción este botón te lleva a subir un producto.");
+              return;
+            }
+            try {
+              window.sessionStorage.removeItem(JUST_CREATED_KEY);
+            } catch {
+              // Ignorar
             }
             navigate({ to: "/admin/productos", search: { bienvenida: 1 } as any });
           }}
-          onGoToAdmin={() => navigate({ to: "/admin/dashboard" })}
+          onGoToAdmin={() => {
+            try {
+              window.sessionStorage.removeItem(JUST_CREATED_KEY);
+            } catch {
+              // Ignorar
+            }
+            if (!previewTestMode) {
+              void logFunnelStep("salto_producto", signupUtm ?? undefined);
+            }
+            navigate({ to: "/admin/dashboard" });
+          }}
         />
       )}
     </SlideShell>

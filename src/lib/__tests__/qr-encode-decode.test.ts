@@ -52,7 +52,7 @@ describe("F66 PR 3 — QR decodificable y enlaces WhatsApp en registro", () => {
     );
   });
 
-  it("CelebrationSlide etiqueta el enlace de 'Enviar por WhatsApp' con utm_source=whatsapp sin alterar el link visible", () => {
+  it("CelebrationSlide ya no incluye enlace wa.me ni utm_source=whatsapp (RF-73.16/73.17a); withUtmSource etiqueta el compartido de 'Mira cómo va quedando'", () => {
     const html = renderToStaticMarkup(
       React.createElement(CelebrationSlide, {
         storeName: "Miel Andina",
@@ -63,8 +63,13 @@ describe("F66 PR 3 — QR decodificable y enlaces WhatsApp en registro", () => {
       }),
     );
 
-    expect(html).toContain('href="/t/miel-andina"');
-    expect(html).toContain("https://wa.me/?text=");
-    expect(html).toContain("utm_source%3Dwhatsapp");
+    expect(html).toContain("dizi.idenza.site/t/miel-andina");
+    expect(html).not.toContain("https://wa.me/?text=");
+    expect(html).not.toContain("utm_source=whatsapp");
+    expect(html).not.toContain("utm_source%3Dwhatsapp");
+
+    // El link que comparte "Mira cómo va quedando" sí usa withUtmSource(..., "whatsapp")
+    const shareUrl = withUtmSource("https://dizi.idenza.site/t/miel-andina", "whatsapp");
+    expect(shareUrl).toBe("https://dizi.idenza.site/t/miel-andina?utm_source=whatsapp");
   });
 });

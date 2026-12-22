@@ -163,7 +163,16 @@ import { ProfileHeader } from "./ProfileHeader";
 import { BrandCover } from "./BrandCover";
 import { getQuickLinkBranding, normalizeQuickLinkHref } from "./quick-link-branding";
 import { ContactStripe } from "./ContactStripe";
+import { ShortCatalogHorizontalCard } from "./ShortCatalogHorizontalCard";
 import { shouldShowBrandCover, shouldShowGridAd, shouldShowContactStripe, getShortStoreName } from "@/lib/brand-cover";
+import {
+  isShortCatalogEnabled,
+  getShortCatalogProductCount,
+  getShortCatalogLayout,
+  getShortCatalogReadablePalette,
+  productHasRealImage,
+  resolveShortGridMode,
+} from "@/lib/short-catalog";
 import { cleanDescription } from "@/lib/products";
 import { lazyWithRetry } from "@/lib/lazy-retry";
 const CatalogFilterDrawer = lazyWithRetry(() => import("./CatalogFilterDrawer"));
@@ -1855,19 +1864,46 @@ export function PublicCatalog({
   };
   const modelGradient = customBg ? undefined : MODEL_GRADIENTS[modelId];
 
+  // F73-B (RF-73.8 / C9): Contraste legible contra el fondo compuesto real, solo si la tienda está habilitada.
+  const shortPaletteEnabled = isShortCatalogEnabled(store);
+  const resolvedPageBg = customBg || (effectiveIsDark ? "#0c0a09" : "#ffffff");
+  const resolvedCardBg = effectiveCardBg || (effectiveIsDark ? "#1c1917" : "#ffffff");
+  const shortPalette = shortPaletteEnabled
+    ? getShortCatalogReadablePalette({
+        brandColor:
+          store.brandColor ||
+          (cfg.vars as Record<string, string | undefined> | undefined)?.["--primary"],
+        pageBg: resolvedPageBg,
+        cardBg: resolvedCardBg,
+        textColor: effectiveTextColor,
+        mutedColor: effectiveIsDark ? "#a1a1aa" : "#71717a",
+        isDark: effectiveIsDark,
+      })
+    : null;
+
   // Apply brand color and background color overrides
   // All foreground vars recalculated from effectiveIsDark so any model+bg combo stays readable
   const themeVars: React.CSSProperties = {
     ...cfg.vars,
-    "--foreground": effectiveTextColor,
-    "--card-foreground": effectiveTextColor,
+    "--foreground": shortPalette ? shortPalette.readableText : effectiveTextColor,
+    "--card-foreground": shortPalette ? shortPalette.readableText : effectiveTextColor,
     "--foreground-muted": effectiveIsDark ? "#a1a1aa" : "#52525b",
-    "--muted-foreground": effectiveIsDark ? "#a1a1aa" : "#71717a",
+    "--muted-foreground": shortPalette
+      ? shortPalette.readableMuted
+      : effectiveIsDark
+        ? "#a1a1aa"
+        : "#71717a",
     "--muted": effectiveIsDark ? "#1e293b" : "#f1f5f9",
     "--secondary": effectiveIsDark ? "#1e2535" : "#f8fafc",
     "--border": (store as any).accentColor || (effectiveIsDark ? "#334155" : "#e2e8f0"),
     ...(store.brandColor ? { "--primary": store.brandColor } : {}),
     "--primary-foreground": primaryTextColor,
+    ...(shortPalette
+      ? {
+          "--price-color": shortPalette.readablePrice,
+          "--wa-outline-color": shortPalette.readableBrandOutline,
+        }
+      : {}),
     ...(customBg ? { "--background": customBg } : { "--background": effectiveIsDark ? "#0c0a09" : "#ffffff" }),
     ...(effectiveCardBg ? { "--card": effectiveCardBg } : { "--card": effectiveIsDark ? "#1c1917" : "#ffffff" }),
     ...((store as any).borderRadius ? { "--radius": (store as any).borderRadius } : {}),
@@ -2171,7 +2207,10 @@ export function PublicCatalog({
     effectiveProductLimit,
   ]);
 
-  const INITIAL_VISIBLE_LIMIT = 4;
+  const shortCatalogEnabledInit = isShortCatalogEnabled(store);
+  const shortCatalogCountInit = getShortCatalogProductCount(store);
+  const INITIAL_VISIBLE_LIMIT =
+    shortCatalogEnabledInit && shortCatalogCountInit >= 1 && shortCatalogCountInit <= 5 ? 5 : 4;
   const INITIAL_FEATURED_LIMIT = 3;
   const [visibleLimit, setVisibleLimit] = useState(INITIAL_VISIBLE_LIMIT);
   const [featuredRenderLimit, setFeaturedRenderLimit] = useState(INITIAL_FEATURED_LIMIT);
@@ -2196,6 +2235,48 @@ export function PublicCatalog({
   }, [rawFiltered, visibleLimit]);
 
   const isNarrowing = activeCat !== "all" || query.trim() !== "" || activePriceFilter !== null;
+
+  // F73-B: Puerta única, conteo (C1) y composición de catálogo corto (1–5 productos).
+  // Para tiendas existentes (antes del corte y fuera de lista aprobada) todo queda apagado (0 píxeles distintos).
+  const shortCatalogEnabled = isShortCatalogEnabled(store);
+  const shortCatalogCount = getShortCatalogProductCount(store);
+  const hasGridAdInShort = shouldShowGridAd(shortCatalogCount, effectivePlan, isMockup);
+  const firstProductHasImage = productHasRealImage(
+    allProducts.find((p) => p.visible !== false && !(p as any).isSample && !(p as any).is_sample) ??
+      allProducts[0],
+  );
+  const shortLayout = getShortCatalogLayout({
+    enabled: shortCatalogEnabled,
+    designId: spec.id,
+    totalProductsCount: shortCatalogCount,
+    isNarrowing,
+    hasGridAd: hasGridAdInShort,
+    hasFirstImage: firstProductHasImage,
+    hasBanner: hasActiveHeroBanner,
+    aspectRatio: photoAspect?.ratio ?? null,
+  });
+  const shortContactStripeActive =
+    shortLayout.isShortActive &&
+    mode === "catalog" &&
+    !isNarrowing &&
+    shouldShowContactStripe(filtered.length);
+  const shortSingleCardClass =
+    shortLayout.mode === "single-full"
+      ? isMockup
+        ? "col-span-2 w-full"
+        : "col-span-full w-full max-w-[420px] mx-auto"
+      : "";
+  const shortLastFullCardClass =
+    shortLayout.mode === "last-full"
+      ? isMockup
+        ? "col-span-2 w-full"
+        : "col-span-2 sm:col-span-1"
+      : "";
+  const shortHorizontalSingleClass = isMockup
+    ? "col-span-2 w-full"
+    : "col-span-full w-full max-w-[420px] mx-auto";
+  const shortHorizontalLastClass = isMockup ? "col-span-2" : "col-span-2 sm:hidden";
+  const shortDesktopFallbackClass = isMockup ? "hidden" : "hidden sm:flex";
 
   const effectiveBloomBannerStyle = resolveEffectiveBloomBannerStyle({
     niche: store.niche,
@@ -3745,10 +3826,12 @@ export function PublicCatalog({
             modelId !== "bite" &&
             modelId !== "lookbook" &&
             !isProfileDesign &&
-            mode === "catalog" && (
+            mode === "catalog" &&
+            (!shortLayout.hideSearch || showCategoryBar || hasPriceFilter) && (
               <div className="mx-auto max-w-5xl px-4 pb-3 space-y-2">
                 {/* Search row + Filtros button */}
                 <div className="flex gap-2">
+                  {!shortLayout.hideSearch && (
                   <div className="relative flex-1">
                     <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                     <input
@@ -3769,6 +3852,7 @@ export function PublicCatalog({
                       className="w-full rounded-full border pl-10 pr-4 py-2.5 text-sm outline-none focus:ring-2 focus:ring-ring transition placeholder:text-muted-foreground"
                     />
                   </div>
+                  )}
                   {(showCategoryBar || hasPriceFilter) && (
                     <button
                       onClick={() => setIsFilterOpen(true)}
@@ -4090,7 +4174,12 @@ export function PublicCatalog({
       {/* ── Portada de Marca (RF-45.1) cuando no hay portada con foto visible ── */}
       {!isNarrowing && !isProfileDesign && mode === "catalog" && shouldShowBrandCover(store) && spec.familia === "estandar" && (
         <div className="w-full max-w-7xl mx-auto px-2 sm:px-4">
-          <BrandCover store={store} model={spec.id} isDark={effectiveIsDark} />
+          <BrandCover
+            store={store}
+            model={spec.id}
+            isDark={effectiveIsDark}
+            size={shortLayout.useLargeBrandCover ? "large" : "default"}
+          />
         </div>
       )}
 
@@ -4106,7 +4195,9 @@ export function PublicCatalog({
       )}
 
       {/* ── Filtros post-banner: modelos con hero o con diseño perfil ──────────── */}
-      {(BANNER_MODELS.has(modelId) || isProfileDesign) && mode === "catalog" && (
+      {(BANNER_MODELS.has(modelId) || isProfileDesign) &&
+        mode === "catalog" &&
+        (!shortLayout.hideSearch || showCategoryBar || hasPriceFilter) && (
         <div
           className="sticky z-20 bg-background/95 backdrop-blur-md border-b shadow-sm"
           style={{
@@ -4116,6 +4207,7 @@ export function PublicCatalog({
           <div className="mx-auto max-w-5xl px-4 py-3 space-y-2">
             {/* Search row + Filtros button */}
             <div className="flex gap-2">
+              {!shortLayout.hideSearch && (
               <div className="relative flex-1">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                 <input
@@ -4130,6 +4222,7 @@ export function PublicCatalog({
                   className="w-full rounded-full border pl-10 pr-4 py-2.5 text-sm outline-none focus:ring-2 focus:ring-ring transition placeholder:text-muted-foreground"
                 />
               </div>
+              )}
               {(showCategoryBar || hasPriceFilter) && (
                 <button
                   onClick={() => setIsFilterOpen(true)}
@@ -4317,7 +4410,16 @@ export function PublicCatalog({
           )}
 
           {/* AREA PRINCIPAL */}
-          <div className={cn("w-full", mode === "catalog" && "flex-1 min-w-0")}>
+          <div
+            className={cn("w-full", mode === "catalog" && "flex-1 min-w-0")}
+            data-short-contact={shortContactStripeActive ? "true" : undefined}
+          >
+            {shortContactStripeActive && (
+              <style>{`
+                [data-short-contact="true"] .pb-28 { padding-bottom: 0 !important; }
+                [data-short-contact="true"] .sm\\:pb-16 { padding-bottom: 0 !important; }
+              `}</style>
+            )}
             {mode === "bio" ? (
               <div id="catalogo" className="pt-2 mb-6 scroll-mt-20">
                 {bioTypography === "serif" ? (
@@ -4608,7 +4710,11 @@ export function PublicCatalog({
                 {filtered.map((p, index) => (
                   <article
                     key={p.id}
-                    className="relative overflow-hidden cursor-pointer group"
+                    className={cn(
+                      "relative overflow-hidden cursor-pointer group",
+                      shortSingleCardClass,
+                      index === filtered.length - 1 && shortLastFullCardClass,
+                    )}
                     style={{
                       borderRadius: cfg.cardRounded,
                       aspectRatio: photoAspect?.ratio || "3/4",
@@ -5969,7 +6075,7 @@ export function PublicCatalog({
                             <div className="flex items-baseline gap-2">
                               <span
                                 className="font-black text-xl"
-                                style={{ color: "var(--primary)" }}
+                                style={{ color: "var(--price-color, var(--primary))" }}
                               >
                                 {formatPrice(p.price)}
                               </span>
@@ -5991,7 +6097,7 @@ export function PublicCatalog({
                                 consultProduct(p.name);
                               }}
                               className="h-9 px-3 text-xs font-black uppercase tracking-widest border transition hover:opacity-70"
-                              style={{ borderColor: "var(--primary)", color: "var(--primary)" }}
+                              style={{ borderColor: "var(--wa-outline-color, var(--primary))", color: "var(--wa-outline-color, var(--primary))" }}
                             >
                               <WhatsAppIcon className="h-3.5 w-3.5" />
                             </button>
@@ -6033,10 +6139,54 @@ export function PublicCatalog({
                 {filtered.map((p, idx) => {
                   const fallback =
                     NO_IMAGE_PLACEHOLDER;
+                  const isShortSingleHoriz = shortLayout.mode === "single-horizontal" && idx === 0;
+                  const isShortLastHoriz =
+                    shortLayout.mode === "last-horizontal" && idx === filtered.length - 1;
+                  if (isShortSingleHoriz) {
+                    return (
+                      <ShortCatalogHorizontalCard
+                        key={p.id}
+                        product={p}
+                        store={store}
+                        variant="arch"
+                        photoAspect={photoAspect}
+                        fallbackRatio="3/4"
+                        formatPrice={formatPrice}
+                        onOpen={() => setViewingProduct(p)}
+                        onConsult={() => consultProduct(p.name)}
+                        cardRounded={cfg.cardRounded}
+                        cardBorder={cfg.cardBorder}
+                        cardShadow={cfg.cardShadow}
+                        className={shortHorizontalSingleClass}
+                        isNoImageSingle
+                      />
+                    );
+                  }
                   return (
                     <React.Fragment key={p.id}>
+                      {isShortLastHoriz && (
+                        <ShortCatalogHorizontalCard
+                          product={p}
+                          store={store}
+                          variant="arch"
+                          photoAspect={photoAspect}
+                          fallbackRatio="3/4"
+                          formatPrice={formatPrice}
+                          onOpen={() => setViewingProduct(p)}
+                          onConsult={() => consultProduct(p.name)}
+                          cardRounded={cfg.cardRounded}
+                          cardBorder={cfg.cardBorder}
+                          cardShadow={cfg.cardShadow}
+                          className={shortHorizontalLastClass}
+                        />
+                      )}
+                      {isShortLastHoriz && isMockup ? null : (
                       <article
-                        className="flex flex-col items-center cursor-pointer group"
+                        className={cn(
+                          "flex flex-col items-center cursor-pointer group",
+                          shortSingleCardClass,
+                          isShortLastHoriz && shortDesktopFallbackClass,
+                        )}
                         onClick={() => setViewingProduct(p)}
                       >
                       {/* Arched image frame */}
@@ -6092,7 +6242,7 @@ export function PublicCatalog({
                         </h3>
                         <div className="flex flex-col items-center gap-0.5">
                           <div className="flex items-center justify-center gap-1.5 flex-wrap">
-                            <span className="text-xs font-black" style={{ color: "var(--primary)" }}>
+                            <span className="text-xs font-black" style={{ color: "var(--price-color, var(--primary))" }}>
                               {formatPrice(p.price)}
                             </span>
                             {p.isOnSale && p.originalPrice && p.price && p.originalPrice > p.price && (
@@ -6101,7 +6251,7 @@ export function PublicCatalog({
                               </span>
                             )}
                             {store.showDiscountPct && getDiscount(p.price, p.originalPrice) && (
-                              <span className="text-[10px] font-bold" style={{ color: "var(--primary)" }}>
+                              <span className="text-[10px] font-bold" style={{ color: "var(--price-color, var(--primary))" }}>
                                 -{getDiscount(p.price, p.originalPrice)?.pct}%
                               </span>
                             )}
@@ -6126,6 +6276,7 @@ export function PublicCatalog({
                         </div>
                       </div>
                     </article>
+                      )}
                     {shouldShowGridAd(filtered.length, effectivePlan, isMockup) && (idx === 4 || (filtered.length === 4 && idx === 3)) && (
                       <DiziNativeAdCard
                         layout="bloom"
@@ -6147,7 +6298,12 @@ export function PublicCatalog({
                   if (shouldShowBrandCover(store)) {
                     return (
                       <div className="w-full">
-                        <BrandCover store={store} model="bite" isDark={effectiveIsDark} />
+                        <BrandCover
+                          store={store}
+                          model="bite"
+                          isDark={effectiveIsDark}
+                          size={shortLayout.useLargeBrandCover ? "large" : "default"}
+                        />
                       </div>
                     );
                   }
@@ -6256,6 +6412,7 @@ export function PublicCatalog({
                 {/* 2. Spotlight Carousel (Featured Products) */}
                 {!isNarrowing && (() => {
                   if (!spec.destacados || store.showFeatured === false) return null;
+                  if (shortLayout.hideCarouselAll) return null;
                   if (activeCat !== "all" || query.trim() !== "") return null;
                   let isSaleOnly = false;
                   let isFallback = false;
@@ -6266,7 +6423,7 @@ export function PublicCatalog({
                     featuredProducts = productsWithImages.filter((p) => p.isOnSale);
                     isSaleOnly = featuredProducts.length > 0;
                   }
-                  if (featuredProducts.length === 0) {
+                  if (featuredProducts.length === 0 && !shortLayout.hideCarouselFallback) {
                     featuredProducts = productsWithImages.slice(0, 4);
                     isFallback = true;
                   }
@@ -6463,7 +6620,7 @@ export function PublicCatalog({
                 {/* 3. Navigation and Search Block (Search + Categories) */}
                 <div className="space-y-6">
                   {/* Search Bar at full width */}
-                  {mode === "catalog" && (
+                  {mode === "catalog" && !shortLayout.hideSearch && (
                     <div className="relative w-full">
                       <Search style={{ color: "var(--muted-foreground)" }} className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4" />
                       <input
@@ -6612,7 +6769,7 @@ export function PublicCatalog({
                   {(() => {
                     const gridProducts =
                       activeCat === "all"
-                        ? (!isNarrowing
+                        ? (!isNarrowing && !shortLayout.hideCarouselAll
                             ? filtered.filter(
                                 (p) =>
                                   !(
@@ -6622,6 +6779,20 @@ export function PublicCatalog({
                               )
                             : filtered)
                         : filtered;
+                    const gridShortMode = resolveShortGridMode({
+                      isShortActive: shortLayout.isShortActive,
+                      designId: spec.id,
+                      gridCount: gridProducts.length,
+                      isNarrowing,
+                      hasGridAd: shouldShowGridAd(gridProducts.length, effectivePlan, isMockup),
+                      hasFirstImage: productHasRealImage(gridProducts[0]),
+                    });
+                    const gridSingleClass =
+                      gridShortMode === "single-full"
+                        ? isMockup
+                          ? "col-span-2 w-full"
+                          : "col-span-full w-full max-w-[420px] mx-auto"
+                        : "";
 
                     if (gridProducts.length === 0) {
                       if (isCategoryFetching || isPriceFetching || isLoadingMore) {
@@ -6651,9 +6822,57 @@ export function PublicCatalog({
                           const isAdPos = index === 4;
                           const isLastNoAd =
                             index === gridProducts.length - 1 && gridProducts.length === 4;
+                          const isShortSingleHoriz =
+                            gridShortMode === "single-horizontal" && index === 0;
+                          const isShortLastHoriz =
+                            gridShortMode === "last-horizontal" &&
+                            index === gridProducts.length - 1;
+                          if (isShortSingleHoriz) {
+                            return (
+                              <ShortCatalogHorizontalCard
+                                key={p.id}
+                                product={p}
+                                store={store}
+                                variant="bite"
+                                photoAspect={photoAspect}
+                                fallbackRatio="1/1"
+                                formatPrice={formatPrice}
+                                onOpen={() => setViewingProduct(p)}
+                                onConsult={() => consultProduct(p.name)}
+                                onAddToCart={(e) => {
+                                  if (handleAddToCart(p, e)) setCartOpen(true);
+                                }}
+                                cardRounded="1.5rem"
+                                cardBorder
+                                cardShadow="shadow-lg"
+                                className={shortHorizontalSingleClass}
+                                isNoImageSingle
+                              />
+                            );
+                          }
 
                           return (
                             <React.Fragment key={p.id}>
+                              {isShortLastHoriz && (
+                                <ShortCatalogHorizontalCard
+                                  product={p}
+                                  store={store}
+                                  variant="bite"
+                                  photoAspect={photoAspect}
+                                  fallbackRatio="1/1"
+                                  formatPrice={formatPrice}
+                                  onOpen={() => setViewingProduct(p)}
+                                  onConsult={() => consultProduct(p.name)}
+                                  onAddToCart={(e) => {
+                                    if (handleAddToCart(p, e)) setCartOpen(true);
+                                  }}
+                                  cardRounded="1.5rem"
+                                  cardBorder
+                                  cardShadow="shadow-lg"
+                                  className={shortHorizontalLastClass}
+                                />
+                              )}
+                              {isShortLastHoriz && isMockup ? null : (
                               <article
                                 key={p.id}
                                 style={{
@@ -6661,7 +6880,11 @@ export function PublicCatalog({
                                   borderColor: "var(--border)",
                                   color: "var(--card-foreground)",
                                 }}
-                                className="product-card-contain overflow-hidden flex flex-col justify-between cursor-pointer transition-all duration-300 group border rounded-3xl hover:scale-[1.02] shadow-lg text-left"
+                                className={cn(
+                                  "product-card-contain overflow-hidden flex flex-col justify-between cursor-pointer transition-all duration-300 group border rounded-3xl hover:scale-[1.02] shadow-lg text-left",
+                                  gridSingleClass,
+                                  isShortLastHoriz && shortDesktopFallbackClass,
+                                )}
                                 onClick={() => setViewingProduct(p)}
                               >
                                 <div>
@@ -6717,8 +6940,11 @@ export function PublicCatalog({
                                 <div className="px-3.5 pb-4 pt-0 flex items-center justify-between mt-auto">
                                   <div className="flex flex-col text-left">
                                     <span
-                                      className="text-sm font-black text-[var(--primary)]"
-                                      style={{ color: "var(--primary)" }}
+                                      className={cn(
+                                        "text-sm font-black text-[var(--primary)]",
+                                        shortCatalogEnabled && "whitespace-nowrap",
+                                      )}
+                                      style={{ color: "var(--price-color, var(--primary))" }}
                                     >
                                       {formatPrice(p.price)}
                                     </span>
@@ -6739,8 +6965,8 @@ export function PublicCatalog({
                                     }}
                                     style={{
                                       backgroundColor: "var(--card)",
-                                      borderColor: "var(--primary)",
-                                      color: "var(--primary)",
+                                      borderColor: "var(--wa-outline-color, var(--primary))",
+                                      color: "var(--wa-outline-color, var(--primary))",
                                     }}
                                     className="h-8 px-3 rounded-xl border hover:bg-[var(--primary)] hover:text-[var(--primary-foreground)] transition-all duration-300 flex items-center justify-center gap-1 text-[10px] font-black tracking-wider uppercase shadow-xs hover:shadow-[0_0_12px_var(--primary)]/30 active:scale-95 font-sans"
                                   >
@@ -6749,6 +6975,7 @@ export function PublicCatalog({
                                   </button>
                                 </div>
                               </article>
+                              )}
                               {showAd && (isAdPos || isLastNoAd) && (
                                 <DiziNativeAdCard
                                   layout="bite"
@@ -6806,7 +7033,12 @@ export function PublicCatalog({
                       if (shouldShowBrandCover(store)) {
                         return (
                           <div className="relative w-full z-10">
-                            <BrandCover store={store} model="nature" isDark={effectiveIsDark} />
+                            <BrandCover
+                            store={store}
+                            model="nature"
+                            isDark={effectiveIsDark}
+                            size={shortLayout.useLargeBrandCover ? "large" : "default"}
+                          />
                           </div>
                         );
                       }
@@ -7079,6 +7311,7 @@ export function PublicCatalog({
                     {/* 2. Spotlight Carousel (Featured Products) */}
                     {!isNarrowing && (() => {
                       if (!spec.destacados || store.showFeatured === false) return null;
+                      if (shortLayout.hideCarouselAll) return null;
                       if (activeCat !== "all" || query.trim() !== "") return null;
 
                       let isFallback = false;
@@ -7092,7 +7325,7 @@ export function PublicCatalog({
                         isSaleOnly = featuredProducts.length > 0;
                         isFallback = true;
                       }
-                      if (featuredProducts.length === 0) {
+                      if (featuredProducts.length === 0 && !shortLayout.hideCarouselFallback) {
                         featuredProducts = productsWithImages.slice(0, 4);
                         isFallback = true;
                       }
@@ -7445,7 +7678,7 @@ export function PublicCatalog({
                       {(() => {
                         const gridProducts =
                           activeCat === "all"
-                            ? (!isNarrowing
+                            ? (!isNarrowing && !shortLayout.hideCarouselAll
                                 ? filtered.filter(
                                     (p) =>
                                       !(
@@ -7455,6 +7688,20 @@ export function PublicCatalog({
                                   )
                                 : filtered)
                             : filtered;
+                        const gridShortMode = resolveShortGridMode({
+                          isShortActive: shortLayout.isShortActive,
+                          designId: spec.id,
+                          gridCount: gridProducts.length,
+                          isNarrowing,
+                          hasGridAd: shouldShowGridAd(gridProducts.length, effectivePlan, isMockup),
+                          hasFirstImage: productHasRealImage(gridProducts[0]),
+                        });
+                        const gridSingleClass =
+                          gridShortMode === "single-full"
+                            ? isMockup
+                              ? "col-span-2 w-full"
+                              : "col-span-full w-full max-w-[420px] mx-auto"
+                            : "";
 
                         if (gridProducts.length === 0) {
                           if (isCategoryFetching || isPriceFetching || isLoadingMore) {
@@ -7485,9 +7732,55 @@ export function PublicCatalog({
                               const isAdPos = idx === 4;
                               const isLastNoAd =
                                 idx === gridProducts.length - 1 && gridProducts.length === 4;
+                              const isShortSingleHoriz =
+                                gridShortMode === "single-horizontal" && idx === 0;
+                              const isShortLastHoriz =
+                                gridShortMode === "last-horizontal" &&
+                                idx === gridProducts.length - 1;
+                              if (isShortSingleHoriz) {
+                                return (
+                                  <ShortCatalogHorizontalCard
+                                    key={p.id}
+                                    product={p}
+                                    store={store}
+                                    variant="nature"
+                                    photoAspect={photoAspect}
+                                    fallbackRatio="1/1"
+                                    formatPrice={formatPrice}
+                                    onOpen={() => setViewingProduct(p)}
+                                    onConsult={() => consultProduct(p.name)}
+                                    onAddToCart={(e) => {
+                                      if (handleAddToCart(p, e)) setCartOpen(true);
+                                    }}
+                                    cardBorder
+                                    cardShadow="shadow-xs"
+                                    className={shortHorizontalSingleClass}
+                                    isNoImageSingle
+                                  />
+                                );
+                              }
 
                               return (
                                 <React.Fragment key={p.id}>
+                                  {isShortLastHoriz && (
+                                    <ShortCatalogHorizontalCard
+                                      product={p}
+                                      store={store}
+                                      variant="nature"
+                                      photoAspect={photoAspect}
+                                      fallbackRatio="1/1"
+                                      formatPrice={formatPrice}
+                                      onOpen={() => setViewingProduct(p)}
+                                      onConsult={() => consultProduct(p.name)}
+                                      onAddToCart={(e) => {
+                                        if (handleAddToCart(p, e)) setCartOpen(true);
+                                      }}
+                                      cardBorder
+                                      cardShadow="shadow-xs"
+                                      className={shortHorizontalLastClass}
+                                    />
+                                  )}
+                                  {isShortLastHoriz && isMockup ? null : (
                                   <article
                                     key={p.id}
                                     style={{
@@ -7497,6 +7790,8 @@ export function PublicCatalog({
                                     }}
                                     className={cn(
                                       "product-card-contain overflow-hidden flex flex-col justify-between cursor-pointer transition-all duration-500 group border bg-[var(--card)] hover:shadow-lg shadow-xs select-none text-left",
+                                      gridSingleClass,
+                                      isShortLastHoriz && shortDesktopFallbackClass,
                                       isEven
                                         ? "rounded-[3rem_1rem_3rem_1rem] hover:rotate-1"
                                         : "rounded-[1rem_3rem_1rem_3rem] hover:-rotate-1",
@@ -7592,7 +7887,10 @@ export function PublicCatalog({
                                     <div className="px-3.5 pb-4 pt-0 mt-auto">
                                       {/* Price row */}
                                       <div className="flex flex-col text-left px-0.5 mb-2">
-                                        <span className="text-sm font-semibold text-[var(--primary)] font-sans">
+                                        <span
+                                          className="text-sm font-semibold text-[var(--primary)] font-sans"
+                                          style={{ color: "var(--price-color, var(--primary))" }}
+                                        >
                                           {formatPrice(p.price)}
                                         </span>
                                         {p.isOnSale &&
@@ -7618,6 +7916,7 @@ export function PublicCatalog({
                                             consultProduct(p.name);
                                           }}
                                           className="h-7.5 w-7.5 rounded-full border border-stone-200 bg-stone-50 text-[var(--primary)] hover:bg-[var(--primary)] hover:text-[var(--primary-foreground)] transition-all duration-300 flex items-center justify-center shrink-0 active:scale-95 shadow-sm"
+                                          style={shortCatalogEnabled ? { color: "var(--wa-outline-color, var(--primary))" } : undefined}
                                           title="Consultar por WhatsApp"
                                         >
                                           <WhatsAppIcon className="h-3.5 w-3.5" />
@@ -7636,6 +7935,7 @@ export function PublicCatalog({
                                       </div>
                                     </div>
                                   </article>
+                                  )}
                                   {showAd && (isAdPos || isLastNoAd) && (
                                     <DiziNativeAdCard
                                       layout="nature"
@@ -7695,7 +7995,12 @@ export function PublicCatalog({
                   if (shouldShowBrandCover(store)) {
                     return (
                       <div className="w-full">
-                        <BrandCover store={store} model="bloom" isDark={effectiveIsDark} />
+                        <BrandCover
+                          store={store}
+                          model="bloom"
+                          isDark={effectiveIsDark}
+                          size={shortLayout.useLargeBrandCover ? "large" : "default"}
+                        />
                       </div>
                     );
                   }
@@ -7854,6 +8159,7 @@ export function PublicCatalog({
                 {/* 2. Spotlight Carousel (Featured Products) */}
                 {!isNarrowing && (() => {
                   if (!spec.destacados || store.showFeatured === false) return null;
+                  if (shortLayout.hideCarouselAll) return null;
                   if (activeCat !== "all" || query.trim() !== "") return null;
 
                   let isFallback = false;
@@ -7866,7 +8172,7 @@ export function PublicCatalog({
                     isSaleOnly = featuredProducts.length > 0;
                     isFallback = true;
                   }
-                  if (featuredProducts.length === 0) {
+                  if (featuredProducts.length === 0 && !shortLayout.hideCarouselFallback) {
                     featuredProducts = productsWithImages.slice(0, 4);
                     isFallback = true;
                   }
@@ -8318,7 +8624,7 @@ export function PublicCatalog({
                   {(() => {
                     const gridProducts =
                       activeCat === "all"
-                        ? (!isNarrowing
+                        ? (!isNarrowing && !shortLayout.hideCarouselAll
                             ? filtered.filter(
                                 (p) =>
                                   !(
@@ -8328,6 +8634,20 @@ export function PublicCatalog({
                               )
                             : filtered)
                         : filtered;
+                    const gridShortMode = resolveShortGridMode({
+                      isShortActive: shortLayout.isShortActive,
+                      designId: spec.id,
+                      gridCount: gridProducts.length,
+                      isNarrowing,
+                      hasGridAd: shouldShowGridAd(gridProducts.length, effectivePlan, isMockup),
+                      hasFirstImage: productHasRealImage(gridProducts[0]),
+                    });
+                    const gridSingleClass =
+                      gridShortMode === "single-full"
+                        ? isMockup
+                          ? "col-span-2 w-full"
+                          : "col-span-full w-full max-w-[420px] mx-auto"
+                        : "";
 
                     if (gridProducts.length === 0) {
                       if (isCategoryFetching || isPriceFetching || isLoadingMore) {
@@ -8357,9 +8677,57 @@ export function PublicCatalog({
                           const isAdPos = index === 4;
                           const isLastNoAd =
                             index === gridProducts.length - 1 && gridProducts.length === 4;
+                          const isShortSingleHoriz =
+                            gridShortMode === "single-horizontal" && index === 0;
+                          const isShortLastHoriz =
+                            gridShortMode === "last-horizontal" &&
+                            index === gridProducts.length - 1;
+                          if (isShortSingleHoriz) {
+                            return (
+                              <ShortCatalogHorizontalCard
+                                key={p.id}
+                                product={p}
+                                store={store}
+                                variant="bloom"
+                                photoAspect={photoAspect}
+                                fallbackRatio="1/1"
+                                formatPrice={formatPrice}
+                                onOpen={() => setViewingProduct(p)}
+                                onConsult={() => consultProduct(p.name)}
+                                onAddToCart={(e) => {
+                                  if (handleAddToCart(p, e)) setCartOpen(true);
+                                }}
+                                cardRounded={cfg.cardRounded}
+                                cardBorder={cfg.cardBorder}
+                                cardShadow={cfg.cardShadow}
+                                className={shortHorizontalSingleClass}
+                                isNoImageSingle
+                              />
+                            );
+                          }
 
                           return (
                             <React.Fragment key={p.id}>
+                              {isShortLastHoriz && (
+                                <ShortCatalogHorizontalCard
+                                  product={p}
+                                  store={store}
+                                  variant="bloom"
+                                  photoAspect={photoAspect}
+                                  fallbackRatio="1/1"
+                                  formatPrice={formatPrice}
+                                  onOpen={() => setViewingProduct(p)}
+                                  onConsult={() => consultProduct(p.name)}
+                                  onAddToCart={(e) => {
+                                    if (handleAddToCart(p, e)) setCartOpen(true);
+                                  }}
+                                  cardRounded={cfg.cardRounded}
+                                  cardBorder={cfg.cardBorder}
+                                  cardShadow={cfg.cardShadow}
+                                  className={shortHorizontalLastClass}
+                                />
+                              )}
+                              {isShortLastHoriz && isMockup ? null : (
                               <article
                                 key={p.id}
                                 style={{
@@ -8367,7 +8735,12 @@ export function PublicCatalog({
                                   borderColor: "var(--border)",
                                   color: "var(--card-foreground)",
                                 }}
-                                className={cn("product-card-contain", gridCardClass)}
+                                className={cn(
+                                  "product-card-contain",
+                                  gridCardClass,
+                                  gridSingleClass,
+                                  isShortLastHoriz && shortDesktopFallbackClass,
+                                )}
                                 onClick={() => setViewingProduct(p)}
                               >
                                 <div>
@@ -8446,7 +8819,7 @@ export function PublicCatalog({
                                   <div className="flex flex-col text-left px-0.5 mb-2">
                                     <span
                                       className="text-sm font-semibold font-sans"
-                                      style={{ color: "var(--primary)" }}
+                                      style={{ color: "var(--price-color, var(--primary))" }}
                                     >
                                       {formatPrice(p.price)}
                                     </span>
@@ -8471,11 +8844,11 @@ export function PublicCatalog({
                                       }}
                                       style={{
                                         borderColor:
-                                          store.niche === "floreria" ? undefined : "var(--primary)",
+                                          store.niche === "floreria" ? undefined : "var(--wa-outline-color, var(--primary))",
                                         backgroundColor:
                                           store.niche === "floreria" ? undefined : "transparent",
                                         color:
-                                          store.niche === "floreria" ? undefined : "var(--primary)",
+                                          store.niche === "floreria" ? undefined : "var(--wa-outline-color, var(--primary))",
                                       }}
                                       className={cn(
                                         "h-8 w-8 rounded-full transition-all duration-300 flex items-center justify-center shrink-0 shadow-xs active:scale-95 border",
@@ -8496,8 +8869,12 @@ export function PublicCatalog({
                                       }}
                                       style={{
                                         backgroundColor: "var(--primary)",
+                                        ...(shortCatalogEnabled ? { color: "var(--primary-foreground)" } : {}),
                                       }}
-                                      className="flex-1 h-8 px-2.5 rounded-full text-white hover:opacity-90 transition-all duration-300 flex items-center justify-center gap-1 text-[10px] font-bold tracking-wider uppercase shadow-xs active:scale-95 font-sans"
+                                      className={cn(
+                                        "flex-1 h-8 px-2.5 rounded-full hover:opacity-90 transition-all duration-300 flex items-center justify-center gap-1 text-[10px] font-bold tracking-wider uppercase shadow-xs active:scale-95 font-sans",
+                                        !shortCatalogEnabled && "text-white",
+                                      )}
                                     >
                                       <Plus className="h-3.5 w-3.5" />
                                       Añadir
@@ -8505,6 +8882,7 @@ export function PublicCatalog({
                                   </div>
                                 </div>
                               </article>
+                              )}
                               {showAd && (isAdPos || isLastNoAd) && (
                                 <DiziNativeAdCard
                                   layout="bloom"
@@ -8698,12 +9076,56 @@ export function PublicCatalog({
                   const showAd = shouldShowGridAd(filtered.length, effectivePlan, isMockup);
                   const isAdPos = index === 4;
                   const isLastNoAd = index === filtered.length - 1 && filtered.length === 4;
+                  const isShortSingleHoriz = shortLayout.mode === "single-horizontal" && index === 0;
+                  const isShortLastHoriz =
+                    shortLayout.mode === "last-horizontal" && index === filtered.length - 1;
+                  if (isShortSingleHoriz) {
+                    return (
+                      <ShortCatalogHorizontalCard
+                        key={p.id}
+                        product={p}
+                        store={store}
+                        variant="vitrina"
+                        photoAspect={photoAspect}
+                        fallbackRatio="3/4"
+                        formatPrice={formatPrice}
+                        onOpen={() => setViewingProduct(p)}
+                        onConsult={() => consultProduct(p.name)}
+                        onAddToCart={(e) => handleAddToCart(p, e)}
+                        cardRounded="0px"
+                        cardBorder={false}
+                        className={shortHorizontalSingleClass}
+                        isNoImageSingle
+                      />
+                    );
+                  }
 
                   return (
                     <React.Fragment key={p.id}>
+                      {isShortLastHoriz && (
+                        <ShortCatalogHorizontalCard
+                          product={p}
+                          store={store}
+                          variant="vitrina"
+                          photoAspect={photoAspect}
+                          fallbackRatio="3/4"
+                          formatPrice={formatPrice}
+                          onOpen={() => setViewingProduct(p)}
+                          onConsult={() => consultProduct(p.name)}
+                          onAddToCart={(e) => handleAddToCart(p, e)}
+                          cardRounded="0px"
+                          cardBorder={false}
+                          className={shortHorizontalLastClass}
+                        />
+                      )}
+                      {isShortLastHoriz && isMockup ? null : (
                       <article
                         key={p.id}
-                        className="overflow-hidden flex flex-col cursor-pointer transition-all duration-200 group text-left bg-[var(--card)]"
+                        className={cn(
+                          "overflow-hidden flex flex-col cursor-pointer transition-all duration-200 group text-left bg-[var(--card)]",
+                          shortSingleCardClass,
+                          isShortLastHoriz && shortDesktopFallbackClass,
+                        )}
                         onClick={() => setViewingProduct(p)}
                       >
                         {/* Foto de producto con proporción según formato */}
@@ -8784,6 +9206,7 @@ export function PublicCatalog({
                           <WholesaleHint product={p} store={store} className="mt-0.5" />
                         </div>
                       </article>
+                      )}
 
                       {/* Publicidad de Dizi en Semilla */}
                       {showAd && (isAdPos || isLastNoAd) && (
@@ -8816,15 +9239,59 @@ export function PublicCatalog({
                   const showAd = shouldShowGridAd(filtered.length, effectivePlan, isMockup);
                   const isAdPos = index === 4;
                   const isLastNoAd = index === filtered.length - 1 && filtered.length === 4;
+                  const isShortSingleHoriz = shortLayout.mode === "single-horizontal" && index === 0;
+                  const isShortLastHoriz =
+                    shortLayout.mode === "last-horizontal" && index === filtered.length - 1;
+                  if (isShortSingleHoriz) {
+                    return (
+                      <ShortCatalogHorizontalCard
+                        key={p.id}
+                        product={p}
+                        store={store}
+                        variant={isProfileDesign ? "perfil" : "grid"}
+                        photoAspect={photoAspect}
+                        fallbackRatio="4/3"
+                        formatPrice={formatPrice}
+                        onOpen={() => setViewingProduct(p)}
+                        onConsult={() => consultProduct(p.name)}
+                        onAddToCart={(e) => handleAddToCart(p, e)}
+                        cardRounded={cfg.cardRounded}
+                        cardBorder={cfg.cardBorder}
+                        cardShadow={cfg.cardShadow}
+                        className={shortHorizontalSingleClass}
+                        isNoImageSingle
+                      />
+                    );
+                  }
 
                   return (
                     <React.Fragment key={p.id}>
+                      {isShortLastHoriz && (
+                        <ShortCatalogHorizontalCard
+                          product={p}
+                          store={store}
+                          variant={isProfileDesign ? "perfil" : "grid"}
+                          photoAspect={photoAspect}
+                          fallbackRatio="4/3"
+                          formatPrice={formatPrice}
+                          onOpen={() => setViewingProduct(p)}
+                          onConsult={() => consultProduct(p.name)}
+                          onAddToCart={(e) => handleAddToCart(p, e)}
+                          cardRounded={cfg.cardRounded}
+                          cardBorder={cfg.cardBorder}
+                          cardShadow={cfg.cardShadow}
+                          className={shortHorizontalLastClass}
+                        />
+                      )}
+                      {isShortLastHoriz && isMockup ? null : (
                       <article
                         key={p.id}
                         className={cn(
                           "overflow-hidden flex flex-col cursor-pointer transition-all duration-200 group text-left",
                           cfg.cardBorder ? "border" : "",
                           cfg.cardShadow,
+                          shortSingleCardClass,
+                          isShortLastHoriz && shortDesktopFallbackClass,
                         )}
                         style={{
                           borderRadius: cfg.cardRounded,
@@ -8871,7 +9338,10 @@ export function PublicCatalog({
                           </h3>
                           <div className="flex flex-col gap-0.5">
                             <div className="flex items-baseline gap-1.5">
-                              <span className="text-base font-black text-primary">
+                              <span
+                                className="text-base font-black text-primary"
+                                style={shortCatalogEnabled ? { color: "var(--price-color, var(--primary))" } : undefined}
+                              >
                                 {formatPrice(p.price)}
                               </span>
                               {p.isOnSale &&
@@ -8910,6 +9380,7 @@ export function PublicCatalog({
                           </div>
                         </div>
                       </article>
+                      )}
                       {showAd && (isAdPos || isLastNoAd) && (
                         <DiziNativeAdCard
                           layout="grid"
@@ -8936,6 +9407,13 @@ export function PublicCatalog({
                 storeName={store.name}
                 brandColor={store.brandColor}
                 isDark={effectiveIsDark}
+                className={
+                  shortContactStripeActive
+                    ? isMockup
+                      ? "mt-5 mb-28"
+                      : "mt-5 mb-28 sm:mt-6 sm:mb-16"
+                    : undefined
+                }
                 onVisibilityChange={setIsContactStripeVisible}
               />
             )}

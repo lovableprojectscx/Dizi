@@ -18,13 +18,18 @@ export interface UseUnsavedChangesGuardOptions {
   title?: string;
   /** Descripción del diálogo de confirmación. */
   description?: string;
+  /** Clases opcionales para el AlertDialogContent (ej. z-index sobre portales). */
+  contentClassName?: string;
 }
 
 function RouterNavigationBlocker({
   isDirty,
   title,
   description,
-}: Required<UseUnsavedChangesGuardOptions>) {
+  contentClassName,
+}: Required<Omit<UseUnsavedChangesGuardOptions, "contentClassName">> & {
+  contentClassName?: string;
+}) {
   const blocker = useBlocker({
     shouldBlockFn: ({ current, next }) => {
       if (!isDirty) return false;
@@ -45,7 +50,7 @@ function RouterNavigationBlocker({
         }
       }}
     >
-      <AlertDialogContent data-testid="unsaved-changes-dialog">
+      <AlertDialogContent data-testid="unsaved-changes-dialog" className={contentClassName}>
         <AlertDialogHeader>
           <AlertDialogTitle>{title}</AlertDialogTitle>
           <AlertDialogDescription>{description}</AlertDialogDescription>
@@ -88,6 +93,7 @@ export function useUnsavedChangesGuard({
   isDirty,
   title = "Tienes cambios sin guardar",
   description = "Tienes cambios sin guardar. ¿Salir sin guardar?",
+  contentClassName,
 }: UseUnsavedChangesGuardOptions): {
   unsavedDialog: React.ReactNode;
 } {
@@ -95,7 +101,12 @@ export function useUnsavedChangesGuard({
   const hasRouterHistory = Boolean(router && (router as { history?: unknown }).history);
 
   const unsavedDialog = hasRouterHistory ? (
-    <RouterNavigationBlocker isDirty={isDirty} title={title} description={description} />
+    <RouterNavigationBlocker
+      isDirty={isDirty}
+      title={title}
+      description={description}
+      contentClassName={contentClassName}
+    />
   ) : null;
 
   return { unsavedDialog };

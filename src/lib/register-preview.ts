@@ -405,7 +405,8 @@ export function buildPreviewStore({
     countryCode: countryCode || "51",
     countryIso: countryIso || "PE",
     logo: null,
-    plan: "semilla",
+    plan: "pro",
+    subscriptionStatus: "trial",
     model: defaults.model,
     brandColor: defaults.preset.values.brandColor,
     bgColor: defaults.preset.values.bgColor,
@@ -419,18 +420,16 @@ export function buildPreviewStore({
     isDark: defaults.preset.values.isDark,
     niche: defaults.rubro.id,
     photoFormat: defaults.photoFormat,
-    bannerTagline:
-      defaults.rubro.id === "general"
-        ? "Pide fácil directo por WhatsApp"
-        : getDefaultTagline(defaults.rubro.id),
+    bannerTagline: getDefaultTagline(defaults.rubro.id),
     active: true,
     isPublished: true,
-    showFeatured: false,
+    showFeatured: true,
     showDiscountPct: false,
-    showDiziBranding: true,
-    createdAt: "2026-11-18T00:00:00.000Z",
+    showDiziBranding: false,
+    createdAt: new Date().toISOString(),
     whatsappClicks: 0,
     categories: [{ id: "preview_cat_1", name: "Catálogo" }],
     products: getPreviewProductsForRubro(defaults.rubro.id),
+    totalProductsCount: getPreviewProductsForRubro(defaults.rubro.id).length,
   };
 }

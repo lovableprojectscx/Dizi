@@ -43,6 +43,8 @@ import {
 } from "@/lib/product-list-window";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { ImageUploadGuided } from "@/components/admin/ImageUploadGuided";
+import { FirstSessionPhotoFlow } from "@/components/admin/FirstSessionPhotoFlow";
+import { FirstSessionProgress } from "@/components/admin/FirstSessionProgress";
 import { Button } from "@/components/ui/button";
 import {
   Table,
@@ -162,12 +164,17 @@ const ShareImageDialog = React.lazy(() =>
  */
 
 export const Route = createFileRoute("/admin/productos")({
-  validateSearch: (search: Record<string, unknown>): { bienvenida?: number } => {
+  validateSearch: (search: Record<string, unknown>): { bienvenida?: number; modo?: string } => {
+    const out: { bienvenida?: number; modo?: string } = {};
     const raw = search.bienvenida;
     if (raw === 1 || raw === "1" || raw === '"1"') {
-      return { bienvenida: 1 };
+      out.bienvenida = 1;
     }
-    return {};
+    const rawModo = search.modo;
+    if (typeof rawModo === "string" && rawModo.replace(/"/g, "") === "fotos") {
+      out.modo = "fotos";
+    }
+    return out;
   },
   component: ProductsPage,
 });
@@ -2036,7 +2043,51 @@ function ProductsPage() {
   const [isSingleDialogOpen, setIsSingleDialogOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [welcomeMode, setWelcomeMode] = useState(false);
+  const [isFirstSessionPhotoOpen, setIsFirstSessionPhotoOpen] = useState(false);
+  const [isFirstSessionProgressOpen, setIsFirstSessionProgressOpen] = useState(false);
+  const [firstSessionSavedCount, setFirstSessionSavedCount] = useState(0);
   const welcomeHandledRef = useRef(false);
+  const welcomeFunnelLoggedRef = useRef(false);
+  const lastSavedProductRef = useRef<Product | null>(null);
+  const returnToProgressRef = useRef(false);
+
+  const clearWelcomeQueryParams = () => {
+    if (typeof window === "undefined") return;
+    const url = new URL(window.location.href);
+    if (!url.searchParams.has("bienvenida") && !url.searchParams.has("modo")) return;
+    url.searchParams.delete("bienvenida");
+    url.searchParams.delete("modo");
+    window.history.replaceState(null, "", url.pathname + url.search);
+  };
+
+  const getWelcomeDoneKey = (storeId: string) => `dizi_f73a_welcome_done_${storeId}`;
+  const getCreoProductoKey = (storeId: string) => `dizi_f73a_creo_producto_logged_${storeId}`;
+
+  const markWelcomeDone = (storeId: string) => {
+    if (typeof window === "undefined") return;
+    try {
+      window.sessionStorage.setItem(getWelcomeDoneKey(storeId), "1");
+    } catch {
+      // Ignorar si sessionStorage no está disponible
+    }
+  };
+
+  const logCreoProductoOnce = (storeId: string, signupUtm?: string | null) => {
+    if (welcomeFunnelLoggedRef.current) return;
+    try {
+      if (typeof window !== "undefined" && window.sessionStorage.getItem(getCreoProductoKey(storeId)) === "1") {
+        welcomeFunnelLoggedRef.current = true;
+        return;
+      }
+      if (typeof window !== "undefined") {
+        window.sessionStorage.setItem(getCreoProductoKey(storeId), "1");
+      }
+    } catch {
+      // Ignorar si sessionStorage no está disponible
+    }
+    welcomeFunnelLoggedRef.current = true;
+    void logFunnelStep("creo_producto", signupUtm);
+  };
 
   useEffect(() => {
     if (welcomeHandledRef.current || !store || !store.categories?.length) return;
@@ -2044,9 +2095,24 @@ function ProductsPage() {
     const params = new URLSearchParams(window.location.search);
     if (params.get("bienvenida")?.replace(/"/g, "") === "1") {
       welcomeHandledRef.current = true;
+      let alreadyDone = false;
+      try {
+        alreadyDone = window.sessionStorage.getItem(getWelcomeDoneKey(store.id)) === "1";
+      } catch {
+        alreadyDone = false;
+      }
+      if (alreadyDone) {
+        clearWelcomeQueryParams();
+        return;
+      }
       setWelcomeMode(true);
-      setEditingProduct({ ...empty(), categoryId: store.categories[0]?.id ?? "" });
-      setIsSingleDialogOpen(true);
+      const modo = params.get("modo")?.replace(/"/g, "");
+      if (modo === "fotos") {
+        setIsFirstSessionPhotoOpen(true);
+      } else {
+        setEditingProduct({ ...empty(), categoryId: store.categories[0]?.id ?? "" });
+        setIsSingleDialogOpen(true);
+      }
     }
   }, [store?.id, store?.categories?.length]);
 
@@ -2633,16 +2699,58 @@ function ProductsPage() {
   };
 
   const handleSaveProduct = async (productToSave: Product, baseProduct?: Product) => {
-    await upsert(store.id, productToSave, baseProduct);
+    const saved = await upsert(store.id, productToSave, baseProduct);
+    lastSavedProductRef.current = saved || productToSave;
     if (welcomeMode) {
-      void logFunnelStep("creo_producto", store.signupUtm);
+      logCreoProductoOnce(store.id, store.signupUtm);
+      markWelcomeDone(store.id);
+      setFirstSessionSavedCount((c) => c + 1);
       setWelcomeMode(false);
-      navigate({ to: "/admin/dashboard" });
+      setIsFirstSessionProgressOpen(true);
+    } else if (returnToProgressRef.current) {
+      // Ajuste 3: "Corregir" vuelve a "Mira cómo va quedando" sin registrar otro creo_producto
+      returnToProgressRef.current = false;
+      setIsFirstSessionProgressOpen(true);
     }
   };
 
+  const handleSaveFirstSessionPhoto = async (input: {
+    file: File;
+    name: string;
+    price: number | null;
+  }) => {
+    const [webpDataUrl, thumbDataUrl, card900] = await Promise.all([
+      convertImageToWebP(input.file, "product"),
+      convertImageToWebP(input.file, "thumb"),
+      createCard900FromFile(input.file).catch(() => null),
+    ]);
+
+    const saved = await upsert(store.id, {
+      id: "",
+      name: input.name.trim(),
+      price: input.price,
+      categoryId: store.categories[0]?.id ?? "",
+      image: webpDataUrl,
+      thumbnail: thumbDataUrl,
+      cardImage: card900?.dataUrl,
+      visible: true,
+      isSample: false,
+      isOnSale: false,
+    });
+    if (saved) lastSavedProductRef.current = saved;
+
+    logCreoProductoOnce(store.id, store.signupUtm);
+    markWelcomeDone(store.id);
+    setFirstSessionSavedCount((c) => c + 1);
+  };
+
+  const firstSessionPublishedCount = store.products.filter((p) => p.visible && !p.isSample).length;
+  const firstSessionRemainingSlots = Math.max(0, effectiveLimit - firstSessionPublishedCount);
+
   const handleSkipWelcome = () => {
     void logFunnelStep("salto_producto", store.signupUtm);
+    markWelcomeDone(store.id);
+    clearWelcomeQueryParams();
     setWelcomeMode(false);
     setIsSingleDialogOpen(false);
     navigate({ to: "/admin/dashboard" });
@@ -3530,6 +3638,9 @@ function ProductsPage() {
           setIsSingleDialogOpen(open);
           if (!open && welcomeMode) {
             setWelcomeMode(false);
+          } else if (!open && returnToProgressRef.current) {
+            returnToProgressRef.current = false;
+            setIsFirstSessionProgressOpen(true);
           }
         }}
         product={editingProduct || empty()}
@@ -3540,12 +3651,77 @@ function ProductsPage() {
         welcomeMode={welcomeMode}
         onSkipWelcome={handleSkipWelcome}
         onAddAnother={(categoryId) => {
+          setIsFirstSessionProgressOpen(false);
           setWelcomeMode(false);
           setEditingProduct({ ...empty(), categoryId });
           setIsSingleDialogOpen(true);
         }}
         showConfirm={showConfirm}
       />
+
+      {/* Flujo guiado de primera sesión por fotos (F73-A) */}
+      <FirstSessionPhotoFlow
+        open={isFirstSessionPhotoOpen}
+        remainingSlots={firstSessionRemainingSlots}
+        maxLimit={effectiveLimit}
+        savedCountInSession={firstSessionSavedCount}
+        onSavePhoto={handleSaveFirstSessionPhoto}
+        onSwitchToSingleForm={() => {
+          setIsFirstSessionPhotoOpen(false);
+          setWelcomeMode(true);
+          setEditingProduct({ ...empty(), categoryId: store.categories[0]?.id ?? "" });
+          setIsSingleDialogOpen(true);
+        }}
+        onFinish={() => {
+          setIsFirstSessionPhotoOpen(false);
+          setWelcomeMode(false);
+          markWelcomeDone(store.id);
+          setIsFirstSessionProgressOpen(true);
+        }}
+        onClose={() => {
+          if (firstSessionSavedCount === 0) {
+            void logFunnelStep("salto_producto", store.signupUtm);
+          }
+          markWelcomeDone(store.id);
+          clearWelcomeQueryParams();
+          setIsFirstSessionPhotoOpen(false);
+          setWelcomeMode(false);
+        }}
+      />
+
+      {/* Pantalla "Mira cómo va quedando" (F73-A) */}
+      {isFirstSessionProgressOpen && (
+        <FirstSessionProgress
+          store={store}
+          publishedCount={firstSessionPublishedCount}
+          targetCount={5}
+          onAddMore={() => {
+            setIsFirstSessionProgressOpen(false);
+            if (firstSessionRemainingSlots <= 0) {
+              toast.error("Has alcanzado el límite de tu plan");
+              clearWelcomeQueryParams();
+              return;
+            }
+            setIsFirstSessionPhotoOpen(true);
+          }}
+          onEditLastProduct={() => {
+            const target =
+              lastSavedProductRef.current ||
+              store.products.filter((p) => p.visible && !p.isSample).slice(-1)[0];
+            if (!target) return;
+            returnToProgressRef.current = true;
+            setIsFirstSessionProgressOpen(false);
+            setWelcomeMode(false);
+            setEditingProduct(target);
+            setIsSingleDialogOpen(true);
+          }}
+          onGoToDashboard={() => {
+            clearWelcomeQueryParams();
+            setIsFirstSessionProgressOpen(false);
+            navigate({ to: "/admin/dashboard" });
+          }}
+        />
+      )}
 
       {/* Modal para completar productos incompletos en lista (Fase 1B - Bug B3) */}
       <CompleteProductsDialog
