@@ -24,12 +24,13 @@ export interface FirstSessionProgressProps {
 
 /**
  * Pantalla "Mira cómo va quedando" (RF-73.5, RF-73.17b, RF-73.20, RF-73.21 #6):
- * - Abre SIEMPRE desde arriba (`scrollTop = 0`), a escala, mostrando portada y primer producto.
- * - Tocar la vista previa abre la tienda real en otra pestaña.
+ * - Oculta encabezado y buscador dentro de la vista previa (mismo patrón que `f53-compact-preview`)
+ *   y escala proporcionalmente para mostrar portada + primer producto (foto, nombre, precio) sin deslizar.
+ * - Abre SIEMPRE desde arriba (`scrollTop = 0`).
+ * - El catálogo vive dentro de un contenedor `inert` (sin enlaces/botones alcanzables por teclado ni clic)
+ *   y el enlace a la tienda real es una capa hermana encima (sin `<a>` anidados).
  * - Con 1 a 4 productos: naranja "Agregar más productos", borde "Compartir mi tienda", texto "Corregir" y "Administrar mi tienda".
  * - Con 5 o más: naranja "Compartir mi tienda", borde "Agregar más productos", texto "Copiar link" y "Administrar mi tienda".
- * - Nunca dos botones naranjas.
- * - Copiar o compartir registra `logShareEvent` y `claimTrialRewards` (una sola vez por acción, sin registrar si cancela).
  */
 export function FirstSessionProgress({
   store,
@@ -40,8 +41,11 @@ export function FirstSessionProgress({
   onGoToDashboard,
 }: FirstSessionProgressProps) {
   const overlayRef = useRef<HTMLDivElement | null>(null);
+  const previewFrameRef = useRef<HTMLDivElement | null>(null);
   const previewScrollRef = useRef<HTMLDivElement | null>(null);
+  const inertWrapperRef = useRef<HTMLDivElement | null>(null);
   const [previewReady, setPreviewReady] = useState(false);
+  const [frameWidth, setFrameWidth] = useState(328);
 
   const isComplete = publishedCount >= targetCount;
   const clampedCount = Math.min(publishedCount, targetCount);
@@ -60,6 +64,28 @@ export function FirstSessionProgress({
   const canonicalDisplayUrl = `${displayHost}/t/${store.slug}`;
   const shareUrl = withUtmSource(publicUrl, "whatsapp");
 
+  // Medir ancho real del marco para escalar el catálogo a ancho exacto sin huecos
+  useEffect(() => {
+    const el = previewFrameRef.current;
+    if (!el) return;
+    const updateWidth = () => {
+      const w = el.clientWidth;
+      if (w > 0) setFrameWidth(w);
+    };
+    updateWidth();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(updateWidth);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  // Aplicar atributo `inert` al contenedor del catálogo (compatible con React 18)
+  useEffect(() => {
+    const el = inertWrapperRef.current;
+    if (!el) return;
+    el.setAttribute("inert", "");
+  }, []);
+
   // Bloquear scroll del body y atrapar foco dentro del portal
   useEffect(() => {
     if (typeof document === "undefined") return;
@@ -74,7 +100,7 @@ export function FirstSessionProgress({
         root.querySelectorAll<HTMLElement>(
           'button:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])',
         ),
-      ).filter((el) => el.offsetParent !== null);
+      ).filter((el) => el.offsetParent !== null && !el.closest("[inert]"));
       if (focusables.length === 0) return;
       const first = focusables[0];
       const last = focusables[focusables.length - 1];
@@ -94,7 +120,7 @@ export function FirstSessionProgress({
     };
   }, []);
 
-  // RF-73.21 #6: abrir SIEMPRE desde arriba (reemplaza punto 13 anterior)
+  // RF-73.21 #6: abrir SIEMPRE desde arriba
   useEffect(() => {
     const container = previewScrollRef.current;
     if (!container) return;
@@ -182,6 +208,10 @@ export function FirstSessionProgress({
 
   if (typeof document === "undefined") return null;
 
+  // Escala compacta para que portada + primer producto (foto, nombre, precio) se vean completos sin deslizar
+  const baseRenderWidth = 390;
+  const scaleFactor = Math.min(1, frameWidth / baseRenderWidth);
+
   const content = (
     <div
       ref={overlayRef}
@@ -191,17 +221,23 @@ export function FirstSessionProgress({
       data-testid="first-session-progress"
       className="fixed inset-0 z-[100] flex flex-col bg-background h-[100dvh] overflow-y-auto"
     >
-      <div className="mx-auto w-full max-w-md flex-1 flex flex-col px-4 py-3 pb-5 gap-2.5">
+      <style>{`
+        .f73-progress-preview header[data-testid="catalog-header"] { display: none !important; }
+        .f73-progress-preview div.flex.gap-2:has(input),
+        .f73-progress-preview div.relative:has(> input),
+        .f73-progress-preview div.space-y-3:has(> .overflow-x-auto) { display: none !important; }
+      `}</style>
+      <div className="mx-auto w-full max-w-md flex-1 flex flex-col px-4 py-3 pb-4 gap-2">
         {/* Cabecera y progreso */}
-        <div className="space-y-1.5 shrink-0">
-          <div className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 px-3 py-1 text-xs font-bold">
+        <div className="space-y-1 shrink-0">
+          <div className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 px-3 py-0.5 text-xs font-bold">
             <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
             <span data-testid="first-session-progress-badge">{badgeText}</span>
           </div>
-          <h1 className="text-xl font-extrabold tracking-tight text-foreground">
+          <h1 className="text-lg font-extrabold tracking-tight text-foreground leading-tight">
             Mira cómo va quedando
           </h1>
-          <div className="h-2 w-full rounded-full bg-muted overflow-hidden">
+          <div className="h-1.5 w-full rounded-full bg-muted overflow-hidden">
             <div
               className="h-full rounded-full bg-primary transition-all duration-300"
               style={{ width: `${progressPct}%` }}
@@ -226,25 +262,28 @@ export function FirstSessionProgress({
           </a>
         </div>
 
-        {/* Vista previa real: abre desde arriba, a escala, tocarla abre la tienda en otra pestaña */}
-        <a
-          href={publicUrl}
-          target="_blank"
-          rel="noreferrer"
-          data-testid="first-session-preview-link"
-          aria-label="Abrir mi tienda en otra pestaña"
-          className="block rounded-2xl border border-border bg-card shadow-sm overflow-hidden flex-1 min-h-[260px] max-h-[430px] relative"
+        {/* Vista previa real: contenedor `inert` + capa <a> hermana (sin enlaces anidados) */}
+        <div
+          ref={previewFrameRef}
+          className="rounded-2xl border border-border bg-card shadow-sm overflow-hidden flex-1 min-h-[320px] max-h-[480px] relative"
         >
           <div
             ref={previewScrollRef}
             data-testid="first-session-preview-scroll"
             data-preview-ready={previewReady ? "true" : "false"}
-            className="w-full h-full overflow-y-auto overscroll-contain touch-pan-y"
+            className="f73-progress-preview w-full h-full overflow-y-auto overscroll-contain touch-pan-y"
           >
-            <div className="pointer-events-none select-none">
+            <div
+              ref={inertWrapperRef}
+              className="origin-top-left pointer-events-none select-none"
+              style={{
+                width: `${baseRenderWidth}px`,
+                transform: `scale(${scaleFactor})`,
+              }}
+            >
               <Suspense
                 fallback={
-                  <div className="flex items-center justify-center h-[260px] text-sm text-muted-foreground">
+                  <div className="flex items-center justify-center h-[320px] text-sm text-muted-foreground">
                     Cargando tu catálogo...
                   </div>
                 }
@@ -253,17 +292,27 @@ export function FirstSessionProgress({
               </Suspense>
             </div>
           </div>
-        </a>
+
+          {/* Enlace hermano (NO envuelve PublicCatalog) */}
+          <a
+            href={publicUrl}
+            target="_blank"
+            rel="noreferrer"
+            data-testid="first-session-preview-link"
+            aria-label="Abrir mi tienda en otra pestaña"
+            className="absolute inset-0 z-10 cursor-pointer"
+          />
+        </div>
 
         {/* RF-73.20: Botones según cantidad (1-4 vs 5+), NUNCA dos naranjas */}
-        <div className="space-y-2 pt-0.5 shrink-0">
+        <div className="space-y-1.5 pt-0.5 shrink-0">
           {isComplete ? (
             <>
               <Button
                 type="button"
                 data-testid="first-session-share"
                 onClick={handleShare}
-                className="w-full min-h-[48px] rounded-xl text-base font-bold gap-2 cursor-pointer"
+                className="w-full min-h-[46px] rounded-xl text-base font-bold gap-2 cursor-pointer"
               >
                 <Share2 className="h-5 w-5" />
                 <span>Compartir mi tienda</span>
@@ -273,12 +322,12 @@ export function FirstSessionProgress({
                 variant="outline"
                 data-testid="first-session-add-more"
                 onClick={onAddMore}
-                className="w-full min-h-[44px] rounded-xl text-sm font-semibold gap-2 cursor-pointer"
+                className="w-full min-h-[42px] rounded-xl text-sm font-semibold gap-2 cursor-pointer"
               >
                 <ImagePlus className="h-4 w-4" />
                 <span>Agregar más productos</span>
               </Button>
-              <div className="flex items-center justify-center gap-5 pt-0.5">
+              <div className="flex items-center justify-center gap-5">
                 <button
                   type="button"
                   data-testid="first-session-copy-link"
@@ -304,7 +353,7 @@ export function FirstSessionProgress({
                 type="button"
                 data-testid="first-session-add-more"
                 onClick={onAddMore}
-                className="w-full min-h-[48px] rounded-xl text-base font-bold gap-2 cursor-pointer"
+                className="w-full min-h-[46px] rounded-xl text-base font-bold gap-2 cursor-pointer"
               >
                 <ImagePlus className="h-5 w-5" />
                 <span>Agregar más productos</span>
@@ -314,12 +363,12 @@ export function FirstSessionProgress({
                 variant="outline"
                 data-testid="first-session-share"
                 onClick={handleShare}
-                className="w-full min-h-[44px] rounded-xl text-sm font-semibold gap-2 cursor-pointer"
+                className="w-full min-h-[42px] rounded-xl text-sm font-semibold gap-2 cursor-pointer"
               >
                 <Share2 className="h-4 w-4" />
                 <span>Compartir mi tienda</span>
               </Button>
-              <div className="flex items-center justify-center gap-5 pt-0.5">
+              <div className="flex items-center justify-center gap-5">
                 {onEditLastProduct && (
                   <button
                     type="button"

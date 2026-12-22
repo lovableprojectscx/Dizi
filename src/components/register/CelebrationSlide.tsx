@@ -183,8 +183,8 @@ export function CelebrationSlide({
           data-testid="celebration-plan-line"
           className="text-[12px] font-medium text-[#312E81]/85 text-center"
         >
-          Plan elegido: {PLANS[requestedPlan]?.name || requestedPlan} · S/{" "}
-          {PLANS[requestedPlan]?.price.toFixed(2)}/mes
+          Empiezas con 7 días gratis. Después, {PLANS[requestedPlan]?.name || requestedPlan} a S/{" "}
+          {PLANS[requestedPlan]?.price.toFixed(2)} al mes.
         </p>
       ) : null}
 

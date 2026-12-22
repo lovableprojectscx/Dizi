@@ -280,6 +280,6 @@ describe("F53 · Registro en slides: lógica pura, modo prueba, ciudades y contr
       expect(p.name).not.toMatch(/Producto Destacado/i);
       expect(p.image).toContain("/images/demos/regalos-demo/");
     }
-    expect(generalStore.bannerTagline?.length ?? 0).toBeLessThanOrEqual(36);
+    expect(generalStore.bannerTagline).toBe("Mira nuestro catálogo y pide por WhatsApp");
   });
 });

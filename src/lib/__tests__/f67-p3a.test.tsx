@@ -96,7 +96,7 @@ describe("F67-P3A · Pruebas unitarias de componentes y flujos", () => {
       />,
     );
     expect(html).toContain('data-testid="celebration-go-admin-btn"');
-    expect(html).toContain("Ir al panel de inicio");
+    expect(html).toContain("Administrar mi tienda");
   });
 
   it("SemillaNoticeDialog usa text-dizi-ink sobre coral y /mes", () => {

@@ -2049,6 +2049,7 @@ function ProductsPage() {
   const welcomeHandledRef = useRef(false);
   const welcomeFunnelLoggedRef = useRef(false);
   const lastSavedProductRef = useRef<Product | null>(null);
+  const returnToProgressRef = useRef(false);
 
   const clearWelcomeQueryParams = () => {
     if (typeof window === "undefined") return;
@@ -2705,6 +2706,10 @@ function ProductsPage() {
       markWelcomeDone(store.id);
       setFirstSessionSavedCount((c) => c + 1);
       setWelcomeMode(false);
+      setIsFirstSessionProgressOpen(true);
+    } else if (returnToProgressRef.current) {
+      // Ajuste 3: "Corregir" vuelve a "Mira cómo va quedando" sin registrar otro creo_producto
+      returnToProgressRef.current = false;
       setIsFirstSessionProgressOpen(true);
     }
   };
@@ -3633,6 +3638,9 @@ function ProductsPage() {
           setIsSingleDialogOpen(open);
           if (!open && welcomeMode) {
             setWelcomeMode(false);
+          } else if (!open && returnToProgressRef.current) {
+            returnToProgressRef.current = false;
+            setIsFirstSessionProgressOpen(true);
           }
         }}
         product={editingProduct || empty()}
@@ -3701,6 +3709,7 @@ function ProductsPage() {
               lastSavedProductRef.current ||
               store.products.filter((p) => p.visible && !p.isSample).slice(-1)[0];
             if (!target) return;
+            returnToProgressRef.current = true;
             setIsFirstSessionProgressOpen(false);
             setWelcomeMode(false);
             setEditingProduct(target);

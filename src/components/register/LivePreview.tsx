@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { PublicCatalog } from "@/components/public/PublicCatalog";
 import { WhatsAppIcon } from "@/components/icons/WhatsAppIcon";
 import {
@@ -35,15 +35,15 @@ export interface LivePreviewProps {
   slug: string;
   /** Muestra el botón "Pedir por WhatsApp" sobre el catálogo al tener WhatsApp válido */
   showWhatsappButton: boolean;
-  /** En celular (375 px) renderiza versión compacta a escala (encabezado + 2 productos) */
+  /** En celular renderiza versión compacta a escala (hueco lateral 0 px en cualquier ancho) */
   compact?: boolean;
 }
 
 /**
  * Vista previa en vivo del catálogo durante el registro F53.
  * Reutiliza `<PublicCatalog isMockup={true} />` con una tienda en memoria,
- * precarga las fotos de los rubros mostrando tarjeta crema con ícono mientras llegan,
- * y superpone la capa visual "Pedir por WhatsApp" sin modificar `PublicCatalog`.
+ * calcula la escala desde el ancho real de la caja (0 px vacíos en 360–430 px)
+ * y etiqueta TODA foto de ejemplo visible como "Ejemplo" sin modificar `PublicCatalog`.
  */
 export default function LivePreview({
   storeName,
@@ -55,9 +55,26 @@ export default function LivePreview({
   showWhatsappButton,
   compact = false,
 }: LivePreviewProps) {
+  const compactRef = useRef<HTMLDivElement | null>(null);
+  const [compactWidth, setCompactWidth] = useState(360);
+
   useEffect(() => {
     preloadPreviewAssets(niche);
   }, [niche]);
+
+  useEffect(() => {
+    if (!compact) return;
+    const el = compactRef.current;
+    if (!el) return;
+    const updateWidth = () => {
+      if (el.clientWidth > 0) setCompactWidth(el.clientWidth);
+    };
+    updateWidth();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(updateWidth);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [compact]);
 
   const placeholderCardUrl = useMemo(() => buildRubroIconCardSvg(niche), [niche]);
 
@@ -74,10 +91,15 @@ export default function LivePreview({
     [storeName, niche, phone, countryCode, countryIso, slug],
   );
 
+  // Etiqueta "Ejemplo" en TODA tarjeta de producto o carrusel de recomendados (no solo `article`)
   const placeholderCss = `
     .f53-live-preview article img { background-color: #FAF7F2; background-image: url("${placeholderCardUrl}"); background-size: cover; background-position: center; }
-    .f53-live-preview article { position: relative; }
-    .f53-live-preview article::after {
+    .f53-live-preview article,
+    .f53-live-preview .snap-start:has(img),
+    .f53-live-preview [class*="shrink-0"]:has(> img),
+    .f53-live-preview button:has(> div > img) { position: relative; }
+    .f53-live-preview article::after,
+    .f53-live-preview .snap-start:has(img)::after {
       content: "Ejemplo";
       position: absolute;
       top: 6px;
@@ -96,8 +118,10 @@ export default function LivePreview({
   `;
 
   if (compact) {
+    const scale = compactWidth / 360;
     return (
       <div
+        ref={compactRef}
         data-testid="live-preview-compact"
         className="f53-live-preview f53-compact-preview relative w-full h-[238px] rounded-2xl border border-[#312E81]/18 bg-white overflow-hidden shadow-sm pointer-events-none select-none"
       >
@@ -112,7 +136,7 @@ export default function LivePreview({
           className="origin-top-left"
           style={{
             width: "360px",
-            transform: "scale(0.91)",
+            transform: `scale(${scale})`,
           }}
         >
           <PublicCatalog store={previewStore} mode="catalog" isMockup={true} />
