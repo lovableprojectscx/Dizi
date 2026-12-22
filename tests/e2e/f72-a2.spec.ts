@@ -175,7 +175,7 @@ test.describe("F72-A2 — Bugs de carrito/búsqueda + sticky cinta + buscador Bl
     await expect(toastEl).toContainText("Elige una opción para agregar");
     const toastBox = await toastEl.boundingBox();
     expect(toastBox).not.toBeNull();
-    expect(toastBox!.top).toBeLessThan(120);
+    expect(toastBox!.y).toBeLessThan(120);
 
     // Elegir opción Azul y añadir abre el carrito
     await page.getByRole("button", { name: /^Azul$/i }).click();
