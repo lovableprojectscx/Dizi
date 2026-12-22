@@ -1254,6 +1254,28 @@ export function PublicCatalog({
   const [successOrderDetailUrl, setSuccessOrderDetailUrl] = useState("");
   const [isSendingOrder, setIsSendingOrder] = useState(false);
   const [promoBarClosed, setPromoBarClosed] = useState(false);
+  const promoBarRef = useRef<HTMLDivElement | null>(null);
+  const [promoBarHeight, setPromoBarHeight] = useState(0);
+  const isPromoBarVisible = Boolean(
+    store.promoBarEnabled && store.promoBarText && !promoBarClosed && planAllowsPromoBar(store),
+  );
+
+  useEffect(() => {
+    if (!isPromoBarVisible) {
+      setPromoBarHeight(0);
+      return;
+    }
+    const el = promoBarRef.current;
+    if (!el) return;
+    const updateHeight = () => {
+      setPromoBarHeight(Math.ceil(el.getBoundingClientRect().height));
+    };
+    updateHeight();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(updateHeight);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [isPromoBarVisible, store.promoBarText, store.promoBarIsMarquee]);
   const [showInAppBanner, setShowInAppBanner] = useState(() => {
     if (typeof window === "undefined") return false;
     try {
@@ -3177,6 +3199,21 @@ export function PublicCatalog({
             </div>
           )}
 
+          {/* B3: Aviso y acción directa cuando se busca dentro de una categoría */}
+          {activeCat !== "all" && query.trim() && (
+            <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+              <span>Buscando en {catName} ·</span>
+              <button
+                type="button"
+                onClick={handleClearCategory}
+                data-testid="search-all-store-btn"
+                className="font-semibold text-primary underline underline-offset-2 hover:opacity-80 cursor-pointer"
+              >
+                Buscar en toda la tienda
+              </button>
+            </span>
+          )}
+
           {/* Filtro de precio activo */}
           {activePriceFilter && (
             <div className="inline-flex items-center gap-1.5 bg-muted/80 px-2.5 py-1 rounded-full text-xs font-medium text-foreground">
@@ -3225,6 +3262,17 @@ export function PublicCatalog({
       : (searchTerm ? `Hola, busco: ${searchTerm}` : `Hola, me gustaría consultar sobre los productos de ${store.name}`);
     const waUrl = targetPhone ? buildWaUrl(targetPhone, waMsg) : null;
 
+    const noResultsCatName =
+      activeCat === "sale"
+        ? "Ofertas"
+        : activeCat !== "all"
+          ? cleanCategoryName(
+              activeCategoryObj?.name ||
+                store.categories?.find((c) => c.id === activeCat)?.name ||
+                "",
+            )
+          : "";
+
     const handleClearAll = () => {
       setQuery("");
       setActiveCat("all");
@@ -3241,7 +3289,11 @@ export function PublicCatalog({
         </div>
         <p className="text-base sm:text-lg font-bold text-foreground max-w-md">
           {searchTerm ? (
-            <>No encontramos &ldquo;{searchTerm}&rdquo;</>
+            activeCat !== "all" && noResultsCatName ? (
+              <>No encontramos &ldquo;{searchTerm}&rdquo; en {noResultsCatName}</>
+            ) : (
+              <>No encontramos &ldquo;{searchTerm}&rdquo;</>
+            )
           ) : (
             <>No encontramos productos con los filtros seleccionados</>
           )}
@@ -3250,6 +3302,16 @@ export function PublicCatalog({
           Prueba con otras palabras o escríbenos directamente para ayudarte a conseguirlo.
         </p>
         <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+          {searchTerm && activeCat !== "all" && (
+            <Button
+              type="button"
+              onClick={() => setActiveCat("all")}
+              data-testid="search-all-store-btn"
+              className="rounded-full px-5 py-2 text-xs font-bold cursor-pointer"
+            >
+              Buscar en toda la tienda
+            </Button>
+          )}
           <Button
             type="button"
             variant="outline"
@@ -3363,7 +3425,7 @@ export function PublicCatalog({
   return (
     <div
       className={cn(
-        "min-h-screen w-full overflow-x-hidden transition-colors duration-300 bg-background text-foreground",
+        "min-h-screen w-full overflow-x-hidden supports-[overflow:clip]:overflow-x-clip transition-colors duration-300 bg-background text-foreground",
         finalTypographyClass,
         finalIsDark ? "dark" : "",
         modelId === "glam" && "theme-glam",
@@ -3373,6 +3435,7 @@ export function PublicCatalog({
       style={{
         backgroundColor: "var(--background)",
         color: "var(--foreground)",
+        ["--promo-bar-h" as string]: `${promoBarHeight}px`,
         ...(isBioMode && bioTheme !== "default" ? bioThemeVars : themeVars),
       }}
       translate="no"
@@ -3416,8 +3479,9 @@ export function PublicCatalog({
         }
       `}</style>
       {/* Cintillo de Anuncios Promocional */}
-      {store.promoBarEnabled && store.promoBarText && !promoBarClosed && planAllowsPromoBar(store) && (
+      {isPromoBarVisible && (
         <div
+          ref={promoBarRef}
           data-testid="promo-bar"
           className="sticky top-0 z-50 w-full flex items-center justify-between px-4 py-2 border-b backdrop-blur-md transition-all duration-300 shadow-sm"
           style={{
@@ -3551,6 +3615,9 @@ export function PublicCatalog({
       {mode === "catalog" && (
         <header
           data-testid="catalog-header"
+          style={{
+            top: isPromoBarVisible ? "var(--promo-bar-h, 0px)" : "0px",
+          }}
           className={cn(
             "z-30 transition-all duration-300",
             isProfileDesign
@@ -3673,10 +3740,9 @@ export function PublicCatalog({
             </div>
           </div>
 
-          {/* Search + Filtros button: modelos SIN hero banner y SIN diseño perfil */}
+          {/* Search + Filtros button: modelos SIN hero banner y SIN diseño perfil (incluye Bloom B5) */}
           {!BANNER_MODELS.has(modelId) &&
             modelId !== "bite" &&
-            modelId !== "bloom" &&
             modelId !== "lookbook" &&
             !isProfileDesign &&
             mode === "catalog" && (
@@ -3688,7 +3754,13 @@ export function PublicCatalog({
                     <input
                       value={query}
                       onChange={(e) => setQuery(e.target.value)}
-                      placeholder="¿Qué estás buscando hoy?"
+                      placeholder={
+                        cfg.layout === "bloom"
+                          ? store.niche === "floreria"
+                            ? "¿Buscas algún arreglo floral?"
+                            : "¿Qué buscas hoy?"
+                          : "¿Qué estás buscando hoy?"
+                      }
                       style={{
                         backgroundColor: "var(--card)",
                         borderColor: "var(--border)",
@@ -4035,7 +4107,12 @@ export function PublicCatalog({
 
       {/* ── Filtros post-banner: modelos con hero o con diseño perfil ──────────── */}
       {(BANNER_MODELS.has(modelId) || isProfileDesign) && mode === "catalog" && (
-        <div className="sticky top-[57px] z-20 bg-background/95 backdrop-blur-md border-b shadow-sm">
+        <div
+          className="sticky z-20 bg-background/95 backdrop-blur-md border-b shadow-sm"
+          style={{
+            top: isPromoBarVisible ? "calc(57px + var(--promo-bar-h, 0px))" : "57px",
+          }}
+        >
           <div className="mx-auto max-w-5xl px-4 py-3 space-y-2">
             {/* Search row + Filtros button */}
             <div className="flex gap-2">
@@ -8064,61 +8141,8 @@ export function PublicCatalog({
                   );
                 })()}
 
-                {/* 3. Navigation and Search Block (Search + Categories) */}
+                {/* 3. Navigation and Search Block (Categories; buscador movido al header sticky en B5) */}
                 <div className="space-y-6 font-sans relative z-10">
-                  {/* Search Bar & Filtros side-by-side */}
-                  {mode === "catalog" && (
-                    <div className="flex gap-2">
-                      <div className="relative flex-1">
-                        <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[var(--primary)]" />
-                        <input
-                          value={query}
-                          onChange={(e) => setQuery(e.target.value)}
-                          placeholder={
-                            store.niche === "floreria"
-                              ? "¿Buscas algún arreglo floral?"
-                              : "¿Qué buscas hoy?"
-                          }
-                          style={{
-                            backgroundColor: "var(--card)",
-                            borderColor: "var(--border)",
-                            color: "var(--foreground)",
-                          }}
-                          className="w-full rounded-full pl-10 pr-4 py-2.5 text-sm outline-none transition placeholder-muted-foreground focus:ring-1 focus:ring-[var(--primary)] focus:border-[var(--primary)] shadow-sm"
-                        />
-                      </div>
-                      {(showCategoryBar || hasPriceFilter) && (
-                        <button
-                          type="button"
-                          onClick={() => setIsFilterOpen(true)}
-                          style={{
-                            backgroundColor: "var(--card)",
-                            borderColor: "var(--border)",
-                            color: "var(--foreground)",
-                          }}
-                          className={cn(
-                            "border px-4 min-h-[44px] py-2.5 rounded-full text-xs font-bold transition-all duration-300 items-center gap-1.5 hover:border-[var(--primary)] hover:bg-primary/5 shadow-sm shrink-0",
-                            isMockup ? "flex" : "flex md:hidden",
-                          )}
-                        >
-                          <SlidersHorizontal
-                            className="h-4 w-4"
-                            style={{ color: "var(--primary)" }}
-                          />
-                          <span>Filtros</span>
-                          {(() => {
-                            const cnt = (activeCat !== "all" ? 1 : 0) + (activePriceFilter ? 1 : 0);
-                            return cnt > 0 ? (
-                              <span className="h-5 w-5 rounded-full bg-primary text-primary-foreground text-[10px] font-black flex items-center justify-center">
-                                {cnt}
-                              </span>
-                            ) : null;
-                          })()}
-                        </button>
-                      )}
-                    </div>
-                  )}
-
                   {/* Inline Horizontal Category Selector — solo móvil: en desktop el sidebar ya cumple esta función */}
                   <div className="space-y-3">
                     {showCategoryBar && (
@@ -9727,17 +9751,28 @@ export function PublicCatalog({
                         optionsHighlighted && "ring-2 ring-primary ring-offset-2 p-2 bg-primary/5 animate-pulse"
                       )}
                     >
-                      <p
-                        className={cn(
-                          "text-xs font-bold uppercase tracking-widest",
-                          cfg.headerStyle === "minimal"
-                            ? "tracking-[0.3em]"
-                            : "",
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p
+                          className={cn(
+                            "text-xs font-bold uppercase tracking-widest",
+                            cfg.headerStyle === "minimal"
+                              ? "tracking-[0.3em]"
+                              : "",
+                          )}
+                          style={{ color: "var(--primary)" }}
+                        >
+                          Opciones Disponibles
+                        </p>
+                        {optionsHighlighted && (
+                          <span
+                            role="alert"
+                            data-testid="choose-option-alert"
+                            className="text-xs font-semibold text-primary"
+                          >
+                            Elige una opción para agregar
+                          </span>
                         )}
-                        style={{ color: "var(--primary)" }}
-                      >
-                        Opciones Disponibles ({viewingProduct.variations.length})
-                      </p>
+                      </div>
                       <div className="flex flex-wrap gap-2">
                         {/* Opción Base / Principal */}
                         <button
@@ -9937,6 +9972,7 @@ export function PublicCatalog({
                       if (viewingProduct.variations && viewingProduct.variations.length > 0 && selectedVariation === undefined) {
                         optionsSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
                         setOptionsHighlighted(true);
+                        toast("Elige una opción para agregar", { position: "top-center" });
                         setTimeout(() => setOptionsHighlighted(false), 2000);
                         return;
                       }
