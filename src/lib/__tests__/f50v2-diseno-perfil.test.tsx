@@ -122,7 +122,7 @@ describe("F50 v2 · Diseño n.º 9 Perfil (Escenarios 1 a 8)", () => {
   it("Escenario 3: Dado el panel Diseño, entonces el selector muestra 9 diseños y no existe 'Estilo del Encabezado'", () => {
     // 1. Exactamente 9 estructuras en el selector oficial
     const selectorStructures = DESIGN_STRUCTURES.filter((s) => s.spec.enSelector);
-    expect(selectorStructures).toHaveLength(9);
+    expect(selectorStructures).toHaveLength(10);
     expect(selectorStructures.map((s) => s.id)).toContain("perfil");
 
     // 2. Ficha de perfil configurada con enSelector: true
@@ -192,7 +192,7 @@ describe("F50 v2 · Diseño n.º 9 Perfil (Escenarios 1 a 8)", () => {
 
   // Escenario 7
   it("Escenario 7: Dado el registro, entonces ofrece los 9 diseños", () => {
-    expect(ALL_MODELS).toHaveLength(9);
+    expect(ALL_MODELS).toHaveLength(10);
     const modelIds = ALL_MODELS.map((m) => m.id);
     expect(modelIds).toContain("perfil");
 
@@ -204,7 +204,7 @@ describe("F50 v2 · Diseño n.º 9 Perfil (Escenarios 1 a 8)", () => {
 
   // Escenario 8
   it("Escenario 8: Dada la landing, entonces muestra 9 tarjetas con su captura y ningún texto dice '8 diseños'", () => {
-    expect(LANDING_SHOWCASE_DESIGNS).toHaveLength(9);
+    expect(LANDING_SHOWCASE_DESIGNS).toHaveLength(10);
     const perfilLanding = LANDING_SHOWCASE_DESIGNS.find((d) => d.slug === "boutique-demo");
     expect(perfilLanding).toBeDefined();
     expect(perfilLanding?.name).toBe("Perfil");

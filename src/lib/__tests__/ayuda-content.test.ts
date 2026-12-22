@@ -40,7 +40,7 @@ describe("F67 Parte 2 · PR 3: Centro de Ayuda (ayuda-content)", () => {
 
     expect(ACTIVE_DESIGN_ROWS.map((r) => r.id)).toEqual(expectedIds);
     expect(ACTIVE_DESIGN_ROWS.map((r) => r.nombre)).toEqual(expectedNames);
-    expect(ACTIVE_DESIGN_ROWS).toHaveLength(9);
+    expect(ACTIVE_DESIGN_ROWS).toHaveLength(10);
   });
 
   it("RF-67-A3: el precio mostrado en Ayuda se deriva directamente de PLANS.emprendedor.price", () => {

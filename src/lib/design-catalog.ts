@@ -37,6 +37,7 @@ export interface StructureThemeDefaults {
  */
 export type OfficialDesignId =
   | "grid"
+  | "grid_v2"
   | "overlay"
   | "hero"
   | "spotlight"
@@ -125,6 +126,23 @@ export const DESIGN_SPECS: Record<OfficialDesignId, DesignSpec> = {
   grid: {
     id: "grid",
     nombre: "Grilla Simétrica",
+    familia: "estandar",
+    portada: "carrusel",
+    textosPortada: ["titulo", "subtitulo", "etiqueta"],
+    textosDeEjemplo: false,
+    corteBanner: false,
+    destacados: false,
+    iconosCategoria: false,
+    temaEditable: ["colores", "tipografia", "oscuro"],
+    oscuroDeFabrica: false,
+    rubroSugerido: "General / Comercio",
+    enSelector: true,
+    formatosFoto: ["square", "portrait", "contain"],
+    proporcionBase: "4/3",
+  },
+  grid_v2: {
+    id: "grid_v2",
+    nombre: "Grilla v2",
     familia: "estandar",
     portada: "carrusel",
     textosPortada: ["titulo", "subtitulo", "etiqueta"],
@@ -477,6 +495,29 @@ export const DESIGN_STRUCTURES: StructureDef[] = [
     },
     spec: DESIGN_SPECS.grid,
     supportedModules: ["watermark", "banners", "search", "pdf", "promoBar", "dualButton", "analytics"],
+    suggestedNiche: "General / Comercio",
+    supportsCategoryIcons: false,
+  },
+  {
+    id: "grid_v2",
+    name: "Grilla v2",
+    description: "Rejilla compacta con una sola acción por tarjeta, nombre siempre visible y categorías a la vista.",
+    previewImage: "/images/designs/minimalista.webp",
+    layout: "grid_v2",
+    defaultTheme: {
+      brandColor: "#4f46e5",
+      bgColor: "#ffffff",
+      textColor: "#1e293b",
+      cardBg: "#f8fafc",
+      accentColor: "#e0e7ff",
+      borderRadius: "12px",
+      imgShape: "rounded",
+      isDark: false,
+      typography: "sans",
+      cardStyle: "standard",
+    },
+    spec: DESIGN_SPECS.grid_v2,
+    supportedModules: ["watermark", "banners", "search", "pdf", "promoBar", "analytics"],
     suggestedNiche: "General / Comercio",
     supportsCategoryIcons: false,
   },
@@ -859,6 +900,7 @@ export const DESIGN_STRUCTURES: StructureDef[] = [
 /** Traduce un id de estructura unificada al id que MODEL_CONFIGS de PublicCatalog sabe renderizar. */
 const RENDER_MODEL_MAP: Record<string, string> = {
   grid: "minimalista",
+  grid_v2: "grid_v2",
   overlay: "vibrante",
   hero: "eco",
   spotlight: "boutique",
@@ -881,6 +923,31 @@ const RENDER_MODEL_MAP: Record<string, string> = {
 export function resolveRenderModel(structureId: string | null | undefined): string {
   if (!structureId) return "minimalista";
   return RENDER_MODEL_MAP[structureId] ?? structureId;
+}
+
+const PRODUCTION_CATALOG_HOSTS = new Set([
+  "dizi.idenza.site",
+  "dizicatalogo.com",
+  "www.dizicatalogo.com",
+]);
+
+/**
+ * Permite previsualizar un diseño nuevo con `?design=grid_v2` únicamente
+ * fuera de los dominios de producción (localhost, previews *.pages.dev, etc.).
+ * En producción se ignora por completo.
+ */
+export function resolvePreviewDesignOverride(
+  baseModel: string | null | undefined,
+  search?: string | null,
+  hostname?: string | null,
+): string | null | undefined {
+  if (!search || !hostname) return baseModel;
+  const cleanHost = hostname.trim().toLowerCase();
+  if (PRODUCTION_CATALOG_HOSTS.has(cleanHost)) return baseModel;
+  const params = new URLSearchParams(search);
+  const requested = params.get("design")?.trim();
+  if (requested === "grid_v2") return "grid_v2";
+  return baseModel;
 }
 
 /** Traduce un model histórico (+ niche) a su estructura unificada. */
@@ -1046,6 +1113,15 @@ export const ALL_MODELS = [
     layout: "grid",
     name: "Grilla Simétrica",
     desc: "Rejilla limpia 2 columnas. Moderno y atemporal.",
+    planLevel: 0,
+    niches: ["general", "ropa", "bisuteria", "floreria", "tech", "servicios"],
+    p: { bg: "#ffffff", card: "#f8fafc", accent: "#4f46e5", dark: false },
+  },
+  {
+    id: "grid_v2",
+    layout: "grid_v2",
+    name: "Grilla v2",
+    desc: "Compacta con un solo botón, nombre visible y categorías a la vista.",
     planLevel: 0,
     niches: ["general", "ropa", "bisuteria", "floreria", "tech", "servicios"],
     p: { bg: "#ffffff", card: "#f8fafc", accent: "#4f46e5", dark: false },

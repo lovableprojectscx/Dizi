@@ -220,9 +220,9 @@ describe("Encargo — Restaurar Tiendas N3a, Diagonal al Selector y Regla AGENTS
       expect(DESIGN_SPECS.perfil.enSelector).toBe(true);
     });
 
-    it("ALL_MODELS de registro expone exactamente 9 diseños", () => {
-      expect(ALL_MODELS).toHaveLength(9);
-      const expectedIds = ["grid", "overlay", "arch", "diagonal", "nature", "vitrina", "bloom_general", "bite", "perfil"];
+    it("ALL_MODELS de registro expone exactamente 10 diseños", () => {
+      expect(ALL_MODELS).toHaveLength(10);
+      const expectedIds = ["grid", "grid_v2", "overlay", "arch", "diagonal", "nature", "vitrina", "bloom_general", "bite", "perfil"];
       const actualIds = ALL_MODELS.map((m) => m.id);
       expect(actualIds.sort()).toEqual(expectedIds.sort());
     });
@@ -233,7 +233,7 @@ describe("Encargo — Restaurar Tiendas N3a, Diagonal al Selector y Regla AGENTS
       const visibleOfficial = DESIGN_STRUCTURES.filter(
         (s) => s.spec.enSelector || s.id === officialStructId
       );
-      expect(visibleOfficial).toHaveLength(9);
+      expect(visibleOfficial).toHaveLength(10);
       expect(visibleOfficial.some((s) => s.id === "diagonal")).toBe(true);
       expect(visibleOfficial.some((s) => s.id === "perfil")).toBe(true);
     });

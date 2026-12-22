@@ -11,8 +11,8 @@ import { type PlanId } from "@/lib/types";
 
 describe("Parte 2: Motor de Diseño, Banners y Live Preview", () => {
   describe("1. Las Estructuras de Diseño Unificadas (17 oficiales con Vitrina y Perfil)", () => {
-    it("contiene exactamente 17 estructuras de diseño registradas (16 anteriores + perfil F50 v2)", () => {
-      expect(DESIGN_STRUCTURES).toHaveLength(17);
+    it("contiene exactamente 18 estructuras de diseño registradas (17 anteriores + grid_v2 F72-C)", () => {
+      expect(DESIGN_STRUCTURES).toHaveLength(18);
     });
 
     it("todas las estructuras poseen configuración de tema por defecto válida", () => {

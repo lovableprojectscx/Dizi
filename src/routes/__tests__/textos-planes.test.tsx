@@ -70,7 +70,7 @@ describe("Textos de planes (landing + Mi Plan + Ayuda)", () => {
   it("1. Landing menú superior muestra Diseños (N) acorde al conteo real de enSelector: true", () => {
     const enSelectorCount = Object.values(DESIGN_SPECS).filter((s) => s.enSelector).length;
     expect(LANDING_SHOWCASE_DESIGNS).toHaveLength(enSelectorCount);
-    expect(enSelectorCount).toBe(9);
+    expect(enSelectorCount).toBe(10);
 
     const html = renderToStaticMarkup(<LandingPage />);
     expect(html).toContain(`Diseños (${enSelectorCount})`);

@@ -10,7 +10,12 @@
  *    de ubicación física y vitrina de productos destacados.
  */
 
-import { resolveRenderModel, getDesignSpec } from "@/lib/design-catalog";
+import {
+  resolveRenderModel,
+  getDesignSpec,
+  resolvePreviewDesignOverride,
+} from "@/lib/design-catalog";
+import { resolveProfileTags, formatProfileTagLabel } from "@/lib/profile-tags";
 import { PausedStorePage } from "./PausedStorePage";
 import { getPhotoAspect, PhotoAspect } from "@/lib/photo-format";
 import {
@@ -274,6 +279,7 @@ type ModelConfig = {
   headerStyle: "clean" | "bold" | "minimal";
   layout:
     | "grid"
+    | "grid_v2"
     | "overlay"
     | "editorial"
     | "hero"
@@ -306,6 +312,21 @@ const MODEL_CONFIGS: Record<string, ModelConfig> = {
     cardBorder: true,
     headerStyle: "clean",
     layout: "grid",
+  },
+  grid_v2: {
+    vars: {
+      "--background": "#ffffff",
+      "--card": "#f8fafc",
+      "--primary": "#4f46e5",
+      "--border": "#e2e8f0",
+    } as any,
+    isDark: false,
+    imgRounded: "0.75rem",
+    cardRounded: "0.875rem",
+    cardShadow: "hover:shadow-md",
+    cardBorder: true,
+    headerStyle: "clean",
+    layout: "grid_v2",
   },
   clasico: {
     vars: {
@@ -1600,11 +1621,22 @@ export function PublicCatalog({
   const isExpired = isSubscriptionExpired(store);
 
   /* ── Theme setup ─────────────────────────────────── */
-  const effectiveModel = isMockup ? (store.model || "grid") : getEffectiveModel(store);
+  const baseEffectiveModel = isMockup ? (store.model || "grid") : getEffectiveModel(store);
+  const effectiveModel =
+    !isMockup && typeof window !== "undefined"
+      ? (resolvePreviewDesignOverride(
+          baseEffectiveModel,
+          window.location.search,
+          window.location.hostname,
+        ) || baseEffectiveModel)
+      : baseEffectiveModel;
   const spec = getDesignSpec(effectiveModel, store.niche);
   const rawModelId = resolveRenderModel(effectiveModel);
   const modelId = rawModelId === "portada" ? "elite" : rawModelId;
   const cfg = MODEL_CONFIGS[modelId] ?? DEFAULT_CONFIG;
+  const isGridV2 = spec.id === "grid_v2" || modelId === "grid_v2";
+  const gridV2ProfileTags = isGridV2 ? resolveProfileTags(store.profileTags) : [];
+  const gridV2Location = isGridV2 ? (store.locationAddress || "").trim() : "";
   const photoAspect = getPhotoAspect(store, effectiveModel);
   const showDesktopSidebar = mode === "catalog" && !isMockup;
   const showsBrandCover = shouldShowBrandCover(store);
@@ -3658,8 +3690,9 @@ export function PublicCatalog({
               {/* R4: Si muestra portada de marca y tiene logo, no repetir el nombre en el header.
                   Si no tiene logo, mostrar el nombre corto. Si no muestra portada de marca, mostrar store.name.
                   Usa line-clamp-1 con elipsis en vez de truncate para no cortar palabras con comillas. */}
-              {(!showsBrandCover || !store.logo) && (
+              {(isGridV2 || !showsBrandCover || !store.logo) && (
                 <span
+                  data-testid="catalog-header-store-name"
                   className={cn(
                     "text-sm line-clamp-1 break-words",
                     cfg.headerStyle === "bold"
@@ -3669,7 +3702,11 @@ export function PublicCatalog({
                         : "font-bold",
                   )}
                 >
-                  {showsBrandCover ? getShortStoreName(store.name) : store.name}
+                  {isGridV2
+                    ? store.name
+                    : showsBrandCover
+                      ? getShortStoreName(store.name)
+                      : store.name}
                 </span>
               )}
             </div>
@@ -4087,8 +4124,33 @@ export function PublicCatalog({
         </div>
       )}
 
+      {/* ── Portada Compacta Grilla v2 (se colapsa a 0 px si no hay tags ni dirección) ── */}
+      {!isNarrowing && isGridV2 && mode === "catalog" && showsBrandCover && (gridV2ProfileTags.length > 0 || Boolean(gridV2Location)) && (
+        <div
+          data-testid="grid-v2-compact-cover"
+          className="w-full max-w-7xl mx-auto px-4 pt-2.5 pb-1"
+        >
+          <div className="flex flex-wrap items-center gap-1.5">
+            {gridV2ProfileTags.map((tag, idx) => (
+              <span
+                key={`${tag.id}-${idx}`}
+                className="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-semibold border border-border bg-card text-foreground"
+              >
+                {formatProfileTagLabel(tag)}
+              </span>
+            ))}
+            {gridV2Location && (
+              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium border border-border bg-card text-muted-foreground max-w-full">
+                <MapPin className="h-3 w-3 shrink-0 text-primary" />
+                <span className="truncate">{gridV2Location}</span>
+              </span>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* ── Portada de Marca (RF-45.1) cuando no hay portada con foto visible ── */}
-      {!isNarrowing && !isProfileDesign && mode === "catalog" && shouldShowBrandCover(store) && spec.familia === "estandar" && (
+      {!isNarrowing && !isProfileDesign && !isGridV2 && mode === "catalog" && shouldShowBrandCover(store) && spec.familia === "estandar" && (
         <div className="w-full max-w-7xl mx-auto px-2 sm:px-4">
           <BrandCover store={store} model={spec.id} isDark={effectiveIsDark} />
         </div>
@@ -4102,6 +4164,7 @@ export function PublicCatalog({
           bannerTagline={store.bannerTagline}
           bannerBottomTag={store.bannerBottomTag}
           isNarrowing={isNarrowing}
+          className={isGridV2 ? "aspect-[18/5]" : undefined}
         />
       )}
 
@@ -4199,7 +4262,7 @@ export function PublicCatalog({
       <main
         className={cn(
           "mx-auto px-4 pb-32",
-          removeMainTopPadding ? "pt-0" : "pt-6",
+          removeMainTopPadding ? "pt-0" : isGridV2 ? "pt-3" : "pt-6",
           mode === "catalog" ? "max-w-7xl" : "max-w-5xl",
         )}
       >
@@ -4337,6 +4400,58 @@ export function PublicCatalog({
               </div>
             ) : (
               <div id="catalogo" className="scroll-mt-24">
+                {isGridV2 && showCategoryBar && mode === "catalog" && (
+                  <div
+                    data-testid="grid-v2-categories"
+                    className="flex md:hidden items-center gap-1.5 overflow-x-auto scrollbar-none pb-2.5 -mx-4 px-4"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setActiveCat("all")}
+                      className={cn(
+                        "shrink-0 px-3 py-1.5 rounded-full text-xs font-semibold border transition cursor-pointer whitespace-nowrap",
+                        activeCat === "all"
+                          ? "bg-primary text-primary-foreground border-primary"
+                          : "bg-card text-foreground border-border hover:bg-muted",
+                      )}
+                    >
+                      Ver todo
+                    </button>
+                    {productsWithImages.some((p) => p.isOnSale) && (
+                      <button
+                        type="button"
+                        onClick={() => setActiveCat("sale")}
+                        className={cn(
+                          "shrink-0 inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-semibold border transition cursor-pointer whitespace-nowrap",
+                          activeCat === "sale"
+                            ? "bg-red-500 text-white border-red-500"
+                            : "bg-card text-foreground border-border hover:bg-muted",
+                        )}
+                      >
+                        <Flame className="h-3 w-3" /> Ofertas
+                      </button>
+                    )}
+                    {visibleCategories.map((cat) => {
+                      const label = parseCategoryName(cat.name).label;
+                      const isActive = activeCat === cat.id;
+                      return (
+                        <button
+                          key={cat.id}
+                          type="button"
+                          onClick={() => setActiveCat(cat.id)}
+                          className={cn(
+                            "shrink-0 px-3 py-1.5 rounded-full text-xs font-semibold border transition cursor-pointer whitespace-nowrap",
+                            isActive
+                              ? "bg-primary text-primary-foreground border-primary"
+                              : "bg-card text-foreground border-border hover:bg-muted",
+                          )}
+                        >
+                          {label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
                 {cfg.layout !== "bite" &&
                   cfg.layout !== "bloom" &&
                   cfg.layout !== "nature" &&
@@ -8796,6 +8911,170 @@ export function PublicCatalog({
                           cardShadow="none"
                           cardBorder={false}
                           photoAspect={{ ratio: "3/4" }}
+                        />
+                      )}
+                    </React.Fragment>
+                  );
+                })}
+              </div>
+            ) : cfg.layout === "grid_v2" ? (
+              /* ── GRILLA v2 (F72-C): compacta, 1 sola acción, "A consultar" discreto, ≥2 filas en móvil ── */
+              <div
+                data-testid="grid-v2-grid"
+                className={cn(
+                  "grid gap-2.5 pb-28 sm:pb-16",
+                  isMockup
+                    ? "grid-cols-2"
+                    : "grid-cols-2 sm:grid-cols-3 lg:grid-cols-3 xl:grid-cols-4",
+                )}
+              >
+                {filtered.map((p, index) => {
+                  const showAd = shouldShowGridAd(filtered.length, effectivePlan, isMockup);
+                  const isAdPos = index === 4;
+                  const isLastNoAd = index === filtered.length - 1 && filtered.length === 4;
+                  const hasValidPrice = Boolean(p.price && p.price > 0);
+                  const hasVariations = Boolean(p.variations && p.variations.length > 0);
+
+                  return (
+                    <React.Fragment key={p.id}>
+                      <article
+                        data-testid="grid-v2-card"
+                        className={cn(
+                          "overflow-hidden flex flex-col cursor-pointer transition-all duration-200 group text-left",
+                          cfg.cardBorder ? "border" : "",
+                          cfg.cardShadow,
+                        )}
+                        style={{
+                          borderRadius: cfg.cardRounded,
+                          backgroundColor: "var(--card)",
+                          borderColor: cfg.cardBorder ? "var(--border)" : "transparent",
+                        }}
+                        onClick={() => setViewingProduct(p)}
+                      >
+                        <div
+                          className="relative overflow-hidden bg-muted"
+                          style={{
+                            aspectRatio: photoAspect?.ratio || "4/3",
+                            backgroundColor: photoAspect?.contain ? "var(--card)" : undefined,
+                          }}
+                        >
+                          <img
+                            src={getOptimizedImageUrl(
+                              getCardImageUrl(p.image, p.cardImageExt) || NO_IMAGE_PLACEHOLDER,
+                              400,
+                            )}
+                            alt={p.name}
+                            className={cn(
+                              "absolute inset-0 h-full w-full transition-transform duration-500",
+                              photoAspect?.contain
+                                ? "object-contain p-1.5"
+                                : "object-cover group-hover:scale-105",
+                            )}
+                            loading={index < 4 ? "eager" : "lazy"}
+                            fetchPriority={!hasActiveHeroBanner && index === 0 ? "high" : "auto"}
+                            decoding="async"
+                            style={{ borderRadius: cfg.imgRounded }}
+                            onError={(e) => handleImageError(e, getCardImageFallbackCandidates(p.image))}
+                          />
+                          {p.isOnSale && (
+                            <span className="absolute top-1.5 left-1.5 inline-flex items-center gap-0.5 bg-red-500 text-white text-[10px] font-bold px-1.5 py-0.5 rounded-full shadow">
+                              <Flame className="h-2.5 w-2.5" />{" "}
+                              {getOfferBadgeText(p.price, p.originalPrice, store.showDiscountPct)}
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="p-2 flex flex-col flex-1 gap-1">
+                          <h3 className="text-[13px] font-semibold leading-tight line-clamp-2 break-words text-foreground flex-1">
+                            {p.name}
+                          </h3>
+
+                          <div className="flex flex-col gap-0.5">
+                            {hasValidPrice ? (
+                              <div className="flex items-baseline flex-wrap gap-1">
+                                <span className="text-sm font-extrabold text-primary whitespace-nowrap">
+                                  {formatPrice(p.price)}
+                                </span>
+                                {p.isOnSale &&
+                                  p.originalPrice &&
+                                  p.price &&
+                                  p.originalPrice > p.price && (
+                                    <span className="text-[10px] text-muted-foreground line-through whitespace-nowrap">
+                                      {formatPrice(p.originalPrice)}
+                                    </span>
+                                  )}
+                              </div>
+                            ) : (
+                              <span
+                                data-testid="grid-v2-consult-price"
+                                className="text-xs font-medium text-muted-foreground"
+                              >
+                                A consultar
+                              </span>
+                            )}
+                            <WholesaleHint product={p} store={store} className="mt-0.5" />
+                          </div>
+
+                          <div className="pt-1">
+                            {!hasValidPrice ? (
+                              <button
+                                type="button"
+                                data-testid="grid-v2-action"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  consultProduct(p.name);
+                                }}
+                                className="w-full min-h-[34px] inline-flex items-center justify-center gap-1.5 text-xs font-semibold border border-border bg-background text-foreground hover:bg-accent transition cursor-pointer"
+                                style={{ borderRadius: cfg.imgRounded }}
+                              >
+                                <WhatsAppIcon className="h-3.5 w-3.5 shrink-0" />
+                                <span>Consultar</span>
+                              </button>
+                            ) : hasVariations ? (
+                              <button
+                                type="button"
+                                data-testid="grid-v2-action"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setViewingProduct(p);
+                                }}
+                                className="w-full min-h-[34px] inline-flex items-center justify-center gap-1 text-xs font-bold bg-primary text-primary-foreground hover:opacity-90 transition cursor-pointer"
+                                style={{ borderRadius: cfg.imgRounded }}
+                              >
+                                <span>Elegir opción</span>
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                data-testid="grid-v2-action"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  if (handleAddToCart(p, e)) {
+                                    toast.success("Agregado al carrito", {
+                                      position: "top-center",
+                                    });
+                                  }
+                                }}
+                                className="w-full min-h-[34px] inline-flex items-center justify-center gap-1 text-xs font-bold bg-primary text-primary-foreground hover:opacity-90 transition cursor-pointer"
+                                style={{ borderRadius: cfg.imgRounded }}
+                              >
+                                <Plus className="h-3.5 w-3.5 shrink-0" />
+                                <span>Agregar</span>
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      </article>
+                      {showAd && (isAdPos || isLastNoAd) && (
+                        <DiziNativeAdCard
+                          layout="grid"
+                          primaryColor={primaryColor}
+                          slug={store.slug}
+                          cardRounded={cfg.cardRounded}
+                          imgRounded={cfg.imgRounded}
+                          cardShadow={cfg.cardShadow}
+                          cardBorder={cfg.cardBorder}
+                          photoAspect={photoAspect}
                         />
                       )}
                     </React.Fragment>

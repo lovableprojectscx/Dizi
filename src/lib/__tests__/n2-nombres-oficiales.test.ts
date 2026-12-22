@@ -178,14 +178,15 @@ describe("Encargo N2 — Nombres Oficiales de Diseño y Migración Segura", () =
   });
 
   describe("3. Registro (register.tsx): catálogo de modelos y reglas de guardado", () => {
-    it("ALL_MODELS expone exactamente los 9 diseños oficiales activos (con diagonal y perfil)", () => {
-      expect(ALL_MODELS.length).toBe(9);
+    it("ALL_MODELS expone exactamente los 10 diseños oficiales activos (con diagonal, perfil y grid_v2)", () => {
+      expect(ALL_MODELS.length).toBe(10);
       for (const m of ALL_MODELS) {
         const spec = getDesignSpec(m.id);
         expect(spec).toBeDefined();
-        // Cada modelo en el registro mapea a uno de los 9 IDs oficiales activos
+        // Cada modelo en el registro mapea a uno de los 10 IDs oficiales activos
         expect([
           "grid",
+          "grid_v2",
           "overlay",
           "arch",
           "nature",

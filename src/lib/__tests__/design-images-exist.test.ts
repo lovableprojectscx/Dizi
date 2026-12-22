@@ -8,7 +8,7 @@ describe("Verificación de imágenes de diseños en public/", () => {
   const publicDir = path.resolve(__dirname, "../../../public");
 
   it("cada imagen que referencia LANDING_SHOWCASE_DESIGNS existe en public/", () => {
-    expect(LANDING_SHOWCASE_DESIGNS.length).toBe(9);
+    expect(LANDING_SHOWCASE_DESIGNS.length).toBe(10);
 
     for (const design of LANDING_SHOWCASE_DESIGNS) {
       expect(design.image).toBeDefined();

@@ -54,6 +54,15 @@ export const LANDING_SHOWCASE_DESIGNS: LandingShowcaseDesign[] = [
     image: "/images/landing/disenos/grid.webp",
   },
   {
+    id: "grid_v2",
+    name: "Grilla v2",
+    niche: "Comercio General",
+    desc: "Rejilla compacta con un solo botón, nombre siempre visible y categorías a la vista.",
+    slug: "celulares-demo",
+    demoUrl: "https://dizi.idenza.site/t/celulares-demo",
+    image: "/images/landing/disenos/grid.webp",
+  },
+  {
     id: "overlay",
     name: "Overlay Visual",
     niche: "Moda & Calzado",

@@ -37,8 +37,8 @@ describe("Encargo N1 — Ficha Única de Diseños (DesignSpec)", () => {
 
   describe("1. Integridad de la Ficha Única (17 diseños oficiales con Perfil)", () => {
     it("los 17 IDs oficiales tienen una ficha técnica completa y válida", () => {
-      expect(Object.keys(DESIGN_SPECS)).toHaveLength(17);
-      expect(DESIGN_STRUCTURES).toHaveLength(17);
+      expect(Object.keys(DESIGN_SPECS)).toHaveLength(18);
+      expect(DESIGN_STRUCTURES).toHaveLength(18);
 
       for (const id of ALL_OFFICIAL_IDS) {
         const spec = DESIGN_SPECS[id];
@@ -169,6 +169,7 @@ describe("Encargo N1 — Ficha Única de Diseños (DesignSpec)", () => {
         "bloom_general",
         "bite",
         "grid",
+        "grid_v2",
         "arch",
         "overlay",
         "diagonal",
@@ -551,8 +552,8 @@ describe("Encargo N1 — Ficha Única de Diseños (DesignSpec)", () => {
     });
 
     it("el catálogo ALL_MODELS de registro ofrece exactamente los 9 diseños oficiales con enSelector: true", () => {
-      expect(ALL_MODELS).toHaveLength(9);
-      const expectedIds = ["grid", "overlay", "arch", "nature", "vitrina", "bloom_general", "bite", "diagonal", "perfil"];
+      expect(ALL_MODELS).toHaveLength(10);
+      const expectedIds = ["grid", "grid_v2", "overlay", "arch", "nature", "vitrina", "bloom_general", "bite", "diagonal", "perfil"];
       const actualIds = ALL_MODELS.map((m) => m.id);
       expect(actualIds.sort()).toEqual(expectedIds.sort());
 
@@ -570,7 +571,7 @@ describe("Encargo N1 — Ficha Única de Diseños (DesignSpec)", () => {
       const visibleOfficial = DESIGN_STRUCTURES.filter(
         (s) => s.spec.enSelector || s.id === officialStructId
       );
-      expect(visibleOfficial).toHaveLength(9);
+      expect(visibleOfficial).toHaveLength(10);
 
       // Tienda con diseño legado/oculto (ej: tiles)
       const hiddenModel = "tiles";
@@ -578,7 +579,7 @@ describe("Encargo N1 — Ficha Única de Diseños (DesignSpec)", () => {
       const visibleHidden = DESIGN_STRUCTURES.filter(
         (s) => s.spec.enSelector || s.id === hiddenStructId
       );
-      expect(visibleHidden).toHaveLength(10);
+      expect(visibleHidden).toHaveLength(11);
       const hiddenItem = visibleHidden.find((s) => s.id === "tiles");
       expect(hiddenItem).toBeDefined();
       expect(hiddenItem?.spec.enSelector).toBe(false);
