@@ -631,10 +631,11 @@ test.describe("F53 · Registro en slides con vista previa en vivo (Escenarios 1 
     await page.getByRole("button", { name: /crear mi catálogo/i }).click();
 
     await expect(page.getByTestId("register-celebration-slide")).toBeVisible({ timeout: 10000 });
-    await expect(page.getByRole("button", { name: /elige 5 fotos de lo que vendes/i })).toBeVisible();
-    await page.getByRole("button", { name: /solo tengo una foto por ahora/i }).click();
-    await page.waitForURL(/\/admin\/productos.*bienvenida=1/, { timeout: 15000 });
-    await expect(page.getByTestId("first-product-welcome-banner")).toBeVisible({ timeout: 10000 });
+    await expect(page.getByRole("button", { name: /subir mis productos/i })).toBeVisible();
+    await expect(page.getByRole("button", { name: /administrar mi tienda/i })).toBeVisible();
+    await page.getByRole("button", { name: /subir mis productos/i }).click();
+    await page.waitForURL(/\/admin\/productos.*bienvenida=1.*modo=fotos/, { timeout: 15000 });
+    await expect(page.getByTestId("first-session-photo-flow")).toBeVisible({ timeout: 10000 });
   });
 
   test("E10 Dado un recorrido, entonces el embudo registra cada pantalla, sin datos personales", async ({

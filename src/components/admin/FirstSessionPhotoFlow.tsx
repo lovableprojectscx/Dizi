@@ -437,10 +437,10 @@ export function FirstSessionPhotoFlow({
               </div>
               <div className="space-y-2 max-w-xs">
                 <h1 className="text-2xl font-extrabold tracking-tight text-foreground">
-                  Elige 5 fotos de lo que vendes
+                  Elige tus fotos
                 </h1>
                 <p className="text-sm text-muted-foreground">
-                  Después pondrás el nombre y precio de cada una. Nada se publica hasta que tú lo guardes.
+                  Con una basta. Con 5 tu tienda ya se ve completa.
                 </p>
               </div>
               <div className="w-full space-y-2.5 pt-2">

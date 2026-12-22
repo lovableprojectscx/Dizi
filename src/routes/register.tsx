@@ -1045,9 +1045,11 @@ function RegisterPage() {
           phone={isPhoneValid ? storePhone : ""}
           countryCode={phoneCountryDial}
           countryIso={phoneCountryIso}
+          invitePlan={invitePlan}
+          inviteDurationText={inviteDurationText}
           onGoToFirstProduct={() => {
             if (previewTestMode) {
-              toast.info("Modo prueba: en producción este botón abre la galería para elegir 5 fotos.");
+              toast.info("Modo prueba: en producción este botón abre la galería para elegir tus fotos.");
               return;
             }
             navigate({ to: "/admin/productos", search: { bienvenida: 1, modo: "fotos" } as any });
@@ -1059,7 +1061,12 @@ function RegisterPage() {
             }
             navigate({ to: "/admin/productos", search: { bienvenida: 1 } as any });
           }}
-          onGoToAdmin={() => navigate({ to: "/admin/dashboard" })}
+          onGoToAdmin={() => {
+            if (!previewTestMode) {
+              void logFunnelStep("salto_producto", signupUtm ?? undefined);
+            }
+            navigate({ to: "/admin/dashboard" });
+          }}
         />
       )}
     </SlideShell>

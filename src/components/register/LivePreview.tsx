@@ -74,7 +74,26 @@ export default function LivePreview({
     [storeName, niche, phone, countryCode, countryIso, slug],
   );
 
-  const placeholderCss = `.f53-live-preview article img { background-color: #FAF7F2; background-image: url("${placeholderCardUrl}"); background-size: cover; background-position: center; }`;
+  const placeholderCss = `
+    .f53-live-preview article img { background-color: #FAF7F2; background-image: url("${placeholderCardUrl}"); background-size: cover; background-position: center; }
+    .f53-live-preview article { position: relative; }
+    .f53-live-preview article::after {
+      content: "Ejemplo";
+      position: absolute;
+      top: 6px;
+      left: 6px;
+      z-index: 5;
+      border-radius: 9999px;
+      background: rgba(30, 27, 75, 0.78);
+      color: #FAF7F2;
+      font-size: 9px;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+      padding: 2px 6px;
+      line-height: 1.2;
+      pointer-events: none;
+    }
+  `;
 
   if (compact) {
     return (
@@ -92,8 +111,8 @@ export default function LivePreview({
         <div
           className="origin-top-left"
           style={{
-            width: "490px",
-            transform: "scale(0.696)",
+            width: "360px",
+            transform: "scale(0.91)",
           }}
         >
           <PublicCatalog store={previewStore} mode="catalog" isMockup={true} />

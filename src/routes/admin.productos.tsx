@@ -2048,6 +2048,7 @@ function ProductsPage() {
   const [firstSessionSavedCount, setFirstSessionSavedCount] = useState(0);
   const welcomeHandledRef = useRef(false);
   const welcomeFunnelLoggedRef = useRef(false);
+  const lastSavedProductRef = useRef<Product | null>(null);
 
   const clearWelcomeQueryParams = () => {
     if (typeof window === "undefined") return;
@@ -2697,7 +2698,8 @@ function ProductsPage() {
   };
 
   const handleSaveProduct = async (productToSave: Product, baseProduct?: Product) => {
-    await upsert(store.id, productToSave, baseProduct);
+    const saved = await upsert(store.id, productToSave, baseProduct);
+    lastSavedProductRef.current = saved || productToSave;
     if (welcomeMode) {
       logCreoProductoOnce(store.id, store.signupUtm);
       markWelcomeDone(store.id);
@@ -2718,7 +2720,7 @@ function ProductsPage() {
       createCard900FromFile(input.file).catch(() => null),
     ]);
 
-    await upsert(store.id, {
+    const saved = await upsert(store.id, {
       id: "",
       name: input.name.trim(),
       price: input.price,
@@ -2730,6 +2732,7 @@ function ProductsPage() {
       isSample: false,
       isOnSale: false,
     });
+    if (saved) lastSavedProductRef.current = saved;
 
     logCreoProductoOnce(store.id, store.signupUtm);
     markWelcomeDone(store.id);
@@ -3692,6 +3695,16 @@ function ProductsPage() {
               return;
             }
             setIsFirstSessionPhotoOpen(true);
+          }}
+          onEditLastProduct={() => {
+            const target =
+              lastSavedProductRef.current ||
+              store.products.filter((p) => p.visible && !p.isSample).slice(-1)[0];
+            if (!target) return;
+            setIsFirstSessionProgressOpen(false);
+            setWelcomeMode(false);
+            setEditingProduct(target);
+            setIsSingleDialogOpen(true);
           }}
           onGoToDashboard={() => {
             clearWelcomeQueryParams();

@@ -325,20 +325,20 @@ test.describe("F67 Parte 3A · Primer ingreso, Inicio y Menú Más", () => {
     await expect(page.getByTestId("register-celebration-slide")).toBeVisible({ timeout: 10000 });
     await expect(page.getByTestId("celebration-store-link")).toContainText("dizi.idenza.site/t/modas-rosa");
     await expect(page.getByTestId("celebration-go-admin-btn")).toBeVisible();
-    await expect(page.getByTestId("celebration-go-admin-btn")).toHaveText("Ir al panel de inicio");
+    await expect(page.getByTestId("celebration-go-admin-btn")).toHaveText("Administrar mi tienda");
 
-    // Al ir a "Solo tengo una foto por ahora" (/admin/productos?bienvenida=1): 1 solo modal, SIN BonoNavidenoDialog
-    await expect(page.getByRole("button", { name: /Elige 5 fotos de lo que vendes/i })).toBeVisible();
-    await page.getByRole("button", { name: /Solo tengo una foto por ahora/i }).click();
+    // Al ir a "Subir mis productos" (/admin/productos?bienvenida=1&modo=fotos): SIN BonoNavidenoDialog
+    await expect(page.getByRole("button", { name: /Subir mis productos/i })).toBeVisible();
+    await page.getByRole("button", { name: /Subir mis productos/i }).click();
     await page.waitForURL(/\/admin\/productos\?bienvenida=1/, { timeout: 10000 });
-    await expect(page.locator('[role="dialog"]')).toHaveCount(1);
+    await expect(page.getByTestId("first-session-photo-flow")).toBeVisible({ timeout: 10000 });
     await expect(page.getByTestId("bono-navideno-dialog")).toHaveCount(0);
 
     const shotModal = savePath("despues-registro-1modal-390.png");
     if (shotModal) await page.screenshot({ path: shotModal });
 
     // Cerrar bienvenida y entrar a Inicio: día 0 sin productos tampoco abre bono
-    await page.getByRole("button", { name: /Lo hago después/i }).click();
+    await page.getByRole("button", { name: "Cerrar" }).click();
     await page.locator('nav a[href="/admin/dashboard"]').click();
     await page.waitForURL(/\/admin\/dashboard/, { timeout: 10000 });
     await expect(page.getByTestId("share-store-card")).toBeVisible();
