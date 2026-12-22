@@ -3425,7 +3425,7 @@ export function PublicCatalog({
   return (
     <div
       className={cn(
-        "min-h-screen w-full overflow-x-clip transition-colors duration-300 bg-background text-foreground",
+        "min-h-screen w-full overflow-x-hidden supports-[overflow:clip]:overflow-x-clip transition-colors duration-300 bg-background text-foreground",
         finalTypographyClass,
         finalIsDark ? "dark" : "",
         modelId === "glam" && "theme-glam",
