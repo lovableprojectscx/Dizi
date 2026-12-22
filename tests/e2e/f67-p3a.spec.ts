@@ -327,8 +327,9 @@ test.describe("F67 Parte 3A · Primer ingreso, Inicio y Menú Más", () => {
     await expect(page.getByTestId("celebration-go-admin-btn")).toBeVisible();
     await expect(page.getByTestId("celebration-go-admin-btn")).toHaveText("Ir al panel de inicio");
 
-    // Al ir a "Sube tu primer producto" (/admin/productos?bienvenida=1): 1 solo modal, SIN BonoNavidenoDialog
-    await page.getByRole("button", { name: /Sube tu primer producto/i }).click();
+    // Al ir a "Solo tengo una foto por ahora" (/admin/productos?bienvenida=1): 1 solo modal, SIN BonoNavidenoDialog
+    await expect(page.getByRole("button", { name: /Elige 5 fotos de lo que vendes/i })).toBeVisible();
+    await page.getByRole("button", { name: /Solo tengo una foto por ahora/i }).click();
     await page.waitForURL(/\/admin\/productos\?bienvenida=1/, { timeout: 10000 });
     await expect(page.locator('[role="dialog"]')).toHaveCount(1);
     await expect(page.getByTestId("bono-navideno-dialog")).toHaveCount(0);

@@ -1,6 +1,8 @@
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Check, Copy, ExternalLink, PackagePlus, Share2, Sparkles } from "lucide-react";
 import { WhatsAppIcon } from "@/components/icons/WhatsAppIcon";
+import { BrandCover } from "@/components/public/BrandCover";
+import { buildPreviewStore } from "@/lib/register-preview";
 import { DIZI_SUPPORT_PHONE, buildWaUrl } from "@/lib/whatsapp";
 import { withUtmSource } from "@/lib/category-link";
 import { PLANS, type PlanId } from "@/lib/types";
@@ -11,6 +13,10 @@ export interface CelebrationSlideProps {
   slug: string;
   requestedPlan: PlanId | null;
   isPreviewTestMode: boolean;
+  niche?: string;
+  phone?: string;
+  countryCode?: string;
+  countryIso?: string;
   onGoToFirstProduct: () => void;
   onGoToSingleProduct?: () => void;
   onGoToAdmin?: () => void;
@@ -25,11 +31,28 @@ export function CelebrationSlide({
   slug,
   requestedPlan,
   isPreviewTestMode,
+  niche = "general",
+  phone = "",
+  countryCode = "51",
+  countryIso = "PE",
   onGoToFirstProduct,
   onGoToSingleProduct,
   onGoToAdmin,
 }: CelebrationSlideProps) {
   const [copied, setCopied] = useState(false);
+
+  const previewStore = useMemo(
+    () =>
+      buildPreviewStore({
+        storeName,
+        niche,
+        phone,
+        countryCode,
+        countryIso,
+        slug,
+      }),
+    [storeName, niche, phone, countryCode, countryIso, slug],
+  );
 
   const origin =
     typeof window !== "undefined" ? window.location.origin : "https://dizi.idenza.site";
@@ -88,21 +111,17 @@ export function CelebrationSlide({
         </p>
       </div>
 
-      {/* Vista honesta de la tienda real (RF-73.1): sin fotos de ejemplo */}
+      {/* Vista real de la marca de la tienda (RF-73.1): sin fotos de ejemplo ni "0 productos" */}
       <div
         data-testid="celebration-honest-store-card"
-        className="rounded-2xl border border-[#312E81]/18 bg-white p-4 flex items-center gap-3.5"
+        className="rounded-2xl overflow-hidden border border-[#312E81]/15 bg-white"
       >
-        <div
-          className="h-12 w-12 rounded-xl bg-[#312E81] text-[#FAF7F2] font-extrabold text-lg flex items-center justify-center shrink-0"
-          aria-hidden="true"
-        >
-          {cleanName.charAt(0).toUpperCase()}
-        </div>
-        <div className="min-w-0">
-          <p className="font-bold text-[15px] text-[#1E1B4B] truncate">{cleanName}</p>
-          <p className="text-[13px] text-[#312E81]/75">0 productos todavía · listo para cargar</p>
-        </div>
+        <BrandCover
+          store={previewStore}
+          model={previewStore.model}
+          isDark={Boolean(previewStore.isDark)}
+          className="m-0 rounded-none border-0 shadow-none"
+        />
       </div>
 
       {/* Aviso de prueba Pro y logros (RF-55.10) */}

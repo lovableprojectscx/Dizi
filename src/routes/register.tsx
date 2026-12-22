@@ -1041,6 +1041,10 @@ function RegisterPage() {
           slug={createdStoreData.slug}
           requestedPlan={requestedPlan}
           isPreviewTestMode={previewTestMode}
+          niche={selectedNiche}
+          phone={isPhoneValid ? storePhone : ""}
+          countryCode={phoneCountryDial}
+          countryIso={phoneCountryIso}
           onGoToFirstProduct={() => {
             if (previewTestMode) {
               toast.info("Modo prueba: en producción este botón abre la galería para elegir 5 fotos.");

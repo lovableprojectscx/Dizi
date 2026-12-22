@@ -2049,12 +2049,60 @@ function ProductsPage() {
   const welcomeHandledRef = useRef(false);
   const welcomeFunnelLoggedRef = useRef(false);
 
+  const clearWelcomeQueryParams = () => {
+    if (typeof window === "undefined") return;
+    const url = new URL(window.location.href);
+    if (!url.searchParams.has("bienvenida") && !url.searchParams.has("modo")) return;
+    url.searchParams.delete("bienvenida");
+    url.searchParams.delete("modo");
+    window.history.replaceState(null, "", url.pathname + url.search);
+  };
+
+  const getWelcomeDoneKey = (storeId: string) => `dizi_f73a_welcome_done_${storeId}`;
+  const getCreoProductoKey = (storeId: string) => `dizi_f73a_creo_producto_logged_${storeId}`;
+
+  const markWelcomeDone = (storeId: string) => {
+    if (typeof window === "undefined") return;
+    try {
+      window.sessionStorage.setItem(getWelcomeDoneKey(storeId), "1");
+    } catch {
+      // Ignorar si sessionStorage no está disponible
+    }
+  };
+
+  const logCreoProductoOnce = (storeId: string, signupUtm?: string | null) => {
+    if (welcomeFunnelLoggedRef.current) return;
+    try {
+      if (typeof window !== "undefined" && window.sessionStorage.getItem(getCreoProductoKey(storeId)) === "1") {
+        welcomeFunnelLoggedRef.current = true;
+        return;
+      }
+      if (typeof window !== "undefined") {
+        window.sessionStorage.setItem(getCreoProductoKey(storeId), "1");
+      }
+    } catch {
+      // Ignorar si sessionStorage no está disponible
+    }
+    welcomeFunnelLoggedRef.current = true;
+    void logFunnelStep("creo_producto", signupUtm);
+  };
+
   useEffect(() => {
     if (welcomeHandledRef.current || !store || !store.categories?.length) return;
     if (typeof window === "undefined") return;
     const params = new URLSearchParams(window.location.search);
     if (params.get("bienvenida")?.replace(/"/g, "") === "1") {
       welcomeHandledRef.current = true;
+      let alreadyDone = false;
+      try {
+        alreadyDone = window.sessionStorage.getItem(getWelcomeDoneKey(store.id)) === "1";
+      } catch {
+        alreadyDone = false;
+      }
+      if (alreadyDone) {
+        clearWelcomeQueryParams();
+        return;
+      }
       setWelcomeMode(true);
       const modo = params.get("modo")?.replace(/"/g, "");
       if (modo === "fotos") {
@@ -2651,10 +2699,8 @@ function ProductsPage() {
   const handleSaveProduct = async (productToSave: Product, baseProduct?: Product) => {
     await upsert(store.id, productToSave, baseProduct);
     if (welcomeMode) {
-      if (!welcomeFunnelLoggedRef.current) {
-        welcomeFunnelLoggedRef.current = true;
-        void logFunnelStep("creo_producto", store.signupUtm);
-      }
+      logCreoProductoOnce(store.id, store.signupUtm);
+      markWelcomeDone(store.id);
       setFirstSessionSavedCount((c) => c + 1);
       setWelcomeMode(false);
       setIsFirstSessionProgressOpen(true);
@@ -2685,10 +2731,8 @@ function ProductsPage() {
       isOnSale: false,
     });
 
-    if (!welcomeFunnelLoggedRef.current) {
-      welcomeFunnelLoggedRef.current = true;
-      void logFunnelStep("creo_producto", store.signupUtm);
-    }
+    logCreoProductoOnce(store.id, store.signupUtm);
+    markWelcomeDone(store.id);
     setFirstSessionSavedCount((c) => c + 1);
   };
 
@@ -2697,6 +2741,8 @@ function ProductsPage() {
 
   const handleSkipWelcome = () => {
     void logFunnelStep("salto_producto", store.signupUtm);
+    markWelcomeDone(store.id);
+    clearWelcomeQueryParams();
     setWelcomeMode(false);
     setIsSingleDialogOpen(false);
     navigate({ to: "/admin/dashboard" });
@@ -3618,9 +3664,15 @@ function ProductsPage() {
         onFinish={() => {
           setIsFirstSessionPhotoOpen(false);
           setWelcomeMode(false);
+          markWelcomeDone(store.id);
           setIsFirstSessionProgressOpen(true);
         }}
         onClose={() => {
+          if (firstSessionSavedCount === 0) {
+            void logFunnelStep("salto_producto", store.signupUtm);
+          }
+          markWelcomeDone(store.id);
+          clearWelcomeQueryParams();
           setIsFirstSessionPhotoOpen(false);
           setWelcomeMode(false);
         }}
@@ -3636,11 +3688,13 @@ function ProductsPage() {
             setIsFirstSessionProgressOpen(false);
             if (firstSessionRemainingSlots <= 0) {
               toast.error("Has alcanzado el límite de tu plan");
+              clearWelcomeQueryParams();
               return;
             }
             setIsFirstSessionPhotoOpen(true);
           }}
           onGoToDashboard={() => {
+            clearWelcomeQueryParams();
             setIsFirstSessionProgressOpen(false);
             navigate({ to: "/admin/dashboard" });
           }}
