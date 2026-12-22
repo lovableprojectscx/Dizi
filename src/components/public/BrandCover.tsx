@@ -8,6 +8,7 @@ interface BrandCoverProps {
   store: Store;
   model?: string;
   isDark?: boolean;
+  size?: "default" | "large";
   className?: string;
 }
 
@@ -15,6 +16,7 @@ export const BrandCover: React.FC<BrandCoverProps> = ({
   store,
   model = "grid",
   isDark = false,
+  size = "default",
   className,
 }) => {
   if (!shouldShowBrandCover(store)) {
@@ -34,7 +36,9 @@ export const BrandCover: React.FC<BrandCoverProps> = ({
       className={cn(
         "relative mx-3.5 sm:mx-4 my-2.5 overflow-hidden transition-all duration-300",
         "flex items-center gap-3.5 sm:gap-4 p-3.5 sm:p-5",
-        "min-h-[96px] max-h-[140px] sm:max-h-[160px]",
+        size === "large"
+          ? "min-h-[140px] max-h-[160px]"
+          : "min-h-[96px] max-h-[140px] sm:max-h-[160px]",
         isArch && "rounded-t-[38px] rounded-b-2xl shadow-md",
         isNature && "rounded-tl-[32px] rounded-br-[32px] rounded-tr-[14px] rounded-bl-[14px] shadow-sm",
         !isArch && !isNature && "rounded-2xl shadow-sm",
@@ -83,11 +87,17 @@ export const BrandCover: React.FC<BrandCoverProps> = ({
         <img
           src={getOptimizedImageUrl(store.logo, 200)}
           alt={store.name}
-          className="w-14 h-14 sm:w-16 sm:h-16 rounded-full object-cover shrink-0 shadow-md bg-white border-2 border-white/90"
+          className={cn(
+            "rounded-full object-cover shrink-0 shadow-md bg-white border-2 border-white/90",
+            size === "large" ? "w-[74px] h-[74px]" : "w-14 h-14 sm:w-16 sm:h-16",
+          )}
         />
       ) : (
         <div
-          className="w-14 h-14 sm:w-16 sm:h-16 rounded-full flex items-center justify-center shrink-0 font-extrabold text-2xl sm:text-3xl shadow-md border-2 border-white/90"
+          className={cn(
+            "rounded-full flex items-center justify-center shrink-0 font-extrabold text-2xl sm:text-3xl shadow-md border-2 border-white/90",
+            size === "large" ? "w-[74px] h-[74px]" : "w-14 h-14 sm:w-16 sm:h-16",
+          )}
           style={{
             backgroundColor: styles.avatarBg,
             color: styles.avatarTextColor,

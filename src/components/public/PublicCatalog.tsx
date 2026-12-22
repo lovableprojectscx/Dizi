@@ -3820,10 +3820,12 @@ export function PublicCatalog({
             modelId !== "bite" &&
             modelId !== "lookbook" &&
             !isProfileDesign &&
-            mode === "catalog" && (
+            mode === "catalog" &&
+            (!shortLayout.hideSearch || showCategoryBar || hasPriceFilter) && (
               <div className="mx-auto max-w-5xl px-4 pb-3 space-y-2">
                 {/* Search row + Filtros button */}
                 <div className="flex gap-2">
+                  {!shortLayout.hideSearch && (
                   <div className="relative flex-1">
                     <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                     <input
@@ -3844,6 +3846,7 @@ export function PublicCatalog({
                       className="w-full rounded-full border pl-10 pr-4 py-2.5 text-sm outline-none focus:ring-2 focus:ring-ring transition placeholder:text-muted-foreground"
                     />
                   </div>
+                  )}
                   {(showCategoryBar || hasPriceFilter) && (
                     <button
                       onClick={() => setIsFilterOpen(true)}
@@ -4165,7 +4168,12 @@ export function PublicCatalog({
       {/* ── Portada de Marca (RF-45.1) cuando no hay portada con foto visible ── */}
       {!isNarrowing && !isProfileDesign && mode === "catalog" && shouldShowBrandCover(store) && spec.familia === "estandar" && (
         <div className="w-full max-w-7xl mx-auto px-2 sm:px-4">
-          <BrandCover store={store} model={spec.id} isDark={effectiveIsDark} />
+          <BrandCover
+            store={store}
+            model={spec.id}
+            isDark={effectiveIsDark}
+            size={shortLayout.useLargeBrandCover ? "large" : "default"}
+          />
         </div>
       )}
 
@@ -4181,7 +4189,9 @@ export function PublicCatalog({
       )}
 
       {/* ── Filtros post-banner: modelos con hero o con diseño perfil ──────────── */}
-      {(BANNER_MODELS.has(modelId) || isProfileDesign) && mode === "catalog" && (
+      {(BANNER_MODELS.has(modelId) || isProfileDesign) &&
+        mode === "catalog" &&
+        (!shortLayout.hideSearch || showCategoryBar || hasPriceFilter) && (
         <div
           className="sticky z-20 bg-background/95 backdrop-blur-md border-b shadow-sm"
           style={{
@@ -4191,6 +4201,7 @@ export function PublicCatalog({
           <div className="mx-auto max-w-5xl px-4 py-3 space-y-2">
             {/* Search row + Filtros button */}
             <div className="flex gap-2">
+              {!shortLayout.hideSearch && (
               <div className="relative flex-1">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                 <input
@@ -4205,6 +4216,7 @@ export function PublicCatalog({
                   className="w-full rounded-full border pl-10 pr-4 py-2.5 text-sm outline-none focus:ring-2 focus:ring-ring transition placeholder:text-muted-foreground"
                 />
               </div>
+              )}
               {(showCategoryBar || hasPriceFilter) && (
                 <button
                   onClick={() => setIsFilterOpen(true)}
@@ -6278,7 +6290,12 @@ export function PublicCatalog({
                   if (shouldShowBrandCover(store)) {
                     return (
                       <div className="w-full">
-                        <BrandCover store={store} model="bite" isDark={effectiveIsDark} />
+                        <BrandCover
+                          store={store}
+                          model="bite"
+                          isDark={effectiveIsDark}
+                          size={shortLayout.useLargeBrandCover ? "large" : "default"}
+                        />
                       </div>
                     );
                   }
@@ -6387,6 +6404,7 @@ export function PublicCatalog({
                 {/* 2. Spotlight Carousel (Featured Products) */}
                 {!isNarrowing && (() => {
                   if (!spec.destacados || store.showFeatured === false) return null;
+                  if (shortLayout.hideCarouselAll) return null;
                   if (activeCat !== "all" || query.trim() !== "") return null;
                   let isSaleOnly = false;
                   let isFallback = false;
@@ -6397,7 +6415,7 @@ export function PublicCatalog({
                     featuredProducts = productsWithImages.filter((p) => p.isOnSale);
                     isSaleOnly = featuredProducts.length > 0;
                   }
-                  if (featuredProducts.length === 0) {
+                  if (featuredProducts.length === 0 && !shortLayout.hideCarouselFallback) {
                     featuredProducts = productsWithImages.slice(0, 4);
                     isFallback = true;
                   }
@@ -6594,7 +6612,7 @@ export function PublicCatalog({
                 {/* 3. Navigation and Search Block (Search + Categories) */}
                 <div className="space-y-6">
                   {/* Search Bar at full width */}
-                  {mode === "catalog" && (
+                  {mode === "catalog" && !shortLayout.hideSearch && (
                     <div className="relative w-full">
                       <Search style={{ color: "var(--muted-foreground)" }} className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4" />
                       <input
@@ -6991,7 +7009,12 @@ export function PublicCatalog({
                       if (shouldShowBrandCover(store)) {
                         return (
                           <div className="relative w-full z-10">
-                            <BrandCover store={store} model="nature" isDark={effectiveIsDark} />
+                            <BrandCover
+                            store={store}
+                            model="nature"
+                            isDark={effectiveIsDark}
+                            size={shortLayout.useLargeBrandCover ? "large" : "default"}
+                          />
                           </div>
                         );
                       }
@@ -7264,6 +7287,7 @@ export function PublicCatalog({
                     {/* 2. Spotlight Carousel (Featured Products) */}
                     {!isNarrowing && (() => {
                       if (!spec.destacados || store.showFeatured === false) return null;
+                      if (shortLayout.hideCarouselAll) return null;
                       if (activeCat !== "all" || query.trim() !== "") return null;
 
                       let isFallback = false;
@@ -7277,7 +7301,7 @@ export function PublicCatalog({
                         isSaleOnly = featuredProducts.length > 0;
                         isFallback = true;
                       }
-                      if (featuredProducts.length === 0) {
+                      if (featuredProducts.length === 0 && !shortLayout.hideCarouselFallback) {
                         featuredProducts = productsWithImages.slice(0, 4);
                         isFallback = true;
                       }
@@ -7931,7 +7955,12 @@ export function PublicCatalog({
                   if (shouldShowBrandCover(store)) {
                     return (
                       <div className="w-full">
-                        <BrandCover store={store} model="bloom" isDark={effectiveIsDark} />
+                        <BrandCover
+                          store={store}
+                          model="bloom"
+                          isDark={effectiveIsDark}
+                          size={shortLayout.useLargeBrandCover ? "large" : "default"}
+                        />
                       </div>
                     );
                   }
@@ -8090,6 +8119,7 @@ export function PublicCatalog({
                 {/* 2. Spotlight Carousel (Featured Products) */}
                 {!isNarrowing && (() => {
                   if (!spec.destacados || store.showFeatured === false) return null;
+                  if (shortLayout.hideCarouselAll) return null;
                   if (activeCat !== "all" || query.trim() !== "") return null;
 
                   let isFallback = false;
@@ -8102,7 +8132,7 @@ export function PublicCatalog({
                     isSaleOnly = featuredProducts.length > 0;
                     isFallback = true;
                   }
-                  if (featuredProducts.length === 0) {
+                  if (featuredProducts.length === 0 && !shortLayout.hideCarouselFallback) {
                     featuredProducts = productsWithImages.slice(0, 4);
                     isFallback = true;
                   }
