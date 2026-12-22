@@ -194,6 +194,10 @@ import { WholesaleHint } from "./WholesaleHint";
 import { WholesaleTable } from "./WholesaleTable";
 import { WholesaleProgress } from "./WholesaleProgress";
 import { isStoreWholesaleEnabled, isWholesaleEligible, getUnitPrice } from "@/lib/wholesale";
+import {
+  resolveEffectiveBloomBannerStyle,
+  shouldRemoveMainTopPadding,
+} from "@/lib/catalog-layout-helpers";
 
 const EMPTY_CART: any[] = [];
 const NO_IMAGE_PLACEHOLDER = "/images/sin-foto.svg";
@@ -2171,6 +2175,22 @@ export function PublicCatalog({
 
   const isNarrowing = activeCat !== "all" || query.trim() !== "" || activePriceFilter !== null;
 
+  const effectiveBloomBannerStyle = resolveEffectiveBloomBannerStyle({
+    niche: store.niche,
+    bannerStyle: store.bannerStyle,
+    isTiendaEstiloAnterior,
+    fixedCorteBanner: spec.estiloFijo?.corteBanner,
+  });
+
+  const removeMainTopPadding = shouldRemoveMainTopPadding({
+    layout: cfg.layout,
+    mode,
+    isNarrowing,
+    showsBrandCover,
+    activeBannersCount: activeBanners.length,
+    effectiveBannerStyle: effectiveBloomBannerStyle,
+  });
+
   useEffect(() => {
     if (!isProfileDesign || isNarrowing || mode !== "catalog") {
       setProfileHeaderOutOfView(false);
@@ -4100,7 +4120,11 @@ export function PublicCatalog({
 
       {/* ── Product Area ──────────────────────────────── */}
       <main
-        className={cn("mx-auto px-4 pt-6 pb-32", mode === "catalog" ? "max-w-7xl" : "max-w-5xl")}
+        className={cn(
+          "mx-auto px-4 pb-32",
+          removeMainTopPadding ? "pt-0" : "pt-6",
+          mode === "catalog" ? "max-w-7xl" : "max-w-5xl",
+        )}
       >
         {/* ── SECCIÓN PRINCIPAL: FILTROS + GRILLA DE PRODUCTOS ── */}
         <div
@@ -4541,24 +4565,24 @@ export function PublicCatalog({
                     {/* Text on image */}
                     <div className="absolute bottom-0 left-0 right-0 p-3">
                       <p className="text-white text-xs font-semibold line-clamp-1 mb-1">{p.name}</p>
-                      <div className="flex items-center justify-between gap-1">
-                        <div>
-                          <div className="flex items-baseline gap-1">
-                            <span className="text-white font-black text-sm">
+                      <div className="flex items-end justify-between gap-1.5">
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-baseline gap-x-1 gap-y-0">
+                            <span className="text-white font-black text-sm whitespace-nowrap">
                               {formatPrice(p.price)}
                             </span>
                             {p.isOnSale &&
                               p.originalPrice &&
                               p.price &&
                               p.originalPrice > p.price && (
-                                <span className="text-white/50 text-[10px] line-through ml-1">
+                                <span className="text-white/70 text-[10px] line-through whitespace-nowrap">
                                   {formatPrice(p.originalPrice)}
                                 </span>
                               )}
                           </div>
                           <WholesaleHint product={p} store={store} variant="overlay" className="mt-0.5" />
                         </div>
-                        <div className="flex gap-1">
+                        <div className="flex gap-1 shrink-0">
                           <button
                             onClick={(e) => {
                               e.stopPropagation();
@@ -5354,7 +5378,7 @@ export function PublicCatalog({
                           decoding="async"
                           onError={(e) => handleImageError(e, [p.image, NO_IMAGE_PLACEHOLDER])}
                         />
-                        <div className="absolute inset-0 bg-gradient-to-t from-black/55 via-black/15 to-transparent" />
+                        <div className="absolute inset-0 bg-[linear-gradient(to_top,rgba(0,0,0,0.82)_0%,rgba(0,0,0,0.62)_28%,rgba(0,0,0,0.18)_48%,transparent_65%)]" />
                         {p.isOnSale && (
                           <span className="absolute top-4 left-4 text-[10px] font-bold tracking-[0.2em] uppercase border border-white/60 text-white px-3 py-1">
                             {store.showDiscountPct && getDiscount(p.price, p.originalPrice)
@@ -5364,7 +5388,7 @@ export function PublicCatalog({
                         )}
                         <div className="absolute bottom-0 left-0 right-0 p-4 sm:p-6 flex items-end justify-between gap-2 sm:gap-4">
                           <div className="min-w-0 flex-1">
-                            <p className="text-white/40 text-[10px] uppercase tracking-[0.3em] mb-2">
+                            <p className="text-white/85 text-[10px] uppercase tracking-[0.3em] mb-2">
                               Editorial
                             </p>
                             <h3 className="text-white font-light text-lg sm:text-2xl tracking-wider sm:tracking-widest uppercase mb-1 break-words">
@@ -5434,7 +5458,7 @@ export function PublicCatalog({
                             decoding="async"
                             onError={(e) => handleImageError(e, getCardImageFallbackCandidates(p.image))}
                           />
-                          <div className="absolute inset-0 bg-gradient-to-t from-black/45 via-transparent to-transparent" />
+                          <div className="absolute inset-0 bg-[linear-gradient(to_top,rgba(0,0,0,0.82)_0%,rgba(0,0,0,0.62)_28%,rgba(0,0,0,0.18)_48%,transparent_65%)]" />
                           {p.isOnSale && (
                             <span className="absolute top-3 left-3 text-[9px] font-bold tracking-widest uppercase border border-white/50 text-white px-2 py-0.5">
                               {store.showDiscountPct && getDiscount(p.price, p.originalPrice)
@@ -7158,9 +7182,10 @@ export function PublicCatalog({
                                             </span>
                                           );
                                         }
-                                        const catName = showCategoryBar
+                                        const rawCatName = showCategoryBar
                                           ? store.categories?.find((c) => c.id === p.categoryId)?.name
                                           : null;
+                                        const catName = rawCatName ? parseCategoryName(rawCatName).label : null;
                                         return catName ? (
                                           <span
                                             style={{ color: "var(--muted-foreground)" }}
@@ -7459,9 +7484,10 @@ export function PublicCatalog({
                                               </span>
                                             );
                                           }
-                                          const catName = showCategoryBar
+                                          const rawCatName = showCategoryBar
                                             ? store.categories?.find((c) => c.id === p.categoryId)?.name
                                             : null;
+                                          const catName = rawCatName ? parseCategoryName(rawCatName).label : null;
                                           return catName ? (
                                             <span
                                               style={{ color: "var(--muted-foreground)" }}
@@ -7597,10 +7623,12 @@ export function PublicCatalog({
                     );
                   }
                   const banners = activeBanners;
-                  const defaultBannerStyle = store.niche === "floreria" ? "curved" : "framed";
-                  const bStyle = isTiendaEstiloAnterior
-                    ? (store.bannerStyle || defaultBannerStyle)
-                    : (spec.estiloFijo ? spec.estiloFijo.corteBanner : (store.bannerStyle || defaultBannerStyle));
+                  const bStyle = resolveEffectiveBloomBannerStyle({
+                    niche: store.niche,
+                    bannerStyle: store.bannerStyle,
+                    isTiendaEstiloAnterior,
+                    fixedCorteBanner: spec.estiloFijo?.corteBanner,
+                  });
                   const showBloomTitle = spec.textosPortada.includes("titulo") && Boolean(store.bannerTitle);
                   const showBloomTagline = spec.textosPortada.includes("subtitulo") && Boolean(store.bannerTagline);
                   const showBloomBottomTag = spec.textosPortada.includes("etiqueta") && Boolean(store.bannerBottomTag);
@@ -7963,15 +7991,15 @@ export function PublicCatalog({
                                   })()}
                                 </div>
                               </div>
-                              {/* Buy section */}
+                              {/* Buy section — price full width, never truncated (F72-A1) */}
                               <div
                                 style={{ borderColor: "var(--border)" }}
-                                className="flex items-center justify-between pt-3 mt-3 border-t px-1"
+                                className="pt-3 mt-3 border-t px-1"
                               >
-                                <div className="text-left min-w-0">
+                                <div className="flex flex-col text-left mb-2">
                                   <span
                                     style={{ color: "var(--primary)" }}
-                                    className="text-base font-semibold font-sans whitespace-nowrap truncate block"
+                                    className="text-base font-semibold font-sans whitespace-nowrap block"
                                   >
                                     {formatPrice(p.price)}
                                   </span>
@@ -7979,13 +8007,13 @@ export function PublicCatalog({
                                     p.originalPrice &&
                                     p.price &&
                                     p.originalPrice > p.price && (
-                                      <span style={{ color: "var(--muted-foreground)" }} className="text-xs line-through block -mt-1 font-sans whitespace-nowrap truncate">
+                                      <span style={{ color: "var(--muted-foreground)" }} className="text-xs line-through block -mt-0.5 font-sans whitespace-nowrap">
                                         {formatPrice(p.originalPrice)}
                                       </span>
                                     )}
                                   <WholesaleHint product={p} store={store} className="mt-0.5" />
                                 </div>
-                                <div className="flex items-center gap-1.5 shrink-0">
+                                <div className="flex items-center gap-1.5">
                                   {/* Consult button (Adapts to Brand Color) */}
                                   <button
                                     type="button"
@@ -8021,7 +8049,7 @@ export function PublicCatalog({
                                     style={{
                                       backgroundColor: "var(--primary)",
                                     }}
-                                    className="h-8 px-2.5 sm:px-4 rounded-full text-white hover:opacity-90 transition-all duration-300 flex items-center gap-0.5 sm:gap-1 text-[9px] sm:text-[10px] font-bold tracking-wider uppercase shadow-sm active:scale-95 font-sans shrink-0"
+                                    className="flex-1 h-8 px-2.5 sm:px-4 rounded-full text-white hover:opacity-90 transition-all duration-300 flex items-center justify-center gap-0.5 sm:gap-1 text-[9px] sm:text-[10px] font-bold tracking-wider uppercase shadow-sm active:scale-95 font-sans"
                                   >
                                     <Plus className="h-3 w-3" />
                                     Añadir
