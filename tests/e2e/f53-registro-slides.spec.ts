@@ -631,7 +631,8 @@ test.describe("F53 · Registro en slides con vista previa en vivo (Escenarios 1 
     await page.getByRole("button", { name: /crear mi catálogo/i }).click();
 
     await expect(page.getByTestId("register-celebration-slide")).toBeVisible({ timeout: 10000 });
-    await page.getByRole("button", { name: /sube tu primer producto/i }).click();
+    await expect(page.getByRole("button", { name: /elige 5 fotos de lo que vendes/i })).toBeVisible();
+    await page.getByRole("button", { name: /solo tengo una foto por ahora/i }).click();
     await page.waitForURL(/\/admin\/productos.*bienvenida=1/, { timeout: 15000 });
     await expect(page.getByTestId("first-product-welcome-banner")).toBeVisible({ timeout: 10000 });
   });

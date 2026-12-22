@@ -43,6 +43,8 @@ import {
 } from "@/lib/product-list-window";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { ImageUploadGuided } from "@/components/admin/ImageUploadGuided";
+import { FirstSessionPhotoFlow } from "@/components/admin/FirstSessionPhotoFlow";
+import { FirstSessionProgress } from "@/components/admin/FirstSessionProgress";
 import { Button } from "@/components/ui/button";
 import {
   Table,
@@ -162,12 +164,17 @@ const ShareImageDialog = React.lazy(() =>
  */
 
 export const Route = createFileRoute("/admin/productos")({
-  validateSearch: (search: Record<string, unknown>): { bienvenida?: number } => {
+  validateSearch: (search: Record<string, unknown>): { bienvenida?: number; modo?: string } => {
+    const out: { bienvenida?: number; modo?: string } = {};
     const raw = search.bienvenida;
     if (raw === 1 || raw === "1" || raw === '"1"') {
-      return { bienvenida: 1 };
+      out.bienvenida = 1;
     }
-    return {};
+    const rawModo = search.modo;
+    if (typeof rawModo === "string" && rawModo.replace(/"/g, "") === "fotos") {
+      out.modo = "fotos";
+    }
+    return out;
   },
   component: ProductsPage,
 });
@@ -2036,7 +2043,11 @@ function ProductsPage() {
   const [isSingleDialogOpen, setIsSingleDialogOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [welcomeMode, setWelcomeMode] = useState(false);
+  const [isFirstSessionPhotoOpen, setIsFirstSessionPhotoOpen] = useState(false);
+  const [isFirstSessionProgressOpen, setIsFirstSessionProgressOpen] = useState(false);
+  const [firstSessionSavedCount, setFirstSessionSavedCount] = useState(0);
   const welcomeHandledRef = useRef(false);
+  const welcomeFunnelLoggedRef = useRef(false);
 
   useEffect(() => {
     if (welcomeHandledRef.current || !store || !store.categories?.length) return;
@@ -2045,8 +2056,13 @@ function ProductsPage() {
     if (params.get("bienvenida")?.replace(/"/g, "") === "1") {
       welcomeHandledRef.current = true;
       setWelcomeMode(true);
-      setEditingProduct({ ...empty(), categoryId: store.categories[0]?.id ?? "" });
-      setIsSingleDialogOpen(true);
+      const modo = params.get("modo")?.replace(/"/g, "");
+      if (modo === "fotos") {
+        setIsFirstSessionPhotoOpen(true);
+      } else {
+        setEditingProduct({ ...empty(), categoryId: store.categories[0]?.id ?? "" });
+        setIsSingleDialogOpen(true);
+      }
     }
   }, [store?.id, store?.categories?.length]);
 
@@ -2635,11 +2651,49 @@ function ProductsPage() {
   const handleSaveProduct = async (productToSave: Product, baseProduct?: Product) => {
     await upsert(store.id, productToSave, baseProduct);
     if (welcomeMode) {
-      void logFunnelStep("creo_producto", store.signupUtm);
+      if (!welcomeFunnelLoggedRef.current) {
+        welcomeFunnelLoggedRef.current = true;
+        void logFunnelStep("creo_producto", store.signupUtm);
+      }
+      setFirstSessionSavedCount((c) => c + 1);
       setWelcomeMode(false);
-      navigate({ to: "/admin/dashboard" });
+      setIsFirstSessionProgressOpen(true);
     }
   };
+
+  const handleSaveFirstSessionPhoto = async (input: {
+    file: File;
+    name: string;
+    price: number | null;
+  }) => {
+    const [webpDataUrl, thumbDataUrl, card900] = await Promise.all([
+      convertImageToWebP(input.file, "product"),
+      convertImageToWebP(input.file, "thumb"),
+      createCard900FromFile(input.file).catch(() => null),
+    ]);
+
+    await upsert(store.id, {
+      id: "",
+      name: input.name.trim(),
+      price: input.price,
+      categoryId: store.categories[0]?.id ?? "",
+      image: webpDataUrl,
+      thumbnail: thumbDataUrl,
+      cardImage: card900?.dataUrl,
+      visible: true,
+      isSample: false,
+      isOnSale: false,
+    });
+
+    if (!welcomeFunnelLoggedRef.current) {
+      welcomeFunnelLoggedRef.current = true;
+      void logFunnelStep("creo_producto", store.signupUtm);
+    }
+    setFirstSessionSavedCount((c) => c + 1);
+  };
+
+  const firstSessionPublishedCount = store.products.filter((p) => p.visible && !p.isSample).length;
+  const firstSessionRemainingSlots = Math.max(0, effectiveLimit - firstSessionPublishedCount);
 
   const handleSkipWelcome = () => {
     void logFunnelStep("salto_producto", store.signupUtm);
@@ -3540,12 +3594,58 @@ function ProductsPage() {
         welcomeMode={welcomeMode}
         onSkipWelcome={handleSkipWelcome}
         onAddAnother={(categoryId) => {
+          setIsFirstSessionProgressOpen(false);
           setWelcomeMode(false);
           setEditingProduct({ ...empty(), categoryId });
           setIsSingleDialogOpen(true);
         }}
         showConfirm={showConfirm}
       />
+
+      {/* Flujo guiado de primera sesión por fotos (F73-A) */}
+      <FirstSessionPhotoFlow
+        open={isFirstSessionPhotoOpen}
+        remainingSlots={firstSessionRemainingSlots}
+        maxLimit={effectiveLimit}
+        savedCountInSession={firstSessionSavedCount}
+        onSavePhoto={handleSaveFirstSessionPhoto}
+        onSwitchToSingleForm={() => {
+          setIsFirstSessionPhotoOpen(false);
+          setWelcomeMode(true);
+          setEditingProduct({ ...empty(), categoryId: store.categories[0]?.id ?? "" });
+          setIsSingleDialogOpen(true);
+        }}
+        onFinish={() => {
+          setIsFirstSessionPhotoOpen(false);
+          setWelcomeMode(false);
+          setIsFirstSessionProgressOpen(true);
+        }}
+        onClose={() => {
+          setIsFirstSessionPhotoOpen(false);
+          setWelcomeMode(false);
+        }}
+      />
+
+      {/* Pantalla "Mira cómo va quedando" (F73-A) */}
+      {isFirstSessionProgressOpen && (
+        <FirstSessionProgress
+          store={store}
+          publishedCount={firstSessionPublishedCount}
+          targetCount={5}
+          onAddMore={() => {
+            setIsFirstSessionProgressOpen(false);
+            if (firstSessionRemainingSlots <= 0) {
+              toast.error("Has alcanzado el límite de tu plan");
+              return;
+            }
+            setIsFirstSessionPhotoOpen(true);
+          }}
+          onGoToDashboard={() => {
+            setIsFirstSessionProgressOpen(false);
+            navigate({ to: "/admin/dashboard" });
+          }}
+        />
+      )}
 
       {/* Modal para completar productos incompletos en lista (Fase 1B - Bug B3) */}
       <CompleteProductsDialog

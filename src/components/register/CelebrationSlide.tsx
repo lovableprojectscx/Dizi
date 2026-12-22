@@ -12,6 +12,7 @@ export interface CelebrationSlideProps {
   requestedPlan: PlanId | null;
   isPreviewTestMode: boolean;
   onGoToFirstProduct: () => void;
+  onGoToSingleProduct?: () => void;
   onGoToAdmin?: () => void;
 }
 
@@ -25,6 +26,7 @@ export function CelebrationSlide({
   requestedPlan,
   isPreviewTestMode,
   onGoToFirstProduct,
+  onGoToSingleProduct,
   onGoToAdmin,
 }: CelebrationSlideProps) {
   const [copied, setCopied] = useState(false);
@@ -82,8 +84,25 @@ export function CelebrationSlide({
         </h1>
 
         <p className="text-[16px] text-[#1E1B4B]/85 leading-relaxed">
-          Tu negocio ya se ve como lo que es. Ahora sube tu primer producto o comparte tu link con tus clientes.
+          Tu link ya está listo. Ahora elige 5 fotos de lo que vendes para llenar tu catálogo.
         </p>
+      </div>
+
+      {/* Vista honesta de la tienda real (RF-73.1): sin fotos de ejemplo */}
+      <div
+        data-testid="celebration-honest-store-card"
+        className="rounded-2xl border border-[#312E81]/18 bg-white p-4 flex items-center gap-3.5"
+      >
+        <div
+          className="h-12 w-12 rounded-xl bg-[#312E81] text-[#FAF7F2] font-extrabold text-lg flex items-center justify-center shrink-0"
+          aria-hidden="true"
+        >
+          {cleanName.charAt(0).toUpperCase()}
+        </div>
+        <div className="min-w-0">
+          <p className="font-bold text-[15px] text-[#1E1B4B] truncate">{cleanName}</p>
+          <p className="text-[13px] text-[#312E81]/75">0 productos todavía · listo para cargar</p>
+        </div>
       </div>
 
       {/* Aviso de prueba Pro y logros (RF-55.10) */}
@@ -152,12 +171,24 @@ export function CelebrationSlide({
       <div className="space-y-3 pt-1">
         <button
           type="button"
+          data-testid="celebration-choose-5-photos-btn"
           onClick={onGoToFirstProduct}
           className="w-full min-h-[52px] rounded-2xl bg-[#FF5C39] hover:bg-[#ff4b24] active:scale-[0.99] text-[#1E1B4B] text-[16px] font-bold flex items-center justify-center gap-2 shadow-sm transition-all motion-reduce:transition-none cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#312E81]"
         >
           <PackagePlus className="w-5 h-5 shrink-0" aria-hidden="true" />
-          <span>Sube tu primer producto</span>
+          <span>Elige 5 fotos de lo que vendes</span>
         </button>
+
+        {onGoToSingleProduct && (
+          <button
+            type="button"
+            data-testid="celebration-single-photo-btn"
+            onClick={onGoToSingleProduct}
+            className="w-full min-h-[44px] px-4 rounded-2xl border border-[#312E81]/25 bg-white text-[#312E81] hover:bg-[#312E81]/5 text-[14px] font-semibold flex items-center justify-center transition-colors motion-reduce:transition-none cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#312E81]"
+          >
+            Solo tengo una foto por ahora
+          </button>
+        )}
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
           <button

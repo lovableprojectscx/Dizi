@@ -681,7 +681,9 @@ function RegisterPage() {
         ) : undefined
       }
       renderPreview={(compact) =>
-        !hasLoadedPreview && step === 1 ? (
+        step === 6 ? (
+          compact ? null : <PreviewHeaderStub storeName={storeName} />
+        ) : !hasLoadedPreview && step === 1 ? (
           <PreviewHeaderStub storeName={storeName} />
         ) : (
           <Suspense fallback={<PreviewHeaderStub storeName={storeName} />}>
@@ -1041,7 +1043,14 @@ function RegisterPage() {
           isPreviewTestMode={previewTestMode}
           onGoToFirstProduct={() => {
             if (previewTestMode) {
-              toast.info("Modo prueba: en producción este botón te lleva a subir tu primer producto.");
+              toast.info("Modo prueba: en producción este botón abre la galería para elegir 5 fotos.");
+              return;
+            }
+            navigate({ to: "/admin/productos", search: { bienvenida: 1, modo: "fotos" } as any });
+          }}
+          onGoToSingleProduct={() => {
+            if (previewTestMode) {
+              toast.info("Modo prueba: en producción este botón te lleva a subir un producto.");
               return;
             }
             navigate({ to: "/admin/productos", search: { bienvenida: 1 } as any });
