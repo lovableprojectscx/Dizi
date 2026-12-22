@@ -468,7 +468,7 @@ test.describe("F73-A Correcciones · Puntos 1 a 14", () => {
     await page.getByTestId("first-session-save-next").click();
 
     await expect(page.getByTestId("first-session-counter")).toHaveText("Foto 2 de 3");
-    expect(mock.getCreoProductoLogs()).toBe(1);
+    await expect.poll(() => mock.getCreoProductoLogs()).toBe(1);
   });
 
   test("Punto 8, 9 y 13: '7 productos' sin 'de 5', compartir registra sin AbortError y vista previa muestra producto deslizable", async ({

@@ -324,4 +324,42 @@ test.describe("F73-B · Catálogo corto y precio legible (Escenarios 8–22)", (
     await page.waitForSelector("article");
     await expect(page.locator("input[placeholder*='buscando']")).toBeVisible();
   });
+
+  test("Error #1: con 5 productos se pintan los 5 desde el inicio y el 5to es horizontal (sin deslizar)", async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 780 });
+    await mockStore(page, { slug: "zz-err1-5", model: "grid", count: 5 });
+    await page.goto("/t/zz-err1-5", { waitUntil: "domcontentloaded" });
+    await page.waitForSelector("article");
+    const visibleCount = await page.locator("article:visible").count();
+    expect(visibleCount).toBe(5);
+    const horiz = page.getByTestId("short-catalog-horizontal-card");
+    await expect(horiz).toBeVisible();
+    await expect(horiz).toContainText("Producto 5");
+  });
+
+  test("Error #2: Bloom, Nature y Bite con 3 productos y 1 #destacado pintan 2 columnas iguales (sin acostado)", async ({ page }) => {
+    for (const model of ["bloom_general", "nature", "bite"]) {
+      await mockStore(
+        page,
+        { slug: `zz-err2-${model}`, model, count: 3, show_featured: true },
+        { featured: true },
+      );
+      await page.goto(`/t/zz-err2-${model}`, { waitUntil: "domcontentloaded" });
+      await page.waitForSelector("article");
+      await expect(page.getByTestId("short-catalog-horizontal-card")).toHaveCount(0);
+    }
+  });
+
+  test("Ajuste #8: sin brand_color, el precio conserva el morado propio de Grilla (#4f46e5) en vez de negro", async ({ page }) => {
+    await mockStore(page, {
+      slug: "zz-aj8-grid",
+      model: "grid",
+      brand_color: null,
+      count: 1,
+    });
+    await page.goto("/t/zz-aj8-grid", { waitUntil: "domcontentloaded" });
+    await page.waitForSelector("article");
+    const color = await page.locator("article span.font-black").first().evaluate((el) => getComputedStyle(el).color);
+    expect(color).toBe("rgb(79, 70, 229)");
+  });
 });

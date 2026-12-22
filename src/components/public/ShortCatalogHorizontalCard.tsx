@@ -106,10 +106,11 @@ export const ShortCatalogHorizontalCard: React.FC<ShortCatalogHorizontalCardProp
         className={cn(
           "relative overflow-hidden bg-muted shrink-0",
           isNoImageSingle ? "w-[40%] max-w-[120px]" : "w-[45%]",
+          isArch && "m-2",
         )}
         style={{
           aspectRatio: ratio,
-          borderRadius: isArch ? "999px 1rem 1rem 999px" : isVitrina ? "0px" : undefined,
+          borderRadius: isArch ? "999px 999px 1rem 1rem" : isVitrina ? "0px" : undefined,
           backgroundColor: photoAspect?.contain ? "var(--card)" : undefined,
         }}
       >

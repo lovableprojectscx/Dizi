@@ -46,6 +46,8 @@ export function FirstSessionProgress({
   const inertWrapperRef = useRef<HTMLDivElement | null>(null);
   const [previewReady, setPreviewReady] = useState(false);
   const [frameWidth, setFrameWidth] = useState(328);
+  const [frameHeight, setFrameHeight] = useState(400);
+  const [singleFitScale, setSingleFitScale] = useState<number | null>(null);
   const [scaledContentHeight, setScaledContentHeight] = useState<number | null>(null);
 
   const isComplete = publishedCount >= targetCount;
@@ -71,7 +73,9 @@ export function FirstSessionProgress({
     if (!el) return;
     const updateWidth = () => {
       const w = el.clientWidth;
+      const h = el.clientHeight;
       if (w > 0) setFrameWidth(w);
+      if (h > 0) setFrameHeight(h);
     };
     updateWidth();
     if (typeof ResizeObserver === "undefined") return;
@@ -208,7 +212,39 @@ export function FirstSessionProgress({
   };
 
   const baseRenderWidth = 390;
-  const scaleFactor = Math.min(1, frameWidth / baseRenderWidth);
+  const baseScaleFactor = Math.min(1, frameWidth / baseRenderWidth);
+  const isSingleProduct = publishedCount === 1;
+  const scaleFactor =
+    isSingleProduct && singleFitScale !== null ? singleFitScale : baseScaleFactor;
+
+  // Error #3 (F73-B): con 1 producto a todo ancho, ajustar escala (mín. 0.55) para que quepan portada, foto, nombre y precio.
+  useEffect(() => {
+    if (!isSingleProduct) {
+      setSingleFitScale(null);
+      return;
+    }
+    const wrapper = inertWrapperRef.current;
+    if (!wrapper || !previewReady || frameHeight <= 0) return;
+
+    const recalc = () => {
+      const article = wrapper.querySelector<HTMLElement>("article");
+      if (!article) return;
+      const wrapperRect = wrapper.getBoundingClientRect();
+      const articleRect = article.getBoundingClientRect();
+      const currentScale = scaleFactor > 0 ? scaleFactor : baseScaleFactor;
+      const unscaledBottom = (articleRect.bottom - wrapperRect.top) / currentScale;
+      if (unscaledBottom <= 0) return;
+      const ideal = (frameHeight - 10) / unscaledBottom;
+      const clamped = Math.max(0.55, Math.min(baseScaleFactor, Number(ideal.toFixed(3))));
+      if (Math.abs(clamped - (singleFitScale ?? baseScaleFactor)) > 0.01) {
+        setSingleFitScale(clamped);
+      }
+    };
+
+    recalc();
+    const t = window.setTimeout(recalc, 120);
+    return () => window.clearTimeout(t);
+  }, [isSingleProduct, previewReady, frameHeight, baseScaleFactor, scaleFactor, singleFitScale, store.model, store.photoFormat]);
 
   // Medir altura real sin escala para que el contenedor escalado no deje espacio blanco abajo (Remate #2)
   useEffect(() => {
@@ -297,6 +333,10 @@ export function FirstSessionProgress({
                 className="origin-top-left pointer-events-none select-none"
                 style={{
                   width: `${baseRenderWidth}px`,
+                  marginLeft:
+                    isSingleProduct && scaleFactor < baseScaleFactor
+                      ? `${Math.max(0, Math.round((frameWidth - baseRenderWidth * scaleFactor) / 2))}px`
+                      : undefined,
                   transform: `scale(${scaleFactor})`,
                 }}
               >

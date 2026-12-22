@@ -88,6 +88,7 @@ export interface ShortCatalogLayoutParams {
   enabled: boolean;
   designId: string;
   totalProductsCount: number;
+  visibleCount?: number;
   isNarrowing: boolean;
   hasGridAd: boolean;
   hasFirstImage: boolean;
@@ -105,6 +106,33 @@ export interface ShortCatalogLayoutDecision {
 }
 
 /**
+ * Calcula únicamente el modo de composición de una grilla según la cantidad
+ * de tarjetas que ESA grilla realmente va a pintar (`gridCount`).
+ */
+export function resolveShortGridMode(params: {
+  isShortActive: boolean;
+  designId: string;
+  gridCount: number;
+  isNarrowing: boolean;
+  hasGridAd: boolean;
+  hasFirstImage: boolean;
+}): ShortCatalogMode {
+  const { isShortActive, designId, gridCount, isNarrowing, hasGridAd, hasFirstImage } = params;
+  if (!isShortActive || isNarrowing || designId === "diagonal" || gridCount <= 0 || gridCount >= 6) {
+    return "default";
+  }
+  if (gridCount === 1) {
+    return hasFirstImage ? "single-full" : "single-horizontal";
+  }
+  if (gridCount === 3 || gridCount === 5) {
+    if (hasGridAd) return "default";
+    if (designId === "overlay") return "last-full";
+    return "last-horizontal";
+  }
+  return "default";
+}
+
+/**
  * Decide la composición y visibilidad de elementos para tiendas nuevas/aprobadas con 1–5 productos.
  */
 export function getShortCatalogLayout(
@@ -114,6 +142,7 @@ export function getShortCatalogLayout(
     enabled,
     designId,
     totalProductsCount,
+    visibleCount,
     isNarrowing,
     hasGridAd,
     hasFirstImage,
@@ -139,20 +168,14 @@ export function getShortCatalogLayout(
   const useLargeBrandCover =
     designId !== "perfil" && !hasBanner && !isPortraitSingle;
 
-  let mode: ShortCatalogMode = "default";
-  if (!isNarrowing && designId !== "diagonal") {
-    if (totalProductsCount === 1) {
-      mode = hasFirstImage ? "single-full" : "single-horizontal";
-    } else if (totalProductsCount === 3 || totalProductsCount === 5) {
-      if (hasGridAd) {
-        mode = "default";
-      } else if (designId === "overlay") {
-        mode = "last-full";
-      } else {
-        mode = "last-horizontal";
-      }
-    }
-  }
+  const mode = resolveShortGridMode({
+    isShortActive: true,
+    designId,
+    gridCount: visibleCount ?? totalProductsCount,
+    isNarrowing,
+    hasGridAd,
+    hasFirstImage,
+  });
 
   return {
     isShortActive: true,

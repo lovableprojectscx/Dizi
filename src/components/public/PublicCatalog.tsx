@@ -171,6 +171,7 @@ import {
   getShortCatalogLayout,
   getShortCatalogReadablePalette,
   productHasRealImage,
+  resolveShortGridMode,
 } from "@/lib/short-catalog";
 import { cleanDescription } from "@/lib/products";
 import { lazyWithRetry } from "@/lib/lazy-retry";
@@ -1869,7 +1870,9 @@ export function PublicCatalog({
   const resolvedCardBg = effectiveCardBg || (effectiveIsDark ? "#1c1917" : "#ffffff");
   const shortPalette = shortPaletteEnabled
     ? getShortCatalogReadablePalette({
-        brandColor: store.brandColor,
+        brandColor:
+          store.brandColor ||
+          (cfg.vars as Record<string, string | undefined> | undefined)?.["--primary"],
         pageBg: resolvedPageBg,
         cardBg: resolvedCardBg,
         textColor: effectiveTextColor,
@@ -2204,7 +2207,10 @@ export function PublicCatalog({
     effectiveProductLimit,
   ]);
 
-  const INITIAL_VISIBLE_LIMIT = 4;
+  const shortCatalogEnabledInit = isShortCatalogEnabled(store);
+  const shortCatalogCountInit = getShortCatalogProductCount(store);
+  const INITIAL_VISIBLE_LIMIT =
+    shortCatalogEnabledInit && shortCatalogCountInit >= 1 && shortCatalogCountInit <= 5 ? 5 : 4;
   const INITIAL_FEATURED_LIMIT = 3;
   const [visibleLimit, setVisibleLimit] = useState(INITIAL_VISIBLE_LIMIT);
   const [featuredRenderLimit, setFeaturedRenderLimit] = useState(INITIAL_FEATURED_LIMIT);
@@ -6174,6 +6180,7 @@ export function PublicCatalog({
                           className={shortHorizontalLastClass}
                         />
                       )}
+                      {isShortLastHoriz && isMockup ? null : (
                       <article
                         className={cn(
                           "flex flex-col items-center cursor-pointer group",
@@ -6269,6 +6276,7 @@ export function PublicCatalog({
                         </div>
                       </div>
                     </article>
+                      )}
                     {shouldShowGridAd(filtered.length, effectivePlan, isMockup) && (idx === 4 || (filtered.length === 4 && idx === 3)) && (
                       <DiziNativeAdCard
                         layout="bloom"
@@ -6771,6 +6779,20 @@ export function PublicCatalog({
                               )
                             : filtered)
                         : filtered;
+                    const gridShortMode = resolveShortGridMode({
+                      isShortActive: shortLayout.isShortActive,
+                      designId: spec.id,
+                      gridCount: gridProducts.length,
+                      isNarrowing,
+                      hasGridAd: shouldShowGridAd(gridProducts.length, effectivePlan, isMockup),
+                      hasFirstImage: productHasRealImage(gridProducts[0]),
+                    });
+                    const gridSingleClass =
+                      gridShortMode === "single-full"
+                        ? isMockup
+                          ? "col-span-2 w-full"
+                          : "col-span-full w-full max-w-[420px] mx-auto"
+                        : "";
 
                     if (gridProducts.length === 0) {
                       if (isCategoryFetching || isPriceFetching || isLoadingMore) {
@@ -6801,9 +6823,9 @@ export function PublicCatalog({
                           const isLastNoAd =
                             index === gridProducts.length - 1 && gridProducts.length === 4;
                           const isShortSingleHoriz =
-                            shortLayout.mode === "single-horizontal" && index === 0;
+                            gridShortMode === "single-horizontal" && index === 0;
                           const isShortLastHoriz =
-                            shortLayout.mode === "last-horizontal" &&
+                            gridShortMode === "last-horizontal" &&
                             index === gridProducts.length - 1;
                           if (isShortSingleHoriz) {
                             return (
@@ -6850,6 +6872,7 @@ export function PublicCatalog({
                                   className={shortHorizontalLastClass}
                                 />
                               )}
+                              {isShortLastHoriz && isMockup ? null : (
                               <article
                                 key={p.id}
                                 style={{
@@ -6859,7 +6882,7 @@ export function PublicCatalog({
                                 }}
                                 className={cn(
                                   "product-card-contain overflow-hidden flex flex-col justify-between cursor-pointer transition-all duration-300 group border rounded-3xl hover:scale-[1.02] shadow-lg text-left",
-                                  shortSingleCardClass,
+                                  gridSingleClass,
                                   isShortLastHoriz && shortDesktopFallbackClass,
                                 )}
                                 onClick={() => setViewingProduct(p)}
@@ -6952,6 +6975,7 @@ export function PublicCatalog({
                                   </button>
                                 </div>
                               </article>
+                              )}
                               {showAd && (isAdPos || isLastNoAd) && (
                                 <DiziNativeAdCard
                                   layout="bite"
@@ -7664,6 +7688,20 @@ export function PublicCatalog({
                                   )
                                 : filtered)
                             : filtered;
+                        const gridShortMode = resolveShortGridMode({
+                          isShortActive: shortLayout.isShortActive,
+                          designId: spec.id,
+                          gridCount: gridProducts.length,
+                          isNarrowing,
+                          hasGridAd: shouldShowGridAd(gridProducts.length, effectivePlan, isMockup),
+                          hasFirstImage: productHasRealImage(gridProducts[0]),
+                        });
+                        const gridSingleClass =
+                          gridShortMode === "single-full"
+                            ? isMockup
+                              ? "col-span-2 w-full"
+                              : "col-span-full w-full max-w-[420px] mx-auto"
+                            : "";
 
                         if (gridProducts.length === 0) {
                           if (isCategoryFetching || isPriceFetching || isLoadingMore) {
@@ -7695,9 +7733,9 @@ export function PublicCatalog({
                               const isLastNoAd =
                                 idx === gridProducts.length - 1 && gridProducts.length === 4;
                               const isShortSingleHoriz =
-                                shortLayout.mode === "single-horizontal" && idx === 0;
+                                gridShortMode === "single-horizontal" && idx === 0;
                               const isShortLastHoriz =
-                                shortLayout.mode === "last-horizontal" &&
+                                gridShortMode === "last-horizontal" &&
                                 idx === gridProducts.length - 1;
                               if (isShortSingleHoriz) {
                                 return (
@@ -7742,6 +7780,7 @@ export function PublicCatalog({
                                       className={shortHorizontalLastClass}
                                     />
                                   )}
+                                  {isShortLastHoriz && isMockup ? null : (
                                   <article
                                     key={p.id}
                                     style={{
@@ -7751,7 +7790,7 @@ export function PublicCatalog({
                                     }}
                                     className={cn(
                                       "product-card-contain overflow-hidden flex flex-col justify-between cursor-pointer transition-all duration-500 group border bg-[var(--card)] hover:shadow-lg shadow-xs select-none text-left",
-                                      shortSingleCardClass,
+                                      gridSingleClass,
                                       isShortLastHoriz && shortDesktopFallbackClass,
                                       isEven
                                         ? "rounded-[3rem_1rem_3rem_1rem] hover:rotate-1"
@@ -7896,6 +7935,7 @@ export function PublicCatalog({
                                       </div>
                                     </div>
                                   </article>
+                                  )}
                                   {showAd && (isAdPos || isLastNoAd) && (
                                     <DiziNativeAdCard
                                       layout="nature"
@@ -8594,6 +8634,20 @@ export function PublicCatalog({
                               )
                             : filtered)
                         : filtered;
+                    const gridShortMode = resolveShortGridMode({
+                      isShortActive: shortLayout.isShortActive,
+                      designId: spec.id,
+                      gridCount: gridProducts.length,
+                      isNarrowing,
+                      hasGridAd: shouldShowGridAd(gridProducts.length, effectivePlan, isMockup),
+                      hasFirstImage: productHasRealImage(gridProducts[0]),
+                    });
+                    const gridSingleClass =
+                      gridShortMode === "single-full"
+                        ? isMockup
+                          ? "col-span-2 w-full"
+                          : "col-span-full w-full max-w-[420px] mx-auto"
+                        : "";
 
                     if (gridProducts.length === 0) {
                       if (isCategoryFetching || isPriceFetching || isLoadingMore) {
@@ -8624,9 +8678,9 @@ export function PublicCatalog({
                           const isLastNoAd =
                             index === gridProducts.length - 1 && gridProducts.length === 4;
                           const isShortSingleHoriz =
-                            shortLayout.mode === "single-horizontal" && index === 0;
+                            gridShortMode === "single-horizontal" && index === 0;
                           const isShortLastHoriz =
-                            shortLayout.mode === "last-horizontal" &&
+                            gridShortMode === "last-horizontal" &&
                             index === gridProducts.length - 1;
                           if (isShortSingleHoriz) {
                             return (
@@ -8673,6 +8727,7 @@ export function PublicCatalog({
                                   className={shortHorizontalLastClass}
                                 />
                               )}
+                              {isShortLastHoriz && isMockup ? null : (
                               <article
                                 key={p.id}
                                 style={{
@@ -8683,7 +8738,7 @@ export function PublicCatalog({
                                 className={cn(
                                   "product-card-contain",
                                   gridCardClass,
-                                  shortSingleCardClass,
+                                  gridSingleClass,
                                   isShortLastHoriz && shortDesktopFallbackClass,
                                 )}
                                 onClick={() => setViewingProduct(p)}
@@ -8827,6 +8882,7 @@ export function PublicCatalog({
                                   </div>
                                 </div>
                               </article>
+                              )}
                               {showAd && (isAdPos || isLastNoAd) && (
                                 <DiziNativeAdCard
                                   layout="bloom"
@@ -9062,6 +9118,7 @@ export function PublicCatalog({
                           className={shortHorizontalLastClass}
                         />
                       )}
+                      {isShortLastHoriz && isMockup ? null : (
                       <article
                         key={p.id}
                         className={cn(
@@ -9149,6 +9206,7 @@ export function PublicCatalog({
                           <WholesaleHint product={p} store={store} className="mt-0.5" />
                         </div>
                       </article>
+                      )}
 
                       {/* Publicidad de Dizi en Semilla */}
                       {showAd && (isAdPos || isLastNoAd) && (
@@ -9225,6 +9283,7 @@ export function PublicCatalog({
                           className={shortHorizontalLastClass}
                         />
                       )}
+                      {isShortLastHoriz && isMockup ? null : (
                       <article
                         key={p.id}
                         className={cn(
@@ -9321,6 +9380,7 @@ export function PublicCatalog({
                           </div>
                         </div>
                       </article>
+                      )}
                       {showAd && (isAdPos || isLastNoAd) && (
                         <DiziNativeAdCard
                           layout="grid"
