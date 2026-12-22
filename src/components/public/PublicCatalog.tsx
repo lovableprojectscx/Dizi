@@ -3622,12 +3622,12 @@ export function PublicCatalog({
             "z-30 transition-all duration-300",
             isProfileDesign
               ? cn(
-                  "fixed inset-x-0",
+                  "fixed top-0 inset-x-0",
                   profileBarScrolled
                     ? "bg-background/90 backdrop-blur-md border-b border-border shadow-sm translate-y-0 opacity-100 pointer-events-auto"
                     : "pointer-events-none border-transparent bg-transparent -translate-y-full opacity-0",
                 )
-              : "sticky bg-background/90 backdrop-blur-md border-b border-border",
+              : "sticky top-0 bg-background/90 backdrop-blur-md border-b border-border",
           )}
         >
           <div className="mx-auto max-w-5xl px-4 py-3 flex items-center justify-between gap-3">
