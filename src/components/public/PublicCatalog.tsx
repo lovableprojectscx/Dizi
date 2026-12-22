@@ -163,6 +163,7 @@ import { ProfileHeader } from "./ProfileHeader";
 import { BrandCover } from "./BrandCover";
 import { getQuickLinkBranding, normalizeQuickLinkHref } from "./quick-link-branding";
 import { ContactStripe } from "./ContactStripe";
+import { ShortCatalogHorizontalCard } from "./ShortCatalogHorizontalCard";
 import { shouldShowBrandCover, shouldShowGridAd, shouldShowContactStripe, getShortStoreName } from "@/lib/brand-cover";
 import {
   isShortCatalogEnabled,
@@ -2233,6 +2234,17 @@ export function PublicCatalog({
         ? "col-span-2 w-full"
         : "col-span-full w-full max-w-[420px] mx-auto"
       : "";
+  const shortLastFullCardClass =
+    shortLayout.mode === "last-full"
+      ? isMockup
+        ? "col-span-2 w-full"
+        : "col-span-2 sm:col-span-1"
+      : "";
+  const shortHorizontalSingleClass = isMockup
+    ? "col-span-2 w-full"
+    : "col-span-full w-full max-w-[420px] mx-auto";
+  const shortHorizontalLastClass = isMockup ? "col-span-2" : "col-span-2 sm:hidden";
+  const shortDesktopFallbackClass = isMockup ? "hidden" : "hidden sm:flex";
 
   const effectiveBloomBannerStyle = resolveEffectiveBloomBannerStyle({
     niche: store.niche,
@@ -4654,7 +4666,11 @@ export function PublicCatalog({
                 {filtered.map((p, index) => (
                   <article
                     key={p.id}
-                    className={cn("relative overflow-hidden cursor-pointer group", shortSingleCardClass)}
+                    className={cn(
+                      "relative overflow-hidden cursor-pointer group",
+                      shortSingleCardClass,
+                      index === filtered.length - 1 && shortLastFullCardClass,
+                    )}
                     style={{
                       borderRadius: cfg.cardRounded,
                       aspectRatio: photoAspect?.ratio || "3/4",
@@ -6079,10 +6095,53 @@ export function PublicCatalog({
                 {filtered.map((p, idx) => {
                   const fallback =
                     NO_IMAGE_PLACEHOLDER;
+                  const isShortSingleHoriz = shortLayout.mode === "single-horizontal" && idx === 0;
+                  const isShortLastHoriz =
+                    shortLayout.mode === "last-horizontal" && idx === filtered.length - 1;
+                  if (isShortSingleHoriz) {
+                    return (
+                      <ShortCatalogHorizontalCard
+                        key={p.id}
+                        product={p}
+                        store={store}
+                        variant="arch"
+                        photoAspect={photoAspect}
+                        fallbackRatio="3/4"
+                        formatPrice={formatPrice}
+                        onOpen={() => setViewingProduct(p)}
+                        onConsult={() => consultProduct(p.name)}
+                        cardRounded={cfg.cardRounded}
+                        cardBorder={cfg.cardBorder}
+                        cardShadow={cfg.cardShadow}
+                        className={shortHorizontalSingleClass}
+                        isNoImageSingle
+                      />
+                    );
+                  }
                   return (
                     <React.Fragment key={p.id}>
+                      {isShortLastHoriz && (
+                        <ShortCatalogHorizontalCard
+                          product={p}
+                          store={store}
+                          variant="arch"
+                          photoAspect={photoAspect}
+                          fallbackRatio="3/4"
+                          formatPrice={formatPrice}
+                          onOpen={() => setViewingProduct(p)}
+                          onConsult={() => consultProduct(p.name)}
+                          cardRounded={cfg.cardRounded}
+                          cardBorder={cfg.cardBorder}
+                          cardShadow={cfg.cardShadow}
+                          className={shortHorizontalLastClass}
+                        />
+                      )}
                       <article
-                        className={cn("flex flex-col items-center cursor-pointer group", shortSingleCardClass)}
+                        className={cn(
+                          "flex flex-col items-center cursor-pointer group",
+                          shortSingleCardClass,
+                          isShortLastHoriz && shortDesktopFallbackClass,
+                        )}
                         onClick={() => setViewingProduct(p)}
                       >
                       {/* Arched image frame */}
@@ -6697,9 +6756,56 @@ export function PublicCatalog({
                           const isAdPos = index === 4;
                           const isLastNoAd =
                             index === gridProducts.length - 1 && gridProducts.length === 4;
+                          const isShortSingleHoriz =
+                            shortLayout.mode === "single-horizontal" && index === 0;
+                          const isShortLastHoriz =
+                            shortLayout.mode === "last-horizontal" &&
+                            index === gridProducts.length - 1;
+                          if (isShortSingleHoriz) {
+                            return (
+                              <ShortCatalogHorizontalCard
+                                key={p.id}
+                                product={p}
+                                store={store}
+                                variant="bite"
+                                photoAspect={photoAspect}
+                                fallbackRatio="1/1"
+                                formatPrice={formatPrice}
+                                onOpen={() => setViewingProduct(p)}
+                                onConsult={() => consultProduct(p.name)}
+                                onAddToCart={(e) => {
+                                  if (handleAddToCart(p, e)) setCartOpen(true);
+                                }}
+                                cardRounded="1.5rem"
+                                cardBorder
+                                cardShadow="shadow-lg"
+                                className={shortHorizontalSingleClass}
+                                isNoImageSingle
+                              />
+                            );
+                          }
 
                           return (
                             <React.Fragment key={p.id}>
+                              {isShortLastHoriz && (
+                                <ShortCatalogHorizontalCard
+                                  product={p}
+                                  store={store}
+                                  variant="bite"
+                                  photoAspect={photoAspect}
+                                  fallbackRatio="1/1"
+                                  formatPrice={formatPrice}
+                                  onOpen={() => setViewingProduct(p)}
+                                  onConsult={() => consultProduct(p.name)}
+                                  onAddToCart={(e) => {
+                                    if (handleAddToCart(p, e)) setCartOpen(true);
+                                  }}
+                                  cardRounded="1.5rem"
+                                  cardBorder
+                                  cardShadow="shadow-lg"
+                                  className={shortHorizontalLastClass}
+                                />
+                              )}
                               <article
                                 key={p.id}
                                 style={{
@@ -6710,6 +6816,7 @@ export function PublicCatalog({
                                 className={cn(
                                   "product-card-contain overflow-hidden flex flex-col justify-between cursor-pointer transition-all duration-300 group border rounded-3xl hover:scale-[1.02] shadow-lg text-left",
                                   shortSingleCardClass,
+                                  isShortLastHoriz && shortDesktopFallbackClass,
                                 )}
                                 onClick={() => setViewingProduct(p)}
                               >
@@ -7534,9 +7641,54 @@ export function PublicCatalog({
                               const isAdPos = idx === 4;
                               const isLastNoAd =
                                 idx === gridProducts.length - 1 && gridProducts.length === 4;
+                              const isShortSingleHoriz =
+                                shortLayout.mode === "single-horizontal" && idx === 0;
+                              const isShortLastHoriz =
+                                shortLayout.mode === "last-horizontal" &&
+                                idx === gridProducts.length - 1;
+                              if (isShortSingleHoriz) {
+                                return (
+                                  <ShortCatalogHorizontalCard
+                                    key={p.id}
+                                    product={p}
+                                    store={store}
+                                    variant="nature"
+                                    photoAspect={photoAspect}
+                                    fallbackRatio="1/1"
+                                    formatPrice={formatPrice}
+                                    onOpen={() => setViewingProduct(p)}
+                                    onConsult={() => consultProduct(p.name)}
+                                    onAddToCart={(e) => {
+                                      if (handleAddToCart(p, e)) setCartOpen(true);
+                                    }}
+                                    cardBorder
+                                    cardShadow="shadow-xs"
+                                    className={shortHorizontalSingleClass}
+                                    isNoImageSingle
+                                  />
+                                );
+                              }
 
                               return (
                                 <React.Fragment key={p.id}>
+                                  {isShortLastHoriz && (
+                                    <ShortCatalogHorizontalCard
+                                      product={p}
+                                      store={store}
+                                      variant="nature"
+                                      photoAspect={photoAspect}
+                                      fallbackRatio="1/1"
+                                      formatPrice={formatPrice}
+                                      onOpen={() => setViewingProduct(p)}
+                                      onConsult={() => consultProduct(p.name)}
+                                      onAddToCart={(e) => {
+                                        if (handleAddToCart(p, e)) setCartOpen(true);
+                                      }}
+                                      cardBorder
+                                      cardShadow="shadow-xs"
+                                      className={shortHorizontalLastClass}
+                                    />
+                                  )}
                                   <article
                                     key={p.id}
                                     style={{
@@ -7547,6 +7699,7 @@ export function PublicCatalog({
                                     className={cn(
                                       "product-card-contain overflow-hidden flex flex-col justify-between cursor-pointer transition-all duration-500 group border bg-[var(--card)] hover:shadow-lg shadow-xs select-none text-left",
                                       shortSingleCardClass,
+                                      isShortLastHoriz && shortDesktopFallbackClass,
                                       isEven
                                         ? "rounded-[3rem_1rem_3rem_1rem] hover:rotate-1"
                                         : "rounded-[1rem_3rem_1rem_3rem] hover:-rotate-1",
@@ -8407,9 +8560,56 @@ export function PublicCatalog({
                           const isAdPos = index === 4;
                           const isLastNoAd =
                             index === gridProducts.length - 1 && gridProducts.length === 4;
+                          const isShortSingleHoriz =
+                            shortLayout.mode === "single-horizontal" && index === 0;
+                          const isShortLastHoriz =
+                            shortLayout.mode === "last-horizontal" &&
+                            index === gridProducts.length - 1;
+                          if (isShortSingleHoriz) {
+                            return (
+                              <ShortCatalogHorizontalCard
+                                key={p.id}
+                                product={p}
+                                store={store}
+                                variant="bloom"
+                                photoAspect={photoAspect}
+                                fallbackRatio="1/1"
+                                formatPrice={formatPrice}
+                                onOpen={() => setViewingProduct(p)}
+                                onConsult={() => consultProduct(p.name)}
+                                onAddToCart={(e) => {
+                                  if (handleAddToCart(p, e)) setCartOpen(true);
+                                }}
+                                cardRounded={cfg.cardRounded}
+                                cardBorder={cfg.cardBorder}
+                                cardShadow={cfg.cardShadow}
+                                className={shortHorizontalSingleClass}
+                                isNoImageSingle
+                              />
+                            );
+                          }
 
                           return (
                             <React.Fragment key={p.id}>
+                              {isShortLastHoriz && (
+                                <ShortCatalogHorizontalCard
+                                  product={p}
+                                  store={store}
+                                  variant="bloom"
+                                  photoAspect={photoAspect}
+                                  fallbackRatio="1/1"
+                                  formatPrice={formatPrice}
+                                  onOpen={() => setViewingProduct(p)}
+                                  onConsult={() => consultProduct(p.name)}
+                                  onAddToCart={(e) => {
+                                    if (handleAddToCart(p, e)) setCartOpen(true);
+                                  }}
+                                  cardRounded={cfg.cardRounded}
+                                  cardBorder={cfg.cardBorder}
+                                  cardShadow={cfg.cardShadow}
+                                  className={shortHorizontalLastClass}
+                                />
+                              )}
                               <article
                                 key={p.id}
                                 style={{
@@ -8417,7 +8617,12 @@ export function PublicCatalog({
                                   borderColor: "var(--border)",
                                   color: "var(--card-foreground)",
                                 }}
-                                className={cn("product-card-contain", gridCardClass, shortSingleCardClass)}
+                                className={cn(
+                                  "product-card-contain",
+                                  gridCardClass,
+                                  shortSingleCardClass,
+                                  isShortLastHoriz && shortDesktopFallbackClass,
+                                )}
                                 onClick={() => setViewingProduct(p)}
                               >
                                 <div>
@@ -8748,14 +8953,54 @@ export function PublicCatalog({
                   const showAd = shouldShowGridAd(filtered.length, effectivePlan, isMockup);
                   const isAdPos = index === 4;
                   const isLastNoAd = index === filtered.length - 1 && filtered.length === 4;
+                  const isShortSingleHoriz = shortLayout.mode === "single-horizontal" && index === 0;
+                  const isShortLastHoriz =
+                    shortLayout.mode === "last-horizontal" && index === filtered.length - 1;
+                  if (isShortSingleHoriz) {
+                    return (
+                      <ShortCatalogHorizontalCard
+                        key={p.id}
+                        product={p}
+                        store={store}
+                        variant="vitrina"
+                        photoAspect={photoAspect}
+                        fallbackRatio="3/4"
+                        formatPrice={formatPrice}
+                        onOpen={() => setViewingProduct(p)}
+                        onConsult={() => consultProduct(p.name)}
+                        onAddToCart={(e) => handleAddToCart(p, e)}
+                        cardRounded="0px"
+                        cardBorder={false}
+                        className={shortHorizontalSingleClass}
+                        isNoImageSingle
+                      />
+                    );
+                  }
 
                   return (
                     <React.Fragment key={p.id}>
+                      {isShortLastHoriz && (
+                        <ShortCatalogHorizontalCard
+                          product={p}
+                          store={store}
+                          variant="vitrina"
+                          photoAspect={photoAspect}
+                          fallbackRatio="3/4"
+                          formatPrice={formatPrice}
+                          onOpen={() => setViewingProduct(p)}
+                          onConsult={() => consultProduct(p.name)}
+                          onAddToCart={(e) => handleAddToCart(p, e)}
+                          cardRounded="0px"
+                          cardBorder={false}
+                          className={shortHorizontalLastClass}
+                        />
+                      )}
                       <article
                         key={p.id}
                         className={cn(
                           "overflow-hidden flex flex-col cursor-pointer transition-all duration-200 group text-left bg-[var(--card)]",
                           shortSingleCardClass,
+                          isShortLastHoriz && shortDesktopFallbackClass,
                         )}
                         onClick={() => setViewingProduct(p)}
                       >
@@ -8869,9 +9114,50 @@ export function PublicCatalog({
                   const showAd = shouldShowGridAd(filtered.length, effectivePlan, isMockup);
                   const isAdPos = index === 4;
                   const isLastNoAd = index === filtered.length - 1 && filtered.length === 4;
+                  const isShortSingleHoriz = shortLayout.mode === "single-horizontal" && index === 0;
+                  const isShortLastHoriz =
+                    shortLayout.mode === "last-horizontal" && index === filtered.length - 1;
+                  if (isShortSingleHoriz) {
+                    return (
+                      <ShortCatalogHorizontalCard
+                        key={p.id}
+                        product={p}
+                        store={store}
+                        variant={isProfileDesign ? "perfil" : "grid"}
+                        photoAspect={photoAspect}
+                        fallbackRatio="4/3"
+                        formatPrice={formatPrice}
+                        onOpen={() => setViewingProduct(p)}
+                        onConsult={() => consultProduct(p.name)}
+                        onAddToCart={(e) => handleAddToCart(p, e)}
+                        cardRounded={cfg.cardRounded}
+                        cardBorder={cfg.cardBorder}
+                        cardShadow={cfg.cardShadow}
+                        className={shortHorizontalSingleClass}
+                        isNoImageSingle
+                      />
+                    );
+                  }
 
                   return (
                     <React.Fragment key={p.id}>
+                      {isShortLastHoriz && (
+                        <ShortCatalogHorizontalCard
+                          product={p}
+                          store={store}
+                          variant={isProfileDesign ? "perfil" : "grid"}
+                          photoAspect={photoAspect}
+                          fallbackRatio="4/3"
+                          formatPrice={formatPrice}
+                          onOpen={() => setViewingProduct(p)}
+                          onConsult={() => consultProduct(p.name)}
+                          onAddToCart={(e) => handleAddToCart(p, e)}
+                          cardRounded={cfg.cardRounded}
+                          cardBorder={cfg.cardBorder}
+                          cardShadow={cfg.cardShadow}
+                          className={shortHorizontalLastClass}
+                        />
+                      )}
                       <article
                         key={p.id}
                         className={cn(
@@ -8879,6 +9165,7 @@ export function PublicCatalog({
                           cfg.cardBorder ? "border" : "",
                           cfg.cardShadow,
                           shortSingleCardClass,
+                          isShortLastHoriz && shortDesktopFallbackClass,
                         )}
                         style={{
                           borderRadius: cfg.cardRounded,
