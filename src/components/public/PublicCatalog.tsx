@@ -169,6 +169,7 @@ import {
   isShortCatalogEnabled,
   getShortCatalogProductCount,
   getShortCatalogLayout,
+  getShortCatalogReadablePalette,
   productHasRealImage,
 } from "@/lib/short-catalog";
 import { cleanDescription } from "@/lib/products";
@@ -1862,19 +1863,44 @@ export function PublicCatalog({
   };
   const modelGradient = customBg ? undefined : MODEL_GRADIENTS[modelId];
 
+  // F73-B (RF-73.8 / C9): Contraste legible contra el fondo compuesto real, solo si la tienda está habilitada.
+  const shortPaletteEnabled = isShortCatalogEnabled(store);
+  const resolvedPageBg = customBg || (effectiveIsDark ? "#0c0a09" : "#ffffff");
+  const resolvedCardBg = effectiveCardBg || (effectiveIsDark ? "#1c1917" : "#ffffff");
+  const shortPalette = shortPaletteEnabled
+    ? getShortCatalogReadablePalette({
+        brandColor: store.brandColor,
+        pageBg: resolvedPageBg,
+        cardBg: resolvedCardBg,
+        textColor: effectiveTextColor,
+        mutedColor: effectiveIsDark ? "#a1a1aa" : "#71717a",
+        isDark: effectiveIsDark,
+      })
+    : null;
+
   // Apply brand color and background color overrides
   // All foreground vars recalculated from effectiveIsDark so any model+bg combo stays readable
   const themeVars: React.CSSProperties = {
     ...cfg.vars,
-    "--foreground": effectiveTextColor,
-    "--card-foreground": effectiveTextColor,
+    "--foreground": shortPalette ? shortPalette.readableText : effectiveTextColor,
+    "--card-foreground": shortPalette ? shortPalette.readableText : effectiveTextColor,
     "--foreground-muted": effectiveIsDark ? "#a1a1aa" : "#52525b",
-    "--muted-foreground": effectiveIsDark ? "#a1a1aa" : "#71717a",
+    "--muted-foreground": shortPalette
+      ? shortPalette.readableMuted
+      : effectiveIsDark
+        ? "#a1a1aa"
+        : "#71717a",
     "--muted": effectiveIsDark ? "#1e293b" : "#f1f5f9",
     "--secondary": effectiveIsDark ? "#1e2535" : "#f8fafc",
     "--border": (store as any).accentColor || (effectiveIsDark ? "#334155" : "#e2e8f0"),
     ...(store.brandColor ? { "--primary": store.brandColor } : {}),
     "--primary-foreground": primaryTextColor,
+    ...(shortPalette
+      ? {
+          "--price-color": shortPalette.readablePrice,
+          "--wa-outline-color": shortPalette.readableBrandOutline,
+        }
+      : {}),
     ...(customBg ? { "--background": customBg } : { "--background": effectiveIsDark ? "#0c0a09" : "#ffffff" }),
     ...(effectiveCardBg ? { "--card": effectiveCardBg } : { "--card": effectiveIsDark ? "#1c1917" : "#ffffff" }),
     ...((store as any).borderRadius ? { "--radius": (store as any).borderRadius } : {}),
@@ -6031,7 +6057,7 @@ export function PublicCatalog({
                             <div className="flex items-baseline gap-2">
                               <span
                                 className="font-black text-xl"
-                                style={{ color: "var(--primary)" }}
+                                style={{ color: "var(--price-color, var(--primary))" }}
                               >
                                 {formatPrice(p.price)}
                               </span>
@@ -6053,7 +6079,7 @@ export function PublicCatalog({
                                 consultProduct(p.name);
                               }}
                               className="h-9 px-3 text-xs font-black uppercase tracking-widest border transition hover:opacity-70"
-                              style={{ borderColor: "var(--primary)", color: "var(--primary)" }}
+                              style={{ borderColor: "var(--wa-outline-color, var(--primary))", color: "var(--wa-outline-color, var(--primary))" }}
                             >
                               <WhatsAppIcon className="h-3.5 w-3.5" />
                             </button>
@@ -6197,7 +6223,7 @@ export function PublicCatalog({
                         </h3>
                         <div className="flex flex-col items-center gap-0.5">
                           <div className="flex items-center justify-center gap-1.5 flex-wrap">
-                            <span className="text-xs font-black" style={{ color: "var(--primary)" }}>
+                            <span className="text-xs font-black" style={{ color: "var(--price-color, var(--primary))" }}>
                               {formatPrice(p.price)}
                             </span>
                             {p.isOnSale && p.originalPrice && p.price && p.originalPrice > p.price && (
@@ -6206,7 +6232,7 @@ export function PublicCatalog({
                               </span>
                             )}
                             {store.showDiscountPct && getDiscount(p.price, p.originalPrice) && (
-                              <span className="text-[10px] font-bold" style={{ color: "var(--primary)" }}>
+                              <span className="text-[10px] font-bold" style={{ color: "var(--price-color, var(--primary))" }}>
                                 -{getDiscount(p.price, p.originalPrice)?.pct}%
                               </span>
                             )}
@@ -6873,8 +6899,11 @@ export function PublicCatalog({
                                 <div className="px-3.5 pb-4 pt-0 flex items-center justify-between mt-auto">
                                   <div className="flex flex-col text-left">
                                     <span
-                                      className="text-sm font-black text-[var(--primary)]"
-                                      style={{ color: "var(--primary)" }}
+                                      className={cn(
+                                        "text-sm font-black text-[var(--primary)]",
+                                        shortCatalogEnabled && "whitespace-nowrap",
+                                      )}
+                                      style={{ color: "var(--price-color, var(--primary))" }}
                                     >
                                       {formatPrice(p.price)}
                                     </span>
@@ -6895,8 +6924,8 @@ export function PublicCatalog({
                                     }}
                                     style={{
                                       backgroundColor: "var(--card)",
-                                      borderColor: "var(--primary)",
-                                      color: "var(--primary)",
+                                      borderColor: "var(--wa-outline-color, var(--primary))",
+                                      color: "var(--wa-outline-color, var(--primary))",
                                     }}
                                     className="h-8 px-3 rounded-xl border hover:bg-[var(--primary)] hover:text-[var(--primary-foreground)] transition-all duration-300 flex items-center justify-center gap-1 text-[10px] font-black tracking-wider uppercase shadow-xs hover:shadow-[0_0_12px_var(--primary)]/30 active:scale-95 font-sans"
                                   >
@@ -7795,7 +7824,10 @@ export function PublicCatalog({
                                     <div className="px-3.5 pb-4 pt-0 mt-auto">
                                       {/* Price row */}
                                       <div className="flex flex-col text-left px-0.5 mb-2">
-                                        <span className="text-sm font-semibold text-[var(--primary)] font-sans">
+                                        <span
+                                          className="text-sm font-semibold text-[var(--primary)] font-sans"
+                                          style={{ color: "var(--price-color, var(--primary))" }}
+                                        >
                                           {formatPrice(p.price)}
                                         </span>
                                         {p.isOnSale &&
@@ -7821,6 +7853,7 @@ export function PublicCatalog({
                                             consultProduct(p.name);
                                           }}
                                           className="h-7.5 w-7.5 rounded-full border border-stone-200 bg-stone-50 text-[var(--primary)] hover:bg-[var(--primary)] hover:text-[var(--primary-foreground)] transition-all duration-300 flex items-center justify-center shrink-0 active:scale-95 shadow-sm"
+                                          style={shortCatalogEnabled ? { color: "var(--wa-outline-color, var(--primary))" } : undefined}
                                           title="Consultar por WhatsApp"
                                         >
                                           <WhatsAppIcon className="h-3.5 w-3.5" />
@@ -8701,7 +8734,7 @@ export function PublicCatalog({
                                   <div className="flex flex-col text-left px-0.5 mb-2">
                                     <span
                                       className="text-sm font-semibold font-sans"
-                                      style={{ color: "var(--primary)" }}
+                                      style={{ color: "var(--price-color, var(--primary))" }}
                                     >
                                       {formatPrice(p.price)}
                                     </span>
@@ -8726,11 +8759,11 @@ export function PublicCatalog({
                                       }}
                                       style={{
                                         borderColor:
-                                          store.niche === "floreria" ? undefined : "var(--primary)",
+                                          store.niche === "floreria" ? undefined : "var(--wa-outline-color, var(--primary))",
                                         backgroundColor:
                                           store.niche === "floreria" ? undefined : "transparent",
                                         color:
-                                          store.niche === "floreria" ? undefined : "var(--primary)",
+                                          store.niche === "floreria" ? undefined : "var(--wa-outline-color, var(--primary))",
                                       }}
                                       className={cn(
                                         "h-8 w-8 rounded-full transition-all duration-300 flex items-center justify-center shrink-0 shadow-xs active:scale-95 border",
@@ -8751,8 +8784,12 @@ export function PublicCatalog({
                                       }}
                                       style={{
                                         backgroundColor: "var(--primary)",
+                                        ...(shortCatalogEnabled ? { color: "var(--primary-foreground)" } : {}),
                                       }}
-                                      className="flex-1 h-8 px-2.5 rounded-full text-white hover:opacity-90 transition-all duration-300 flex items-center justify-center gap-1 text-[10px] font-bold tracking-wider uppercase shadow-xs active:scale-95 font-sans"
+                                      className={cn(
+                                        "flex-1 h-8 px-2.5 rounded-full hover:opacity-90 transition-all duration-300 flex items-center justify-center gap-1 text-[10px] font-bold tracking-wider uppercase shadow-xs active:scale-95 font-sans",
+                                        !shortCatalogEnabled && "text-white",
+                                      )}
                                     >
                                       <Plus className="h-3.5 w-3.5" />
                                       Añadir
@@ -9212,7 +9249,10 @@ export function PublicCatalog({
                           </h3>
                           <div className="flex flex-col gap-0.5">
                             <div className="flex items-baseline gap-1.5">
-                              <span className="text-base font-black text-primary">
+                              <span
+                                className="text-base font-black text-primary"
+                                style={shortCatalogEnabled ? { color: "var(--price-color, var(--primary))" } : undefined}
+                              >
                                 {formatPrice(p.price)}
                               </span>
                               {p.isOnSale &&
