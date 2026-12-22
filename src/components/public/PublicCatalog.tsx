@@ -164,6 +164,12 @@ import { BrandCover } from "./BrandCover";
 import { getQuickLinkBranding, normalizeQuickLinkHref } from "./quick-link-branding";
 import { ContactStripe } from "./ContactStripe";
 import { shouldShowBrandCover, shouldShowGridAd, shouldShowContactStripe, getShortStoreName } from "@/lib/brand-cover";
+import {
+  isShortCatalogEnabled,
+  getShortCatalogProductCount,
+  getShortCatalogLayout,
+  productHasRealImage,
+} from "@/lib/short-catalog";
 import { cleanDescription } from "@/lib/products";
 import { lazyWithRetry } from "@/lib/lazy-retry";
 const CatalogFilterDrawer = lazyWithRetry(() => import("./CatalogFilterDrawer"));
@@ -2196,6 +2202,37 @@ export function PublicCatalog({
   }, [rawFiltered, visibleLimit]);
 
   const isNarrowing = activeCat !== "all" || query.trim() !== "" || activePriceFilter !== null;
+
+  // F73-B: Puerta única, conteo (C1) y composición de catálogo corto (1–5 productos).
+  // Para tiendas existentes (antes del corte y fuera de lista aprobada) todo queda apagado (0 píxeles distintos).
+  const shortCatalogEnabled = isShortCatalogEnabled(store);
+  const shortCatalogCount = getShortCatalogProductCount(store);
+  const hasGridAdInShort = shouldShowGridAd(shortCatalogCount, effectivePlan, isMockup);
+  const firstProductHasImage = productHasRealImage(
+    allProducts.find((p) => p.visible !== false && !(p as any).isSample && !(p as any).is_sample) ??
+      allProducts[0],
+  );
+  const shortLayout = getShortCatalogLayout({
+    enabled: shortCatalogEnabled,
+    designId: spec.id,
+    totalProductsCount: shortCatalogCount,
+    isNarrowing,
+    hasGridAd: hasGridAdInShort,
+    hasFirstImage: firstProductHasImage,
+    hasBanner: hasActiveHeroBanner,
+    aspectRatio: photoAspect?.ratio ?? null,
+  });
+  const shortContactStripeActive =
+    shortLayout.isShortActive &&
+    mode === "catalog" &&
+    !isNarrowing &&
+    shouldShowContactStripe(filtered.length);
+  const shortSingleCardClass =
+    shortLayout.mode === "single-full"
+      ? isMockup
+        ? "col-span-2 w-full"
+        : "col-span-full w-full max-w-[420px] mx-auto"
+      : "";
 
   const effectiveBloomBannerStyle = resolveEffectiveBloomBannerStyle({
     niche: store.niche,
@@ -4317,7 +4354,16 @@ export function PublicCatalog({
           )}
 
           {/* AREA PRINCIPAL */}
-          <div className={cn("w-full", mode === "catalog" && "flex-1 min-w-0")}>
+          <div
+            className={cn("w-full", mode === "catalog" && "flex-1 min-w-0")}
+            data-short-contact={shortContactStripeActive ? "true" : undefined}
+          >
+            {shortContactStripeActive && (
+              <style>{`
+                [data-short-contact="true"] .pb-28 { padding-bottom: 0 !important; }
+                [data-short-contact="true"] .sm\\:pb-16 { padding-bottom: 0 !important; }
+              `}</style>
+            )}
             {mode === "bio" ? (
               <div id="catalogo" className="pt-2 mb-6 scroll-mt-20">
                 {bioTypography === "serif" ? (
@@ -4608,7 +4654,7 @@ export function PublicCatalog({
                 {filtered.map((p, index) => (
                   <article
                     key={p.id}
-                    className="relative overflow-hidden cursor-pointer group"
+                    className={cn("relative overflow-hidden cursor-pointer group", shortSingleCardClass)}
                     style={{
                       borderRadius: cfg.cardRounded,
                       aspectRatio: photoAspect?.ratio || "3/4",
@@ -6036,7 +6082,7 @@ export function PublicCatalog({
                   return (
                     <React.Fragment key={p.id}>
                       <article
-                        className="flex flex-col items-center cursor-pointer group"
+                        className={cn("flex flex-col items-center cursor-pointer group", shortSingleCardClass)}
                         onClick={() => setViewingProduct(p)}
                       >
                       {/* Arched image frame */}
@@ -6661,7 +6707,10 @@ export function PublicCatalog({
                                   borderColor: "var(--border)",
                                   color: "var(--card-foreground)",
                                 }}
-                                className="product-card-contain overflow-hidden flex flex-col justify-between cursor-pointer transition-all duration-300 group border rounded-3xl hover:scale-[1.02] shadow-lg text-left"
+                                className={cn(
+                                  "product-card-contain overflow-hidden flex flex-col justify-between cursor-pointer transition-all duration-300 group border rounded-3xl hover:scale-[1.02] shadow-lg text-left",
+                                  shortSingleCardClass,
+                                )}
                                 onClick={() => setViewingProduct(p)}
                               >
                                 <div>
@@ -7497,6 +7546,7 @@ export function PublicCatalog({
                                     }}
                                     className={cn(
                                       "product-card-contain overflow-hidden flex flex-col justify-between cursor-pointer transition-all duration-500 group border bg-[var(--card)] hover:shadow-lg shadow-xs select-none text-left",
+                                      shortSingleCardClass,
                                       isEven
                                         ? "rounded-[3rem_1rem_3rem_1rem] hover:rotate-1"
                                         : "rounded-[1rem_3rem_1rem_3rem] hover:-rotate-1",
@@ -8367,7 +8417,7 @@ export function PublicCatalog({
                                   borderColor: "var(--border)",
                                   color: "var(--card-foreground)",
                                 }}
-                                className={cn("product-card-contain", gridCardClass)}
+                                className={cn("product-card-contain", gridCardClass, shortSingleCardClass)}
                                 onClick={() => setViewingProduct(p)}
                               >
                                 <div>
@@ -8703,7 +8753,10 @@ export function PublicCatalog({
                     <React.Fragment key={p.id}>
                       <article
                         key={p.id}
-                        className="overflow-hidden flex flex-col cursor-pointer transition-all duration-200 group text-left bg-[var(--card)]"
+                        className={cn(
+                          "overflow-hidden flex flex-col cursor-pointer transition-all duration-200 group text-left bg-[var(--card)]",
+                          shortSingleCardClass,
+                        )}
                         onClick={() => setViewingProduct(p)}
                       >
                         {/* Foto de producto con proporción según formato */}
@@ -8825,6 +8878,7 @@ export function PublicCatalog({
                           "overflow-hidden flex flex-col cursor-pointer transition-all duration-200 group text-left",
                           cfg.cardBorder ? "border" : "",
                           cfg.cardShadow,
+                          shortSingleCardClass,
                         )}
                         style={{
                           borderRadius: cfg.cardRounded,
@@ -8936,6 +8990,13 @@ export function PublicCatalog({
                 storeName={store.name}
                 brandColor={store.brandColor}
                 isDark={effectiveIsDark}
+                className={
+                  shortContactStripeActive
+                    ? isMockup
+                      ? "mt-5 mb-28"
+                      : "mt-5 mb-28 sm:mt-6 sm:mb-16"
+                    : undefined
+                }
                 onVisibilityChange={setIsContactStripeVisible}
               />
             )}
