@@ -120,7 +120,7 @@ export function CelebrationSlide({
           store={previewStore}
           model={previewStore.model}
           isDark={Boolean(previewStore.isDark)}
-          className="m-0 rounded-none border-0 shadow-none"
+          className="!m-0 rounded-none border-0 shadow-none"
         />
       </div>
 

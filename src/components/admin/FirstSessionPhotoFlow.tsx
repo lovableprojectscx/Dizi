@@ -73,24 +73,32 @@ export function parseFirstSessionPrice(
 
   let normalized = trimmed;
   if (trimmed.includes(",") && trimmed.includes(".")) {
-    // Formato mixto: asumimos coma = miles, punto = decimal (ej. 1,200.50)
+    // Formato mixto: coma = miles, punto = decimal (ej. 1,200.50)
     normalized = trimmed.replace(/,/g, "");
-  } else if (trimmed.includes(",")) {
-    const parts = trimmed.split(",");
+    const parts = normalized.split(".");
+    if (parts.length > 2 || parts[1].length > 2) {
+      return { ok: false, error: "Escribe un precio válido (máximo 2 decimales)." };
+    }
+  } else if (trimmed.includes(",") || trimmed.includes(".")) {
+    const sep = trimmed.includes(",") ? "," : ".";
+    const parts = trimmed.split(sep);
     if (parts.length > 2) {
       return { ok: false, error: "Escribe un precio válido (ej: 49.90 o 1200,50)." };
     }
-    // 3 dígitos exactos después de coma y parte entera no vacía -> separador de miles (1,200)
-    if (parts[0].length > 0 && parts[1].length === 3) {
-      normalized = parts.join("");
+    const [intPart, fracPart] = parts;
+    // Exactamente 3 cifras después de un solo separador:
+    // - Si la parte entera es > 0 (ej. 1,200 o 1.200) -> separador de miles
+    // - Si es "0" (ej. 0.500 o 0,500) -> no es miles, pedir corregir
+    if (fracPart.length === 3) {
+      if (intPart.length > 0 && Number(intPart) > 0) {
+        normalized = `${intPart}${fracPart}`;
+      } else {
+        return { ok: false, error: "Escribe un precio válido (máximo 2 decimales)." };
+      }
+    } else if (fracPart.length > 2) {
+      return { ok: false, error: "Escribe un precio válido (máximo 2 decimales)." };
     } else {
-      // 1 o 2 dígitos -> decimal (1200,50)
-      normalized = parts.join(".");
-    }
-  } else {
-    const parts = trimmed.split(".");
-    if (parts.length > 2) {
-      return { ok: false, error: "Escribe un precio válido (ej: 49.90 o 1200,50)." };
+      normalized = `${intPart}.${fracPart}`;
     }
   }
 
@@ -142,6 +150,7 @@ export function FirstSessionPhotoFlow({
     title: "¿Salir sin terminar?",
     description:
       "Tienes fotos pendientes sin guardar. Lo que ya guardaste quedará publicado y las demás seguirán en tu galería.",
+    contentClassName: "z-[110]",
   });
 
   // Limpia object URLs y estado al cerrar
@@ -354,6 +363,11 @@ export function FirstSessionPhotoFlow({
       setConfirmExitOpen(true);
       return;
     }
+    // Cierre A1: si ya guardó 1 o más, llevar a "Mira cómo va quedando"
+    if (savedCountInSession > 0) {
+      onFinish(savedCountInSession);
+      return;
+    }
     onClose();
   };
 
@@ -366,6 +380,11 @@ export function FirstSessionPhotoFlow({
     setSessionTotal(0);
     setSessionCompleted(0);
     setShowConsultConfirm(false);
+    // Cierre A1: si ya guardó 1 o más, llevar a "Mira cómo va quedando"
+    if (savedCountInSession > 0) {
+      onFinish(savedCountInSession);
+      return;
+    }
     onClose();
   };
 
@@ -554,54 +573,56 @@ export function FirstSessionPhotoFlow({
                 )}
               </div>
 
-              <div className="space-y-2 pt-1">
-                <Button
-                  type="button"
-                  data-testid="first-session-save-next"
-                  disabled={isSaving || !currentItem.name.trim()}
-                  onClick={handleSubmitClick}
-                  className="w-full min-h-[48px] rounded-xl text-base font-bold gap-2 cursor-pointer"
-                >
-                  {isSaving ? (
-                    <>
-                      <Loader2 className="h-5 w-5 animate-spin" />
-                      <span>Guardando...</span>
-                    </>
-                  ) : (
-                    <>
-                      <span>{currentItem.error ? "Reintentar" : "Guardar y seguir"}</span>
-                      <ArrowRight className="h-4 w-4" />
-                    </>
-                  )}
-                </Button>
+              {!showConsultConfirm && (
+                <div className="space-y-2 pt-1">
+                  <Button
+                    type="button"
+                    data-testid="first-session-save-next"
+                    disabled={isSaving || !currentItem.name.trim()}
+                    onClick={handleSubmitClick}
+                    className="w-full min-h-[48px] rounded-xl text-base font-bold gap-2 cursor-pointer"
+                  >
+                    {isSaving ? (
+                      <>
+                        <Loader2 className="h-5 w-5 animate-spin" />
+                        <span>Guardando...</span>
+                      </>
+                    ) : (
+                      <>
+                        <span>{currentItem.error ? "Reintentar" : "Guardar y seguir"}</span>
+                        <ArrowRight className="h-4 w-4" />
+                      </>
+                    )}
+                  </Button>
 
-                <div className={queue.length > 1 ? "grid grid-cols-2 gap-2" : "grid grid-cols-1"}>
-                  {queue.length > 1 && (
+                  <div className={queue.length > 1 ? "grid grid-cols-2 gap-2" : "grid grid-cols-1"}>
+                    {queue.length > 1 && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        data-testid="first-session-skip"
+                        disabled={isSaving}
+                        onClick={handleSkip}
+                        className="min-h-[42px] rounded-xl text-xs font-semibold gap-1.5 cursor-pointer"
+                      >
+                        <SkipForward className="h-3.5 w-3.5" />
+                        <span>Saltar</span>
+                      </Button>
+                    )}
                     <Button
                       type="button"
                       variant="outline"
-                      data-testid="first-session-skip"
+                      data-testid="first-session-remove"
                       disabled={isSaving}
-                      onClick={handleSkip}
-                      className="min-h-[42px] rounded-xl text-xs font-semibold gap-1.5 cursor-pointer"
+                      onClick={() => removeCurrentAndAdvance()}
+                      className="min-h-[42px] rounded-xl text-xs font-semibold gap-1.5 text-destructive hover:text-destructive cursor-pointer"
                     >
-                      <SkipForward className="h-3.5 w-3.5" />
-                      <span>Saltar</span>
+                      <Trash2 className="h-3.5 w-3.5" />
+                      <span>Quitar</span>
                     </Button>
-                  )}
-                  <Button
-                    type="button"
-                    variant="outline"
-                    data-testid="first-session-remove"
-                    disabled={isSaving}
-                    onClick={() => removeCurrentAndAdvance()}
-                    className="min-h-[42px] rounded-xl text-xs font-semibold gap-1.5 text-destructive hover:text-destructive cursor-pointer"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                    <span>Quitar</span>
-                  </Button>
+                  </div>
                 </div>
-              </div>
+              )}
             </div>
           )}
         </div>
