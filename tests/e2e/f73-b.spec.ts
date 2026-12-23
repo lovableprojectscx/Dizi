@@ -362,4 +362,74 @@ test.describe("F73-B · Catálogo corto y precio legible (Escenarios 8–22)", (
     const color = await page.locator("article span.font-black").first().evaluate((el) => getComputedStyle(el).color);
     expect(color).toBe("rgb(79, 70, 229)");
   });
+
+  test("Arch (3 y 5 productos, 360 px): último con mismo arco, mismo ancho (±1 px) y centrado (±1 px), sin horizontal", async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 800 });
+    for (const count of [2, 3, 4, 5]) {
+      await mockStore(page, { slug: `zz-arch-${count}`, model: "arch", count });
+      await page.goto(`/t/zz-arch-${count}`, { waitUntil: "domcontentloaded" });
+      await page.waitForSelector("article");
+      await page.waitForTimeout(150);
+      await expect(page.getByTestId("short-catalog-horizontal-card")).toHaveCount(0);
+      if (count === 3 || count === 5) {
+        const articles = page.locator("article");
+        expect(await articles.count()).toBe(count);
+        const firstBox = await articles.first().boundingBox();
+        const lastBox = await articles.last().boundingBox();
+        expect(Math.abs(lastBox!.width - firstBox!.width)).toBeLessThanOrEqual(1);
+        const lastCenter = lastBox!.x + lastBox!.width / 2;
+        expect(Math.abs(lastCenter - 180)).toBeLessThanOrEqual(1);
+      }
+      if (process.env.F73_ARCH_CAPTURAS_DIR) {
+        await page.screenshot({
+          path: `${process.env.F73_ARCH_CAPTURAS_DIR}/arch_${count}_360.png`,
+          fullPage: true,
+        });
+      }
+    }
+  });
+
+  test("Arch (1 producto sin foto, 360 px): sí usa tarjeta horizontal", async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 800 });
+    await mockStore(page, { slug: "zz-arch-noimg", model: "arch", count: 1 }, { noImage: true });
+    await page.goto("/t/zz-arch-noimg", { waitUntil: "domcontentloaded" });
+    await expect(page.getByTestId("short-catalog-horizontal-card")).toBeVisible();
+  });
+
+  test("Arch (3 productos, 1280 px): una fila de tres sin horizontal", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await mockStore(page, { slug: "zz-arch-desktop-3", model: "arch", count: 3 });
+    await page.goto("/t/zz-arch-desktop-3", { waitUntil: "domcontentloaded" });
+    await page.waitForSelector("article");
+    await expect(page.getByTestId("short-catalog-horizontal-card")).toHaveCount(0);
+    const b0 = await page.locator("article").nth(0).boundingBox();
+    const b1 = await page.locator("article").nth(1).boundingBox();
+    const b2 = await page.locator("article").nth(2).boundingBox();
+    expect(Math.abs(b0!.y - b1!.y)).toBeLessThanOrEqual(2);
+    expect(Math.abs(b1!.y - b2!.y)).toBeLessThanOrEqual(2);
+    if (process.env.F73_ARCH_CAPTURAS_DIR) {
+      await page.screenshot({
+        path: `${process.env.F73_ARCH_CAPTURAS_DIR}/arch_3_1280.png`,
+        fullPage: false,
+      });
+    }
+  });
+
+  test("Arch (3 productos, creada 15 nov 2026): tienda existente sin cambios (puerta apagada)", async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 800 });
+    await mockStore(page, {
+      slug: "zz-arch-old-3",
+      model: "arch",
+      count: 3,
+      created_at: "2026-11-15T12:00:00.000Z",
+    });
+    await page.goto("/t/zz-arch-old-3", { waitUntil: "domcontentloaded" });
+    await page.waitForSelector("article");
+    await expect(page.getByTestId("short-catalog-horizontal-card")).toHaveCount(0);
+    const firstBox = await page.locator("article").first().boundingBox();
+    const lastBox = await page.locator("article").last().boundingBox();
+    // Tienda vieja: último queda alineado a la izquierda (igual que el primero), NO centrado
+    expect(Math.abs(lastBox!.x - firstBox!.x)).toBeLessThanOrEqual(1);
+    await expect(page.locator("input[placeholder*='buscando']")).toBeVisible();
+  });
 });

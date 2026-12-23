@@ -52,7 +52,7 @@ Base: 51 tiendas creadas en los últimos 90 días. Sin internas, `zz-*`, `*-demo
 |---|---|
 | RF-73.8 | Precio y textos con contraste ≥ 4,5:1 contra su fondo real. Si el color de marca no llega, se usa el texto del tema; botones y acentos conservan la marca. |
 | RF-73.9 | Con 4 productos o menos no hay carrusel de recomendados que repita la grilla. |
-| RF-73.10 | **Simplificado (22 dic, Jack lo vio complicado).** Con exactamente 1 producto en la tienda, la misma tarjeta de su diseño ocupa todo el ancho. Desde 2 productos, la cuadrícula es la de hoy, sin cambios. **La proporción de la foto nunca la cambia el sistema:** manda `photo_format` (cuadrada, vertical, completa) y, si está vacío, la de su diseño. Cuenta el total de productos visibles, no el resultado de una búsqueda o categoría. |
+| RF-73.10 | **Aprobada la dirección por Jack (22 dic): composición según cantidad.** 1 producto a todo el ancho; 2 y 4 en dos columnas; 3 y 5: último horizontal, salvo Arch (mismo arco, centrado) y Overlay (a todo el ancho); 6 o más igual que hoy. El sistema **nunca** cambia la proporción: manda `photo_format` por `getPhotoAspect`. Detalle por diseño y casos especiales en `analisis-parte-B.md` §4 y §5, que forman parte de este requisito. |
 | RF-73.11 | Pasa a Parte C: portada de marca más grande. En A y B la portada queda como está. |
 | RF-73.12 | Cierre "¿Buscas algo más?" integrado con los colores de la tienda, sin hueco antes. |
 | RF-73.13 | Con 6 o más productos, el catálogo es idéntico al actual (salvo RF-73.8 donde Jack apruebe). |

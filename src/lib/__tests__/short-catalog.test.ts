@@ -92,12 +92,36 @@ describe("F73-B short-catalog helpers", () => {
     expect(getShortCatalogLayout({ ...base, totalProductsCount: 2 }).mode).toBe("default");
     expect(getShortCatalogLayout({ ...base, totalProductsCount: 4 }).mode).toBe("default");
 
-    // 3 y 5 => último horizontal (salvo overlay y publicidad en Semilla)
+    // 3 y 5 => último horizontal (salvo arch, overlay y publicidad en Semilla)
     expect(getShortCatalogLayout({ ...base, totalProductsCount: 3 }).mode).toBe("last-horizontal");
     expect(getShortCatalogLayout({ ...base, totalProductsCount: 5 }).mode).toBe("last-horizontal");
     expect(
       getShortCatalogLayout({ ...base, totalProductsCount: 3, designId: "overlay" }).mode,
     ).toBe("last-full");
+    expect(
+      getShortCatalogLayout({ ...base, totalProductsCount: 5, designId: "overlay" }).mode,
+    ).toBe("last-full");
+    expect(
+      getShortCatalogLayout({ ...base, totalProductsCount: 3, designId: "arch" }).mode,
+    ).toBe("last-centered");
+    expect(
+      getShortCatalogLayout({ ...base, totalProductsCount: 5, designId: "arch" }).mode,
+    ).toBe("last-centered");
+    expect(
+      getShortCatalogLayout({ ...base, totalProductsCount: 3, designId: "arch", hasGridAd: true }).mode,
+    ).toBe("default");
+    expect(
+      getShortCatalogLayout({ ...base, totalProductsCount: 5, designId: "arch", hasGridAd: true }).mode,
+    ).toBe("default");
+    expect(
+      getShortCatalogLayout({ ...base, totalProductsCount: 1, designId: "arch", hasFirstImage: false }).mode,
+    ).toBe("single-horizontal");
+    expect(
+      getShortCatalogLayout({ ...base, totalProductsCount: 2, designId: "arch" }).mode,
+    ).toBe("default");
+    expect(
+      getShortCatalogLayout({ ...base, totalProductsCount: 4, designId: "arch" }).mode,
+    ).toBe("default");
     expect(
       getShortCatalogLayout({ ...base, totalProductsCount: 5, hasGridAd: true }).mode,
     ).toBe("default");

@@ -82,6 +82,7 @@ export type ShortCatalogMode =
   | "single-full"
   | "single-horizontal"
   | "last-full"
+  | "last-centered"
   | "last-horizontal";
 
 export interface ShortCatalogLayoutParams {
@@ -127,6 +128,7 @@ export function resolveShortGridMode(params: {
   if (gridCount === 3 || gridCount === 5) {
     if (hasGridAd) return "default";
     if (designId === "overlay") return "last-full";
+    if (designId === "arch") return "last-centered";
     return "last-horizontal";
   }
   return "default";
