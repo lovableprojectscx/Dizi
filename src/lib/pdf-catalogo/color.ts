@@ -106,14 +106,32 @@ export function legible(color: string, fondo: string, minContraste = 4.6): strin
 }
 
 /**
- * Devuelve texto claro (#ffffff) u oscuro (#161211) garantizando >= 4.5:1 sobre `fondo`.
+ * Devuelve texto claro (#ffffff) u oscuro (#161211 / #000000) garantizando SIEMPRE >= 4.5:1 sobre `fondo` (C5).
  */
-export function textoSobre(fondo: string): "#ffffff" | "#161211" {
+export function textoSobre(fondo: string): "#ffffff" | "#161211" | "#000000" {
   const bg = normalizarHex(fondo);
   const cBlanco = contraste("#ffffff", bg);
-  const cOscuro = contraste("#161211", bg);
   if (cBlanco >= 4.5) return "#ffffff";
-  return cOscuro >= cBlanco ? "#161211" : "#ffffff";
+  const cTinta = contraste("#161211", bg);
+  if (cTinta >= 4.5) return "#161211";
+  const cNegro = contraste("#000000", bg);
+  return cNegro >= cBlanco ? "#000000" : "#ffffff";
+}
+
+/**
+ * Oscurece `color` hacia #000000 lo mínimo necesario para que el texto blanco (#ffffff)
+ * alcance `minContraste` (por defecto 4.6:1, C5).
+ */
+export function oscurecerParaBlanco(color: string, minContraste = 4.6): string {
+  const c = normalizarHex(color);
+  if (contraste("#ffffff", c) >= minContraste) return c;
+  for (let i = 1; i <= 50; i++) {
+    const candidato = mezclar(c, "#000000", i / 50);
+    if (contraste("#ffffff", candidato) >= minContraste) {
+      return candidato;
+    }
+  }
+  return "#000000";
 }
 
 /**

@@ -9,29 +9,43 @@ import type { EscalaMayorPdf } from "./tipos";
 export type MedidorTexto = (texto: string, tamanoPt: number) => number;
 
 /**
- * Caracteres admitidos por las fuentes TTF latinas de DIZI y por WinAnsi (Helvetica fallback).
- * Conserva ASCII imprimible, tildes/eñes/diéresis, signos de apertura ¿ ¡, guiones – —,
- * comillas tipográficas ‘ ’ “ ”, puntos suspensivos …, punto medio · y símbolos monetarios comunes.
+ * Caracteres admitidos por las 11 fuentes TTF latinas de DIZI (verificados en tabla cmap)
+ * y por WinAnsi (Helvetica fallback).
  */
 const ALLOWED_CHAR_RE =
-  /[A-Za-z0-9\s!"#$%&'()*+,\-./:;<=>?@[\\\]^_`{|}~áéíóúüñÁÉÍÓÚÜÑàèìòùÀÈÌÒÙâêîôûÂÊÎÔÛçÇ¡¿–—‘’“”…·°ºª²³×÷±§©®™]/;
+  /[A-Za-z0-9\s!"#$%&'()*+,\-./:;<=>?@[\\\]^_`{|}~áéíóúÁÉÍÓÚàèìòùÀÈÌÒÙâêîôûÂÊÎÔÛäëïöüÄËÏÖÜãõÃÕñÑçÇÿŸŒæÆß½¼¾¡¿–—‘’“”…·°ºª²³×÷±§©®™£¥]/;
 
 /**
- * Limpia el tag interno `#destacado`, elimina emojis y caracteres sin glifo en la fuente,
- * y colapsa espacios múltiples sin dejar huecos ni espacios dobles (RF-75.5, RF-75.18, E13).
+ * Limpia el tag interno `#destacado`, normaliza a NFC (iPhone/Mac NFD), conserva todas las letras
+ * latinas soportadas por las fuentes, convierte letras decorativas vía NFKC (ej. `𝓑𝓮𝓵𝓵𝓪` → `Bella`),
+ * mapea `´` → `'` y `•` → `·`, elimina emojis y colapsa espacios dobles (RF-75.5, RF-75.18, C1).
  */
 export function limpiarTexto(input?: string | null): string {
   if (!input) return "";
-  const sinTag = String(input).replace(/#destacado/gi, " ");
+  const normalizado = String(input)
+    .normalize("NFC")
+    .replace(/#destacado/gi, " ")
+    .replace(/´/g, "'")
+    .replace(/•/g, "·");
+
   let resultado = "";
-  for (const ch of Array.from(sinTag)) {
+  for (const ch of Array.from(normalizado)) {
     if (ch === "\n" || ch === "\r" || ch === "\t") {
       resultado += " ";
     } else if (ALLOWED_CHAR_RE.test(ch)) {
       resultado += ch;
     } else {
-      // Símbolos/emojis fuera de la fuente se quitan como separador para no pegar palabras
-      resultado += " ";
+      // Probar forma NFKC carácter por carácter (ej. letras matemáticas/decorativas de Instagram)
+      const nfkc = ch.normalize("NFKC");
+      let rescatado = "";
+      if (nfkc !== ch) {
+        for (const sub of Array.from(nfkc)) {
+          if (ALLOWED_CHAR_RE.test(sub)) {
+            rescatado += sub;
+          }
+        }
+      }
+      resultado += rescatado || " ";
     }
   }
   return resultado.replace(/\s+/g, " ").trim();

@@ -14,7 +14,7 @@ import { getOfferBadgeText } from "@/lib/discount";
 import { getTiers, isStoreWholesaleEnabled, isWholesaleEligible } from "@/lib/wholesale";
 import { resolveActiveSellers, resolvePublicStoreSellers } from "@/lib/sellers";
 import { buildSellerMessage, buildWaUrl, formatPrice, normalizeStorePhone } from "@/lib/whatsapp";
-import { formatPhoneDisplay } from "@/lib/phone";
+import { formatPhoneDisplay, getCountry } from "@/lib/phone";
 import { suggestPhotoFormat } from "@/lib/photo-format";
 import { cleanDescription } from "@/lib/products";
 import { normalizarHex } from "./color";
@@ -161,7 +161,11 @@ function resolverVendedoresPdf(store: Store, nombreTienda: string): VendedorPdf[
 
   const lista: VendedorPdf[] = [];
   for (const v of activos) {
-    const phoneDigits = normalizeStorePhone(v.phone, store.countryCode);
+    // C4: el principal usa el código de la tienda; cada extra usa el código de su propio país
+    const dialVendedor = v.isMain
+      ? store.countryCode || getCountry(store.countryIso).dial
+      : getCountry(v.countryIso || store.countryIso).dial;
+    const phoneDigits = normalizeStorePhone(v.phone, dialVendedor);
     if (!phoneDigits) continue;
     const nombreVendedor = limpiarTexto(v.name) || nombreTienda;
     const msgBase = `Hola, vi el catálogo de ${nombreTienda} y quiero hacer un pedido.`;
@@ -178,7 +182,8 @@ function resolverVendedoresPdf(store: Store, nombreTienda: string): VendedorPdf[
 
   // Respaldo: si no hubiera ningún vendedor activo con teléfono pero la tienda tiene teléfono principal
   if (lista.length === 0 && store.phone) {
-    const phoneDigits = normalizeStorePhone(store.phone, store.countryCode);
+    const dialTienda = store.countryCode || getCountry(store.countryIso).dial;
+    const phoneDigits = normalizeStorePhone(store.phone, dialTienda);
     if (phoneDigits) {
       const msgBase = `Hola, vi el catálogo de ${nombreTienda} y quiero hacer un pedido.`;
       lista.push({
@@ -282,10 +287,15 @@ export function construirDatosPdf(
       }
     }
 
-    // Enlace de WhatsApp del producto (RF-75.15, E20, E21, E45)
+    // Enlace de WhatsApp del producto (RF-75.15, C1: mantiene nombre original sin #destacado, con emojis)
     let waUrl = "";
     if (vendedorProducto) {
-      const msgBase = `Hola, me interesa el producto "${nombreLimpio}" del catálogo.`;
+      const nombreParaWa =
+        String(p.name || "")
+          .replace(/#destacado/gi, " ")
+          .replace(/\s+/g, " ")
+          .trim() || nombreLimpio;
+      const msgBase = `Hola, me interesa el producto "${nombreParaWa}" del catálogo.`;
       const msgFinal = vendedorProducto.esPrincipal
         ? msgBase
         : buildSellerMessage(vendedorProducto.nombre, msgBase);

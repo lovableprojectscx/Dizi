@@ -2,12 +2,13 @@
  * @file f75-p1-motor.spec.ts
  * @description Pruebas Playwright (movil-android) del motor F75 Parte 1 sobre una página de prueba
  * que NO entra al build de producción (`/__test-f75-pdf__` servida vía page.route).
- * Cubre: E12, E14, E15, E20, E23, E25, E27, E28, E40 y E41 + comparación 2 motores (pdfjs-dist vs pdfium)
- * + comparación portada lienzo-canvas vs PDF pág. 1 + prueba negativa (color 8 cifras y texto encimado).
+ * Cubre: E12, E14, E15, E20, E23, E25, E27, E28, E40, E41, C7 (13 fotos de colores planos),
+ * comparación 2 motores (pdfjs-dist vs pdfium), portada lienzo-canvas vs PDF y prueba negativa.
  */
 
 import fs from "node:fs";
 import path from "node:path";
+import sharp from "sharp";
 import { expect, test, type Page } from "@playwright/test";
 import {
   auditarPdf,
@@ -29,10 +30,53 @@ function listarFotosDemo(): string[] {
     }
   };
   walk(DEMOS_DIR);
-  return out.sort();
+  // Excluir banners horizontales para que los productos usen fotos reales de productos
+  const prods = out.filter((f) => !path.basename(f).startsWith("banner_")).sort();
+  return prods.length > 0 ? prods : out.sort();
 }
 
 const DEMO_PHOTOS = listarFotosDemo();
+const DEMO_BUFFERS = DEMO_PHOTOS.map((f) => fs.readFileSync(f));
+const SOLID_CACHE = new Map<string, Buffer>();
+
+async function obtenerPngSolido(hex6: string): Promise<Buffer> {
+  if (SOLID_CACHE.has(hex6)) return SOLID_CACHE.get(hex6)!;
+  const r = parseInt(hex6.slice(0, 2), 16);
+  const g = parseInt(hex6.slice(2, 4), 16);
+  const b = parseInt(hex6.slice(4, 6), 16);
+  const buf = await sharp({
+    create: { width: 320, height: 320, channels: 3, background: { r, g, b } },
+  })
+    .png()
+    .toBuffer();
+  SOLID_CACHE.set(hex6, buf);
+  return buf;
+}
+
+/**
+ * Devuelve un JPEG único para el índice `idx` (evita deduplicación artificial por hash
+ * cuando hay más productos que fotos demo en E40 con 251 productos).
+ */
+async function obtenerFotoDemoPorIndice(idx: number): Promise<{ body: Buffer; contentType: string }> {
+  const baseIdx = Math.abs(idx) % DEMO_BUFFERS.length;
+  if (idx < DEMO_BUFFERS.length) {
+    return { body: DEMO_BUFFERS[baseIdx], contentType: "image/webp" };
+  }
+  // Variar ligeramente un píxel de 4×4 en la esquina para simular 251 fotos distintas sin deduplicar
+  const r = (idx * 53) % 256;
+  const g = (idx * 97) % 256;
+  const b = (idx * 131) % 256;
+  const dot = await sharp({
+    create: { width: 6, height: 6, channels: 3, background: { r, g, b } },
+  })
+    .png()
+    .toBuffer();
+  const body = await sharp(DEMO_BUFFERS[baseIdx])
+    .composite([{ input: dot, left: 0, top: 0 }])
+    .jpeg({ quality: 82 })
+    .toBuffer();
+  return { body, contentType: "image/jpeg" };
+}
 
 const TEST_PAGE_HTML = `<!doctype html>
 <html lang="es">
@@ -59,7 +103,6 @@ const TEST_PAGE_HTML = `<!doctype html>
       });
       const elapsedMs = Math.round(performance.now() - t0);
       const buf = new Uint8Array(await res.blob.arrayBuffer());
-      // Convertir a base64 por chunks para pasar a Node sin límite de stack
       let bin = "";
       const chunk = 0x8000;
       for (let i = 0; i < buf.length; i += chunk) {
@@ -131,16 +174,29 @@ async function montarHarness(
     });
   });
 
-  // Servir fotos locales para cualquier URL de prueba bajo /__f75-img__/
+  // C7: elegir la foto por el NOMBRE DEL ARCHIVO, nunca por query params (?i= se limpia en construirCandidatosFoto)
   await page.route("**/__f75-img__/**", async (route) => {
-    const url = new URL(route.request().url());
-    const idxParam = Number(url.searchParams.get("i") || "0");
-    const file = DEMO_PHOTOS[Math.abs(idxParam) % DEMO_PHOTOS.length];
+    const pathname = new URL(route.request().url()).pathname;
+    const solidMatch = pathname.match(/\/solid-([0-9a-f]{6})\.png$/i);
+    if (solidMatch) {
+      const body = await obtenerPngSolido(solidMatch[1].toLowerCase());
+      await route.fulfill({
+        status: 200,
+        contentType: "image/png",
+        headers: { "access-control-allow-origin": "*" },
+        body,
+      });
+      return;
+    }
+
+    const idxMatch = pathname.match(/\/foto-(\d+)\.(webp|jpg|png)$/i);
+    const idx = idxMatch ? Number(idxMatch[1]) : 0;
+    const { body, contentType } = await obtenerFotoDemoPorIndice(idx);
     await route.fulfill({
       status: 200,
-      contentType: "image/webp",
+      contentType,
       headers: { "access-control-allow-origin": "*" },
-      body: fs.readFileSync(file),
+      body,
     });
   });
 
@@ -149,10 +205,13 @@ async function montarHarness(
   }
 
   await page.goto("/__test-f75-pdf__", { waitUntil: "domcontentloaded" });
-  await page.waitForFunction(() => (window as unknown as { __f75Ready?: boolean }).__f75Ready === true, {
-    timeout: 20_000,
-  });
+  await page.waitForFunction(
+    () => (window as unknown as { __f75Ready?: boolean }).__f75Ready === true,
+    { timeout: 20_000 },
+  );
 }
+
+const imgUrl = (idx: number) => `http://localhost:5173/__f75-img__/foto-${idx}.webp`;
 
 function crearTiendaBase(overrides: Record<string, unknown> = {}) {
   return {
@@ -162,7 +221,7 @@ function crearTiendaBase(overrides: Record<string, unknown> = {}) {
     phone: "51999111222",
     countryCode: "51",
     countryIso: "PE",
-    logo: "http://localhost:5173/__f75-img__/logo.webp?i=1",
+    logo: imgUrl(1),
     plan: "pro",
     subscriptionStatus: "active",
     planExpiresAt: "2027-12-31T00:00:00.000Z",
@@ -184,7 +243,7 @@ function crearTiendaBase(overrides: Record<string, unknown> = {}) {
         name: "Box de cumpleaños sorpresa",
         price: 89,
         categoryId: "c1",
-        image: "http://localhost:5173/__f75-img__/p1.webp?i=0",
+        image: imgUrl(0),
         cardImageExt: "webp",
         description: "Incluye tarjeta con tu dedicatoria y lazo dorado.",
         isOnSale: false,
@@ -222,14 +281,14 @@ test.describe("F75 Parte 1 · Motor PDF y estilo Vitrina (Playwright)", () => {
     await montarHarness(page);
 
     const store = crearTiendaBase({
-      name: "Ño Ñañitas 🌸 del Perú Tienda Oficial", // 36+ chars con tildes, eñes y emoji
+      name: "Ño Ñañitas 🌸 del Perú Tienda Oficial",
       products: [
         {
           id: "p1",
           name: 'Paño añejo ¿sí? & "Café" #1',
           price: 89,
           categoryId: "c1",
-          image: "http://localhost:5173/__f75-img__/p1.webp?i=2",
+          image: imgUrl(2),
           cardImageExt: "webp",
           description: "Algodón suave con detalles hechos a mano.",
           isOnSale: true,
@@ -247,10 +306,10 @@ test.describe("F75 Parte 1 · Motor PDF y estilo Vitrina (Playwright)", () => {
         },
         {
           id: "p2",
-          name: "Vestido midi elegante de lino natural con cinturón tejido a mano edición oro", // 76 letras
+          name: "Vestido midi elegante de lino natural con cinturón tejido a mano edición oro",
           price: 1200,
           categoryId: "c1",
-          image: "http://localhost:5173/__f75-img__/p2.webp?i=3",
+          image: imgUrl(3),
           cardImageExt: "webp",
           description: "Edición limitada.",
           isOnSale: true,
@@ -268,11 +327,11 @@ test.describe("F75 Parte 1 · Motor PDF y estilo Vitrina (Playwright)", () => {
           name: "Mini torta de chocolate",
           price: null,
           categoryId: "c1",
-          image: "http://localhost:5173/__f75-img__/p3.webp?i=4",
+          image: imgUrl(4),
           cardImageExt: "webp",
           description: "",
           isOnSale: true,
-          originalPrice: null, // oferta sin precio original
+          originalPrice: null,
           visible: true,
           isSample: false,
           sortOrder: 3,
@@ -286,7 +345,7 @@ test.describe("F75 Parte 1 · Motor PDF y estilo Vitrina (Playwright)", () => {
           name: "Arreglo de rosas rojas",
           price: 49.9,
           categoryId: "c1",
-          image: "http://localhost:5173/__f75-img__/p4.webp?i=5",
+          image: imgUrl(5),
           cardImageExt: "webp",
           description: "Rosas frescas.",
           isOnSale: false,
@@ -301,10 +360,10 @@ test.describe("F75 Parte 1 · Motor PDF y estilo Vitrina (Playwright)", () => {
         },
         {
           id: "p5",
-          name: "Supercalifragilisticoespialido", // 30 letras sin espacios (E15, en página grande baja de tamaño y no se corta)
+          name: "Supercalifragilisticoespialido",
           price: 65,
           categoryId: "c1",
-          image: "http://localhost:5173/__f75-img__/p5.webp?i=6",
+          image: imgUrl(6),
           cardImageExt: "webp",
           description: "Para 6 personas.",
           isOnSale: false,
@@ -327,7 +386,6 @@ test.describe("F75 Parte 1 · Motor PDF y estilo Vitrina (Playwright)", () => {
     const pdfBytes = Uint8Array.from(Buffer.from(res.b64, "base64"));
     const reporte = await auditarPdf(pdfBytes);
 
-    // E12: tildes, eñes, ¿¡ y precios sin .00
     expect(reporte.textoCompleto).toContain("Paño añejo ¿sí?");
     expect(reporte.textoCompleto).toContain("Ño Ñañitas del Perú");
     expect(reporte.textoCompleto).toContain("S/ 1,200");
@@ -335,11 +393,8 @@ test.describe("F75 Parte 1 · Motor PDF y estilo Vitrina (Playwright)", () => {
     expect(reporte.textoCompleto).toContain("A consultar");
     expect(reporte.textoCompleto).toContain("Oferta");
     expect(reporte.textoCompleto).toContain("-25%");
-
-    // E15: palabra de 30 letras completa sin cortarse
     expect(reporte.textoCompleto).toContain("Supercalifragilisticoespialido");
 
-    // E20: enlace WhatsApp con &, #, comillas y eñes
     const waLinks = reporte.enlaces.filter((e) => e.url?.startsWith("https://wa.me/51999111222"));
     expect(waLinks.length).toBeGreaterThanOrEqual(5);
     const linkP1 = waLinks.find((e) =>
@@ -347,17 +402,13 @@ test.describe("F75 Parte 1 · Motor PDF y estilo Vitrina (Playwright)", () => {
     );
     expect(linkP1).toBeDefined();
 
-    // E23: QR leído con jsQR
     expect(reporte.qrUrl).toBe("https://dizi.idenza.site/t/bloom-test");
-
-    // E41 + E14: sin 8-hex, sin NaN/undefined, sin texto fuera de página ni solapes
     expect(reporte.colores8Cifras).toEqual([]);
     expect(reporte.streamsConNan).toBe(0);
     expect(reporte.streamsConUndefined).toBe(0);
     expect(reporte.textosFueraDePagina).toEqual([]);
     expect(reporte.solapesTexto).toEqual([]);
 
-    // Comparación 2 motores: PDFium vs PDF.js (todas las páginas)
     const pagNums = Array.from({ length: reporte.paginas }, (_, i) => i + 1);
     const [pngsPdfium, dataUrlsPdfJs] = await Promise.all([
       renderizarPdfConPdfium(pdfBytes, { paginas: pagNums, scale: 2 }),
@@ -373,7 +424,6 @@ test.describe("F75 Parte 1 · Motor PDF y estilo Vitrina (Playwright)", () => {
       expect(diff.maePct).toBeLessThan(4.0);
     }
 
-    // Comparación portada LienzoCanvas (Opción B) vs página 1 del PDF
     const prev = await page.evaluate((st) => (window as any).__dibujarPortadaCanvas(st), store);
     const pngCanvas = Buffer.from(prev.dataUrl.split(",")[1], "base64");
     const diffPortada = await compararImagenesPng(pngsPdfium[0], pngCanvas);
@@ -389,6 +439,94 @@ test.describe("F75 Parte 1 · Motor PDF y estilo Vitrina (Playwright)", () => {
     }
   });
 
+  test("C7 · 13 productos con 13 fotos de colores planos distintos → cada producto muestra SU foto", async ({
+    page,
+  }) => {
+    test.setTimeout(60_000);
+    await montarHarness(page);
+
+    const colores13 = [
+      "e6194b", // 1 rojo
+      "3cb44b", // 2 verde
+      "ffe119", // 3 amarillo
+      "4363d8", // 4 azul
+      "f58231", // 5 naranja
+      "911eb4", // 6 morado
+      "46f0f0", // 7 cyan
+      "f032e6", // 8 magenta
+      "bcf60c", // 9 lima
+      "008080", // 10 teal
+      "9a6324", // 11 marrón
+      "800000", // 12 granate
+      "000075", // 13 azul marino
+    ];
+
+    const prods = colores13.map((hex, i) => ({
+      id: `solid-${i + 1}`,
+      name: `Color #${i + 1}`,
+      price: 50 + i,
+      categoryId: "c1",
+      image: `http://localhost:5173/__f75-img__/solid-${hex}.png`,
+      cardImageExt: null,
+      description: "",
+      isOnSale: false,
+      originalPrice: null,
+      visible: true,
+      isSample: false,
+      sortOrder: i + 1,
+      tags: [],
+      variations: [],
+      wholesaleTiers: [],
+      createdAt: "2026-12-01T10:00:00.000Z",
+    }));
+
+    const store = crearTiendaBase({ logo: null, products: prods });
+    const res = await page.evaluate((st) => (window as any).__generarPdf(st), store);
+    expect(res.fotosFallidas).toEqual([]);
+    const pdfBytes = Uint8Array.from(Buffer.from(res.b64, "base64"));
+
+    // 13 productos en 1 cat: pág 1 portada, págs 2-4 cuadrícula (4 c/u = 12), pág 5 grande (el 13.º), pág 6 cierre
+    expect(res.paginas).toBe(6);
+    const pngs = await renderizarPdfConPdfium(pdfBytes, { paginas: [2, 3, 4, 5], scale: 1 });
+
+    // Helper para muestrear color RGB en el centro de la foto (escala 1 -> 1 px = 1 pt)
+    const leerRgb = async (png: Buffer, x: number, y: number): Promise<[number, number, number]> => {
+      const { data, info } = await sharp(png).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+      const off = (Math.round(y) * info.width + Math.round(x)) * 3;
+      return [data[off], data[off + 1], data[off + 2]];
+    };
+
+    const verificarColor = (rgb: [number, number, number], hex: string, etiqueta: string) => {
+      const er = parseInt(hex.slice(0, 2), 16);
+      const eg = parseInt(hex.slice(2, 4), 16);
+      const eb = parseInt(hex.slice(4, 6), 16);
+      const dist = Math.abs(rgb[0] - er) + Math.abs(rgb[1] - eg) + Math.abs(rgb[2] - eb);
+      expect(dist, `${etiqueta} esperado #${hex} obtenido rgb(${rgb.join(",")})`).toBeLessThan(28);
+    };
+
+    // Páginas 2, 3 y 4: 4 productos en cuadrícula 2×2
+    for (let pagIdx = 0; pagIdx < 3; pagIdx++) {
+      const yTitulo = pagIdx === 0 ? 46 : 42;
+      const yFila1 = 16 + yTitulo + 80;
+      const yFila2 = 16 + yTitulo + 234 + 10 + 80;
+      const coords = [
+        [95, yFila1],
+        [265, yFila1],
+        [95, yFila2],
+        [265, yFila2],
+      ];
+      for (let slot = 0; slot < 4; slot++) {
+        const prodIdx = pagIdx * 4 + slot;
+        const rgb = await leerRgb(pngs[pagIdx], coords[slot][0], coords[slot][1]);
+        verificarColor(rgb, colores13[prodIdx], `Producto ${prodIdx + 1}`);
+      }
+    }
+
+    // Página 5 (grande, producto #13): foto centrada en (180, 240)
+    const rgb13 = await leerRgb(pngs[3], 180, 240);
+    verificarColor(rgb13, colores13[12], "Producto 13 (grande E46)");
+  });
+
   test("E25 y E28 · Formatos square/portrait/contain sin estirar y producto sin _c900 usa original", async ({
     page,
   }) => {
@@ -400,7 +538,7 @@ test.describe("F75 Parte 1 · Motor PDF y estilo Vitrina (Playwright)", () => {
           status: 200,
           contentType: "image/webp",
           headers: { "access-control-allow-origin": "*" },
-          body: fs.readFileSync(DEMO_PHOTOS[0]),
+          body: DEMO_BUFFERS[0],
         });
       });
     });
@@ -416,7 +554,7 @@ test.describe("F75 Parte 1 · Motor PDF y estilo Vitrina (Playwright)", () => {
             categoryId: "c1",
             image:
               "https://zkqzdwxjthjdjchimmds.supabase.co/storage/v1/object/public/images/s_demo/products/foto1.webp",
-            cardImageExt: null, // sin _c900 (E28)
+            cardImageExt: null,
             description: "Prueba de formato",
             isOnSale: false,
             originalPrice: null,
@@ -438,7 +576,6 @@ test.describe("F75 Parte 1 · Motor PDF y estilo Vitrina (Playwright)", () => {
       expect(rep.solapesTexto).toEqual([]);
     }
 
-    // E28: ninguna petición debió pedir _c900 porque cardImageExt es null
     expect(urlsPedidas.length).toBeGreaterThan(0);
     expect(urlsPedidas.some((u) => u.includes("_c900"))).toBe(false);
   });
@@ -451,7 +588,6 @@ test.describe("F75 Parte 1 · Motor PDF y estilo Vitrina (Playwright)", () => {
     const peticionesPorId: Record<string, number> = {};
 
     await montarHarness(page, async (p) => {
-      // Simular que CDN falla siempre y cae a Supabase
       await p.route("**/*.b-cdn.net/**", async (route) => {
         await route.abort("failed");
       });
@@ -468,7 +604,7 @@ test.describe("F75 Parte 1 · Motor PDF y estilo Vitrina (Playwright)", () => {
           status: 200,
           contentType: "image/webp",
           headers: { "access-control-allow-origin": "*" },
-          body: fs.readFileSync(DEMO_PHOTOS[1]),
+          body: DEMO_BUFFERS[1],
         });
       });
     });
@@ -494,18 +630,20 @@ test.describe("F75 Parte 1 · Motor PDF y estilo Vitrina (Playwright)", () => {
 
     const store = crearTiendaBase({ logo: null, products: prods });
 
-    // 1er intento: fallan exactamente 3 fotos (fail1, fail2, fail3)
     const r1 = await page.evaluate(
       (st) => (window as any).__generarPdf(st, {}, { usarCacheCompartida: true }),
       store,
     );
     expect(r1.fotosFallidas).toHaveLength(3);
-    expect(r1.fotosFallidas.map((f: { id: string }) => f.id).sort()).toEqual(["fail1", "fail2", "fail3"]);
+    expect(r1.fotosFallidas.map((f: { id: string }) => f.id).sort()).toEqual([
+      "fail1",
+      "fail2",
+      "fail3",
+    ]);
 
     const countOk1Antes = peticionesPorId["ok1"] || 0;
     const countOk2Antes = peticionesPorId["ok2"] || 0;
 
-    // 2do intento ("Reintentar"): ahora se recuperan las 3 fallidas -> NO debe volver a pedir ok1 ni ok2
     fallosActivos.clear();
     const r2 = await page.evaluate(
       (st) => (window as any).__generarPdf(st, {}, { usarCacheCompartida: true }),
@@ -519,7 +657,6 @@ test.describe("F75 Parte 1 · Motor PDF y estilo Vitrina (Playwright)", () => {
   test("Prueba negativa §4 · El auditor detecta un color de 8 cifras y un texto encimado", async () => {
     const { jsPDF } = await import("jspdf");
 
-    // 1. PDF roto con texto encimado (mismas coordenadas exactas)
     const docSolape = new jsPDF({ unit: "pt", format: [360, 640], compress: true });
     docSolape.setFont("helvetica", "normal");
     docSolape.setFontSize(16);
@@ -529,21 +666,17 @@ test.describe("F75 Parte 1 · Motor PDF y estilo Vitrina (Playwright)", () => {
     const repSolape = await auditarPdf(bytesSolape, { verificarQr: false });
     expect(repSolape.solapesTexto.length).toBeGreaterThan(0);
 
-    // 2. PDF roto con color de 8 cifras en el stream
     const docHex8 = new jsPDF({ unit: "pt", format: [360, 640], compress: false });
     docHex8.setFont("helvetica", "normal");
     docHex8.setFontSize(14);
     docHex8.text("Prueba", 40, 100);
     const rawPdf = docHex8.output("arraybuffer");
-    const conHex8 = Buffer.concat([
-      Buffer.from(rawPdf),
-      Buffer.from("\n% #ffffffcc\n", "latin1"),
-    ]);
+    const conHex8 = Buffer.concat([Buffer.from(rawPdf), Buffer.from("\n% #ffffffcc\n", "latin1")]);
     const repHex8 = await auditarPdf(new Uint8Array(conHex8), { verificarQr: false });
     expect(repHex8.colores8Cifras).toContain("#ffffffcc");
   });
 
-  test("E40 · Medición de rendimiento (CPU 4× + Fast 4G) con 26, 100 y 251 productos", async ({
+  test("E40 · Medición de rendimiento (CPU 4× + Fast 4G) con 26, 100 y 251 fotos distintas", async ({
     page,
     context,
   }) => {
@@ -567,7 +700,7 @@ test.describe("F75 Parte 1 · Motor PDF y estilo Vitrina (Playwright)", () => {
         name: `Producto catálogo #${i + 1}`,
         price: i % 6 === 0 ? null : 45 + (i % 120),
         categoryId: `c${(i % 5) + 1}`,
-        image: `http://localhost:5173/__f75-img__/p-${total}-${i}.webp?i=${i}`,
+        image: imgUrl(i),
         cardImageExt: "webp",
         description: "",
         isOnSale: i % 9 === 0,
@@ -586,7 +719,7 @@ test.describe("F75 Parte 1 · Motor PDF y estilo Vitrina (Playwright)", () => {
       const sizeMB = +(r.sizeBytes / (1024 * 1024)).toFixed(2);
       const sec = +(r.elapsedMs / 1000).toFixed(2);
       console.log(
-        `[E40] n=${total} pages=${r.paginas} sizeMB=${sizeMB} timeSec=${sec} heapMB=${r.heapMB} fallidas=${r.fotosFallidas.length}`,
+        `[E40-v2] n=${total} pages=${r.paginas} sizeMB=${sizeMB} timeSec=${sec} heapMB=${r.heapMB} fallidas=${r.fotosFallidas.length}`,
       );
 
       expect(r.fotosFallidas).toEqual([]);
@@ -602,9 +735,11 @@ test.describe("F75 Parte 1 · Motor PDF y estilo Vitrina (Playwright)", () => {
     }
   });
 
-  test("Láminas §5.6 · Genera y audita todos los casos visuales de Vitrina", async ({ page }) => {
+  test("Láminas p1-v2 · 18 casos con fotos distintas + 30 colores + Bella Moda + vendedor Chile", async ({
+    page,
+  }) => {
     test.skip(!EXPORT_DIR, "Solo se ejecuta cuando F75_EXPORT_DIR está definido");
-    test.setTimeout(180_000);
+    test.setTimeout(240_000);
     await montarHarness(page);
 
     const makeProds = (n: number, nCats = 1, extra?: (i: number) => Record<string, unknown>) =>
@@ -613,7 +748,7 @@ test.describe("F75 Parte 1 · Motor PDF y estilo Vitrina (Playwright)", () => {
         name: `Producto especial ${i + 1}`,
         price: i % 5 === 4 ? null : 45 + i * 10,
         categoryId: `c${(i % nCats) + 1}`,
-        image: `http://localhost:5173/__f75-img__/p${i + 1}.webp?i=${i}`,
+        image: imgUrl(i + 2),
         cardImageExt: "webp",
         description: "Detalle corto del producto.",
         isOnSale: i === 1,
@@ -736,7 +871,8 @@ test.describe("F75 Parte 1 · Motor PDF y estilo Vitrina (Playwright)", () => {
         nombre: "14-nombre-76-letras",
         store: crearTiendaBase({
           name: "Tienda con Nombre Largo de 36 Letras",
-          products: makeProds(2, 1, (i) => ({
+          categories: makeCats(2), // 2 cats -> página grande sin encabezado de categoría (C8: 3 líneas)
+          products: makeProds(2, 2, (i) => ({
             name:
               i === 0
                 ? "Vestido midi elegante de lino natural con cinturón tejido a mano edición oro"
@@ -748,6 +884,27 @@ test.describe("F75 Parte 1 · Motor PDF y estilo Vitrina (Playwright)", () => {
       { nombre: "16-color-negro", store: crearTiendaBase({ brandColor: "#000000" }) },
       { nombre: "17-color-amarillo-claro", store: crearTiendaBase({ brandColor: "#fef08a" }) },
       { nombre: "18-color-rojo-puro", store: crearTiendaBase({ brandColor: "#ff0000" }) },
+      {
+        nombre: "20-bella-moda-haagen-moet",
+        store: crearTiendaBase({
+          name: "𝓑𝓮𝓵𝓵𝓪 𝓜𝓸𝓭𝓪",
+          products: makeProds(2, 1, (i) => ({
+            name: i === 0 ? "Helado Häagen-Dazs ½ kilo" : "Champagne Moët d´oliva",
+          })),
+        }),
+      },
+      {
+        nombre: "21-vendedor-chile",
+        store: crearTiendaBase({
+          plan: "pro",
+          phone: "51999111222",
+          countryCode: "51",
+          countryIso: "PE",
+          sellers: [
+            { id: "s-cl", name: "Camila Chile", phone: "56912345678", countryIso: "CL", active: true },
+          ],
+        }),
+      },
     ];
 
     for (const caso of casos) {
@@ -768,5 +925,28 @@ test.describe("F75 Parte 1 · Motor PDF y estilo Vitrina (Playwright)", () => {
       const pngs = await renderizarPdfConPdfium(pdfBytes, { paginas: paginasAExportar, scale: 1.5 });
       await exportarCasoSiAplica(caso.nombre, pdfBytes, pngs, 5);
     }
+
+    // Lámina extra: portada y cierre con los 30 colores reales en una sola lámina (60 miniaturas, 10 cols × 6 filas)
+    const colores30 = [
+      "#059669", "#0891b2", "#0d9488", "#0ea5e9", "#10b981", "#18181b", "#1e293b", "#2563eb",
+      "#2b4c7e", "#334155", "#4b5c43", "#4f46e5", "#7bc740", "#818cf8", "#8b7365", "#92400e",
+      "#b45364", "#bc84ee", "#be185d", "#c06b72", "#d97706", "#dc2626", "#e0229a", "#e11d48",
+      "#ea580c", "#ec4899", "#fb923c", "#ff0000", "#ff3333", "#ff823a",
+    ];
+    const pngs30: Buffer[] = [];
+    for (const c of colores30) {
+      const r = await page.evaluate(
+        (st) => (window as any).__generarPdf(st, {}, { usarCacheCompartida: true }),
+        crearTiendaBase({ brandColor: c }),
+      );
+      const pdfBytes = Uint8Array.from(Buffer.from(r.b64, "base64"));
+      const [pPortada, pCierre] = await renderizarPdfConPdfium(pdfBytes, {
+        paginas: [1, r.paginas],
+        scale: 1,
+      });
+      pngs30.push(pPortada, pCierre);
+    }
+    const lamina30 = await crearLaminaContacto(pngs30, 10, 216, 384, 10);
+    fs.writeFileSync(path.join(EXPORT_DIR, "19-30-colores-portada-y-cierre.png"), lamina30);
   });
 });

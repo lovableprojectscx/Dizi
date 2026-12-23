@@ -6,7 +6,7 @@
  * No decide ninguna regla de negocio: solo dibuja `DatosPdf` + `PlanPaginas` sobre `Lienzo`.
  */
 
-import { contraste, legible, mezclar, textoSobre } from "../color";
+import { contraste, legible, mezclar, oscurecerParaBlanco, textoSobre } from "../color";
 import type { Lienzo } from "../lienzo";
 import type { NombreFuentePdf } from "../fuentes";
 import {
@@ -34,6 +34,7 @@ export interface PaletaVitrina {
   ink: string;
   sub: string;
   price: string;
+  verCategorias: string;
   tag: string;
   tagText: string;
   wa: string;
@@ -52,23 +53,46 @@ export interface PaletaVitrina {
  * en TODOS los textos, incluso para blanco (#ffffff), negro (#000000), amarillo claro y #ff0000 (E29).
  */
 export function construirPaletaVitrina(brandColor: string): PaletaVitrina {
-  const brand = brandColor;
-  const onBrand = textoSobre(brand);
-  const bg = mezclar(brand, "#ffffff", 0.9);
+  const bg = mezclar(brandColor, "#ffffff", 0.9);
   const card = "#ffffff";
-  const ink = legible(mezclar(brand, "#1a0e12", 0.85), card, 7);
+  const ink = legible(mezclar(brandColor, "#1a0e12", 0.85), card, 7);
   const sub = legible(mezclar(ink, bg, 0.35), bg, 4.6);
-  const price = legible(brand, card, 4.6);
+  const price = legible(brandColor, card, 4.6);
+  const verCategorias = legible(brandColor, bg, 4.6);
   const tag = "#ffd34d";
   const tagText = legible("#3a2200", tag, 7);
   const wa = "#128c4a";
   const waText = "#ffffff";
 
-  // Si brand es muy claro (ej. #ffffff o amarillo muy pálido), los círculos decorativos y pastillas
-  // se contrastan sutilmente para que nunca desaparezcan sobre el fondo
-  const brandMuyClaro = contraste("#ffffff", brand) < 1.35;
-  const circuloClaro = brandMuyClaro ? mezclar(brand, "#000000", 0.05) : mezclar(brand, "#ffffff", 0.13);
-  const circuloOscuro = brandMuyClaro ? mezclar(brand, "#000000", 0.09) : mezclar(brand, "#000000", 0.1);
+  // Regla C5: si el blanco tiene >= 3.5:1 sobre el color de marca, texto blanco y superficie
+  // oscurecida lo mínimo hasta llegar a 4.6:1; círculos más oscuros (o más claros si ya es muy oscura).
+  let brand: string;
+  let onBrand: string;
+  let circuloClaro: string;
+  let circuloOscuro: string;
+  const brandMuyClaro = contraste("#ffffff", brandColor) < 1.35;
+
+  if (contraste("#ffffff", brandColor) >= 3.5) {
+    onBrand = "#ffffff";
+    brand = oscurecerParaBlanco(brandColor, 4.6);
+    if (contraste("#ffffff", brand) > 12) {
+      circuloClaro = mezclar(brand, "#ffffff", 0.1);
+      circuloOscuro = mezclar(brand, "#ffffff", 0.06);
+    } else {
+      circuloClaro = mezclar(brand, "#000000", 0.08);
+      circuloOscuro = mezclar(brand, "#000000", 0.13);
+    }
+  } else {
+    brand = brandColor;
+    onBrand = textoSobre(brand);
+    if (brandMuyClaro) {
+      circuloClaro = mezclar(brand, "#000000", 0.05);
+      circuloOscuro = mezclar(brand, "#000000", 0.09);
+    } else {
+      circuloClaro = mezclar(brand, "#ffffff", 0.2);
+      circuloOscuro = mezclar(brand, "#ffffff", 0.12);
+    }
+  }
 
   const pillPortadaBg = brandMuyClaro ? "#161211" : "#ffffff";
   const pillPortadaText = brandMuyClaro ? "#ffffff" : legible(brand, "#ffffff", 4.6);
@@ -79,8 +103,8 @@ export function construirPaletaVitrina(brandColor: string): PaletaVitrina {
   const placeholderBg = mezclar(brand, "#ffffff", 0.82);
   const placeholderInk = legible(brand, placeholderBg, 4.6);
 
-  // "Catálogo hecho con Dizi" en el cierre debe cumplir >= 4.5:1 sobre `brand`
-  const marcaDiziColor = legible(mezclar(onBrand, brand, 0.12), brand, 4.6);
+  // C5.3: "Catálogo hecho con Dizi" usa el mismo color del texto de portada/cierre
+  const marcaDiziColor = onBrand;
 
   return {
     brand,
@@ -92,6 +116,7 @@ export function construirPaletaVitrina(brandColor: string): PaletaVitrina {
     ink,
     sub,
     price,
+    verCategorias,
     tag,
     tagText,
     wa,
@@ -293,9 +318,9 @@ function dibujarPie(
   lienzo.enlaceUrl(0, H - 32, Math.min(130, W / 2 - 55), 32, datos.urlTienda);
 
   if (verCat && plan.paginaIndice) {
-    lienzo.fuente("outfitb", 11.5, paleta.price);
+    lienzo.fuente("outfitb", 11.5, paleta.verCategorias);
     const w = lienzo.texto("Ver categorías", W / 2, H - 17, { alineacion: "c" });
-    lienzo.linea(W / 2 - w / 2, H - 14, W / 2 + w / 2, H - 14, paleta.price, 0.6);
+    lienzo.linea(W / 2 - w / 2, H - 14, W / 2 + w / 2, H - 14, paleta.verCategorias, 0.6);
     lienzo.enlacePagina(W / 2 - 60, H - 34, 120, 34, plan.paginaIndice);
   }
 }
@@ -365,8 +390,12 @@ function dibujarPaginaGrande(
     );
   }
 
+  // C8: en página grande sin título de categoría, permitir hasta 3 líneas si no choca con lo de abajo
+  const limiteInferiorTexto = tieneMayor ? H - 172 : H - 140;
   const medBold = crearMedidor(lienzo, "outfitb");
-  const resNom = partirLineas(prod.nombre, W - 76, 2, 22, medBold, 13);
+  const maxLineasNombre = !conEncabezado && y + 2 * (20 * 1.15) + 12 < limiteInferiorTexto ? 3 : 2;
+  const tamNombreBase = maxLineasNombre === 3 ? 20 : 22;
+  const resNom = partirLineas(prod.nombre, W - 76, maxLineasNombre, tamNombreBase, medBold, 13);
   lienzo.fuente("outfitb", resNom.tamano, paleta.ink);
   const lhNom = resNom.tamano * 1.15;
   resNom.lineas.forEach((linea, idx) => {

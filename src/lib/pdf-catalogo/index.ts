@@ -316,6 +316,19 @@ export async function crearCatalogoPdf(
         cache: cacheBlobs,
       });
 
+      const registrarFalla = () => {
+        if (trabajo.clave.startsWith("idx:")) return;
+        const previa = fallidasPorUrl.get(trabajo.url);
+        // C6: incluir __logo__ y __portada__, pero si la misma URL ya falló como producto,
+        // no duplicar ni sobrescribir el nombre del producto
+        if (previa && trabajo.clave.startsWith("__")) return;
+        fallidasPorUrl.set(trabajo.url, {
+          id: trabajo.idProducto,
+          nombre: trabajo.nombreProducto,
+          url: trabajo.url,
+        });
+      };
+
       if (blob) {
         const procesada = await procesarFotoBlob(blob, trabajo.recorte);
         if (procesada) {
@@ -326,19 +339,11 @@ export async function crearCatalogoPdf(
           } else {
             fotosPorClave.set(trabajo.clave, procesada);
           }
-        } else if (!trabajo.clave.startsWith("__") && !trabajo.clave.startsWith("idx:")) {
-          fallidasPorUrl.set(trabajo.url, {
-            id: trabajo.idProducto,
-            nombre: trabajo.nombreProducto,
-            url: trabajo.url,
-          });
+        } else {
+          registrarFalla();
         }
-      } else if (!trabajo.clave.startsWith("__") && !trabajo.clave.startsWith("idx:")) {
-        fallidasPorUrl.set(trabajo.url, {
-          id: trabajo.idProducto,
-          nombre: trabajo.nombreProducto,
-          url: trabajo.url,
-        });
+      } else {
+        registrarFalla();
       }
 
       completadas++;

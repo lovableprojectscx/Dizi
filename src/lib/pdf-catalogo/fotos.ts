@@ -38,12 +38,14 @@ export function construirCandidatosFoto(
   );
 }
 
-async function fetchConTimeout(
+async function descargarBlobConTimeout(
   url: string,
   timeoutMs: number,
   signal?: AbortSignal,
-): Promise<Response> {
+): Promise<{ blob: Blob | null; status: number }> {
   const controller = new AbortController();
+  let timedOut = false;
+
   const onAbort = () => controller.abort();
   if (signal) {
     if (signal.aborted) {
@@ -51,20 +53,74 @@ async function fetchConTimeout(
     }
     signal.addEventListener("abort", onAbort, { once: true });
   }
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeoutPromise = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+      reject(new DOMException("Tiempo de espera agotado", "TimeoutError"));
+    }, timeoutMs);
+  });
+
+  const abortPromise = new Promise<never>((_resolve, reject) => {
+    if (!signal) return;
+    signal.addEventListener(
+      "abort",
+      () => reject(new DOMException("Cancelado", "AbortError")),
+      { once: true },
+    );
+  });
+
   try {
-    return await fetch(url, { mode: "cors", signal: controller.signal });
+    const trabajo = (async () => {
+      const res = await fetch(url, { mode: "cors", signal: controller.signal });
+      if (!res.ok) {
+        return { blob: null, status: res.status };
+      }
+      const contentType = res.headers.get("content-type") || "";
+      if (contentType && !contentType.startsWith("image/") && !contentType.includes("octet-stream")) {
+        return { blob: null, status: res.status };
+      }
+      const blob = await res.blob();
+      return { blob: blob.size > 0 ? blob : null, status: res.status };
+    })();
+
+    const competidores: Promise<{ blob: Blob | null; status: number }>[] = [trabajo, timeoutPromise];
+    if (signal) competidores.push(abortPromise);
+    return await Promise.race(competidores);
+  } catch (err) {
+    if (signal?.aborted) {
+      throw new DOMException("Cancelado", "AbortError");
+    }
+    if (timedOut) {
+      return { blob: null, status: 0 };
+    }
+    return { blob: null, status: 0 };
   } finally {
-    clearTimeout(timer);
+    if (timer !== undefined) clearTimeout(timer);
     if (signal) {
       signal.removeEventListener("abort", onAbort);
     }
   }
 }
 
+const descargasEnCursoPorCache = new WeakMap<Map<string, Blob>, Map<string, Promise<Blob | null>>>();
+const descargasEnCursoGlobal = new Map<string, Promise<Blob | null>>();
+
+function obtenerMapaEnCurso(cache?: Map<string, Blob>): Map<string, Promise<Blob | null>> {
+  if (!cache) return descargasEnCursoGlobal;
+  let mapa = descargasEnCursoPorCache.get(cache);
+  if (!mapa) {
+    mapa = new Map<string, Promise<Blob | null>>();
+    descargasEnCursoPorCache.set(cache, mapa);
+  }
+  return mapa;
+}
+
 /**
- * Descarga un Blob de imagen intentando cada candidato con 1 reintento por dirección.
- * Si la URL canónica ya está en `cache`, la devuelve sin red.
+ * Descarga un Blob de imagen intentando cada candidato con 1 reintento por dirección (salvo 4xx).
+ * Comparte la promesa en curso para la misma URL (C3) y mantiene timeout/cancelación durante res.blob() (C2).
  */
 export async function descargarFotoBlob(
   urlOriginal: string,
@@ -76,46 +132,78 @@ export async function descargarFotoBlob(
     timeoutMs?: number;
   } = {},
 ): Promise<Blob | null> {
+  if (options.signal?.aborted) {
+    throw new DOMException("Cancelado", "AbortError");
+  }
+
   const clave = `${urlOriginal}::${options.preferirOriginal ? "orig" : "card"}`;
   if (options.cache?.has(clave)) {
     return options.cache.get(clave)!;
   }
-  // También reutilizar si ya se descargó la versión original para la misma URL
   const claveOrig = `${urlOriginal}::orig`;
   if (options.cache?.has(claveOrig)) {
     return options.cache.get(claveOrig)!;
   }
 
+  const mapaEnCurso = obtenerMapaEnCurso(options.cache);
+  const existente = mapaEnCurso.get(clave) ?? mapaEnCurso.get(claveOrig);
+
+  const esperarConCancelacion = async (promesa: Promise<Blob | null>): Promise<Blob | null> => {
+    if (!options.signal) return promesa;
+    if (options.signal.aborted) {
+      throw new DOMException("Cancelado", "AbortError");
+    }
+    return Promise.race([
+      promesa,
+      new Promise<never>((_resolve, reject) => {
+        options.signal!.addEventListener(
+          "abort",
+          () => reject(new DOMException("Cancelado", "AbortError")),
+          { once: true },
+        );
+      }),
+    ]);
+  };
+
+  if (existente) {
+    return esperarConCancelacion(existente);
+  }
+
   const candidatos = construirCandidatosFoto(urlOriginal, cardImageExt, options.preferirOriginal);
   const timeoutMs = options.timeoutMs ?? TIMEOUT_MS;
 
-  for (const candidato of candidatos) {
-    for (let intento = 0; intento <= REINTENTOS_POR_URL; intento++) {
-      if (options.signal?.aborted) {
-        throw new DOMException("Cancelado", "AbortError");
-      }
-      try {
-        const res = await fetchConTimeout(candidato, timeoutMs, options.signal);
-        if (!res.ok) continue;
-        const contentType = res.headers.get("content-type") || "";
-        if (contentType && !contentType.startsWith("image/") && !contentType.includes("octet-stream")) {
-          continue;
+  const promesaDescarga = (async (): Promise<Blob | null> => {
+    for (const candidato of candidatos) {
+      for (let intento = 0; intento <= REINTENTOS_POR_URL; intento++) {
+        if (options.signal?.aborted) {
+          throw new DOMException("Cancelado", "AbortError");
         }
-        const blob = await res.blob();
-        if (blob.size > 0) {
+        const { blob, status } = await descargarBlobConTimeout(candidato, timeoutMs, options.signal);
+        if (blob) {
           options.cache?.set(clave, blob);
           return blob;
         }
-      } catch (err) {
-        if (options.signal?.aborted) {
-          throw err;
+        // C2: no reintentar la misma dirección si respondió 4xx
+        if (status >= 400 && status < 500) {
+          break;
         }
-        // Siguiente intento o candidato
       }
     }
-  }
+    return null;
+  })();
 
-  return null;
+  mapaEnCurso.set(clave, promesaDescarga);
+  promesaDescarga
+    .finally(() => {
+      if (mapaEnCurso.get(clave) === promesaDescarga) {
+        mapaEnCurso.delete(clave);
+      }
+    })
+    .catch(() => {
+      // El rechazo ya se entrega al llamador a través de esperarConCancelacion
+    });
+
+  return esperarConCancelacion(promesaDescarga);
 }
 
 /**
