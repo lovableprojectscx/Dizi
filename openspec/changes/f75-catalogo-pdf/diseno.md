@@ -145,3 +145,10 @@ Con una sola categoría, la primera página de grupo de Arco y Postal lleva su n
 **Cierre con 2 a 5 vendedores:** como en Vitrina, con la forma, las letras y el título de cada estilo. "Catálogo hecho con Dizi" va en los 5 cuando corresponde, aunque en algunas láminas no se vea.
 
 **Categoría larga:** se corta con "…" dentro de su columna; nunca pisa la foto.
+
+## 13. Ventana (23 dic)
+Orden, textos y estados en `muestras/ventana-pdf.png`; comportamiento en `ENCARGO-Antigravity-F75-P3-Ventana.md` §2.
+- Los conteos salen de `construirDatosPdf`: lo que dice la ventana es lo que trae el PDF.
+- La fila de estilos usa las portadas reales de la tienda, no dibujos genéricos.
+- Las fotos siempre respetan `photoFormat`; en vertical se ajustan desde arriba, también en Postal y en los índices. La portada de Revista siempre llena la página.
+- Los textos con espacio entre letras se miden con ese espacio.

@@ -139,8 +139,7 @@ describe("F75-P2 §5.3: contraste >= 4.5:1 en los 30 colores reales + 4 extremos
       expect(contraste(p.price, p.card), `vitrina price/card ${c}`).toBeGreaterThanOrEqual(4.5);
       expect(contraste(p.verCategorias, p.bg), `vitrina verCat/bg ${c}`).toBeGreaterThanOrEqual(4.5);
       expect(contraste(p.tagText, p.tag), `vitrina tag ${c}`).toBeGreaterThanOrEqual(4.5);
-      // Nota: Vitrina conserva wa=#128c4a (4.31:1) idéntico a 926b224 para cumplir §5.6 (diff 0 píxel a píxel)
-      expect(contraste(p.waText, p.wa), `vitrina wa ${c}`).toBeGreaterThanOrEqual(4.3);
+      expect(contraste(p.waText, p.wa), `vitrina wa ${c}`).toBeGreaterThanOrEqual(4.5);
       expect(contraste(p.pillPortadaText, p.pillPortadaBg), `vitrina pill ${c}`).toBeGreaterThanOrEqual(4.5);
       expect(contraste(p.btnCierreText, p.btnCierreBg), `vitrina btnCierre ${c}`).toBeGreaterThanOrEqual(4.5);
       expect(contraste(p.placeholderInk, p.placeholderBg), `vitrina placeholder ${c}`).toBeGreaterThanOrEqual(4.5);

@@ -77,7 +77,7 @@ function makeStore(productCount: number, overrides: Record<string, unknown> = {}
     country_iso: "PE",
     logo: null,
     plan: "pro",
-    plan_expires_at: "2026-12-20T15:00:00.000Z",
+    plan_expires_at: new Date(Date.now() + 7 * 86400_000).toISOString(),
     subscription_status: "trial",
     es_interna: false,
     model: "grid",

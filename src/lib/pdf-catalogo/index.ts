@@ -160,7 +160,8 @@ function recortePortadaPorEstilo(
       return {
         anchoPt: 360,
         altoPt: 640,
-        formatoFoto: datos.formatoFoto === "contain" ? "contain" : "portrait",
+        // A6: la portada de Revista siempre llena la página ajustada desde arriba (sin franjas grises)
+        formatoFoto: "portrait",
         escala: 2.2,
         maxPx: 900,
         calidad: 0.8,
@@ -194,7 +195,8 @@ function recortePortadaPorEstilo(
       return {
         anchoPt: 250,
         altoPt: 250,
-        formatoFoto: datos.formatoFoto === "contain" ? "contain" : "square",
+        // A1: respetar siempre datos.formatoFoto (en portrait ajusta desde arriba, sin cortar cabezas)
+        formatoFoto: datos.formatoFoto,
         escala: 2.5,
         maxPx: 700,
         calidad: 0.8,
@@ -294,7 +296,7 @@ export async function crearCatalogoPdf(
         recorte: {
           anchoPt: 180,
           altoPt: 180,
-          formatoFoto: datos.formatoFoto === "contain" ? "contain" : "square",
+          formatoFoto: datos.formatoFoto,
           escala: 2.3,
           maxPx: 460,
           calidad: 0.78,
@@ -361,7 +363,7 @@ export async function crearCatalogoPdf(
       recorte: {
         anchoPt: d.w,
         altoPt: d.h,
-        formatoFoto: estilo === "postal" && datos.formatoFoto !== "contain" ? "square" : datos.formatoFoto,
+        formatoFoto: datos.formatoFoto,
         escala: 2.5,
         maxPx: 400,
         calidad: 0.78,
@@ -384,7 +386,7 @@ export async function crearCatalogoPdf(
       recorte: {
         anchoPt: d.w,
         altoPt: d.h,
-        formatoFoto: estilo === "postal" && datos.formatoFoto !== "contain" ? "square" : datos.formatoFoto,
+        formatoFoto: datos.formatoFoto,
         escala: 2.5,
         maxPx: 400,
         calidad: 0.78,
@@ -407,8 +409,7 @@ export async function crearCatalogoPdf(
         recorte: {
           anchoPt: d.w,
           altoPt: d.h,
-          formatoFoto:
-            estilo === "postal" && datos.formatoFoto !== "contain" ? "square" : datos.formatoFoto,
+          formatoFoto: datos.formatoFoto,
           escala: 2.5,
           maxPx: 800,
           calidad: 0.78,
@@ -508,7 +509,8 @@ export async function crearCatalogoPdf(
           recorte: {
             anchoPt: anchoIdx,
             altoPt: altoIdx,
-            formatoFoto: "square",
+            // A1: también en el índice de los 5 estilos respetar photoFormat
+            formatoFoto: datos.formatoFoto,
             escala: 2.2,
             maxPx: conGradiente ? 420 : 280,
             calidad: 0.76,
@@ -680,7 +682,7 @@ export async function dibujarPortadaEnCanvas(
       const proc = await procesarFotoBlob(blob, {
         anchoPt: 180,
         altoPt: 180,
-        formatoFoto: datos.formatoFoto === "contain" ? "contain" : "square",
+        formatoFoto: datos.formatoFoto,
         escala: 2.3,
         maxPx: 460,
         calidad: 0.78,

@@ -171,10 +171,10 @@ export function dibujarPortadaRevista(
   lienzo.fuente("sansb", 11, colorTexto);
   lienzo.texto("CATÁLOGO", 24, 40, { espaciado: 2.2 });
   const campMayus = datos.campana.toUpperCase();
-  const medBold = crearMedidor(lienzo, "sansb");
-  const sCamp = ajustarTamanoUnaLinea(campMayus, 190, 11, 10.5, medBold);
+  const medBoldCamp = crearMedidor(lienzo, "sansb", 1.4);
+  const sCamp = ajustarTamanoUnaLinea(campMayus, 190, 11, 10.5, medBoldCamp);
   lienzo.fuente("sansb", sCamp, colorTexto);
-  lienzo.texto(truncarLinea(campMayus, 195, sCamp, medBold), W - 24, 40, {
+  lienzo.texto(truncarLinea(campMayus, 195, sCamp, medBoldCamp), W - 24, 40, {
     alineacion: "r",
     espaciado: 1.4,
   });
@@ -287,10 +287,10 @@ function dibujarPaginaGrande(
   const yNombre = baseFoto + (pagina.etiquetaCategoria ? 44 : 28);
 
   if (pagina.etiquetaCategoria) {
-    const medBold = crearMedidor(lienzo, "sansb");
+    const medBoldEsp = crearMedidor(lienzo, "sansb", 1.4);
     lienzo.fuente("sansb", 11, paleta.price);
     lienzo.texto(
-      truncarLinea(pagina.etiquetaCategoria.toUpperCase(), W - 48, 11, medBold),
+      truncarLinea(pagina.etiquetaCategoria.toUpperCase(), W - 48, 11, medBoldEsp),
       24,
       yNombre - 24,
       { espaciado: 1.4 },
@@ -381,9 +381,10 @@ function dibujarPaginaDuo(
 
     let yy = y + (k === 0 ? 40 : 34);
     if (pagina.mostrarCategoria && prod.categoriaNombre) {
+      const medBoldCat = crearMedidor(lienzo, "sansb", 1);
       lienzo.fuente("sansb", 10.5, paleta.price);
       lienzo.texto(
-        truncarLinea(prod.categoriaNombre.toUpperCase(), tw0, 10.5, medBold),
+        truncarLinea(prod.categoriaNombre.toUpperCase(), tw0, 10.5, medBoldCat),
         tx0,
         yy,
         { espaciado: 1 },

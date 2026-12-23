@@ -83,10 +83,12 @@ export function resolverSuperficieMarca(brandColor: string): SuperficieMarca {
   };
 }
 
-export function crearMedidor(lienzo: Lienzo, fuente: NombreFuentePdf) {
+export const COLOR_BOTON_WA = oscurecerParaBlanco("#128c4a", 4.6);
+
+export function crearMedidor(lienzo: Lienzo, fuente: NombreFuentePdf, espaciado = 0) {
   return (texto: string, tamano: number) => {
     lienzo.fuente(fuente, tamano);
-    return lienzo.medirTexto(texto);
+    return lienzo.medirTexto(texto, espaciado);
   };
 }
 
@@ -129,7 +131,7 @@ export function dibujarPieComun(
     textoBase,
     maxNombreAncho,
     10.5,
-    crearMedidor(lienzo, opts.fuenteNormal),
+    crearMedidor(lienzo, opts.fuenteNormal, opts.espaciadoNombre ?? 0),
   );
   const numStr = opts.numeroDosDigitos
     ? String(numeroPagina).padStart(2, "0")

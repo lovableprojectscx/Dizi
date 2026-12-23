@@ -1,279 +1,185 @@
-import { describe, it, expect, vi, beforeAll, afterAll, beforeEach } from "vitest";
-import { urlToBase64, generateCatalogPdf } from "../CatalogPdfExport";
-import { supabase } from "@/lib/supabase";
+/**
+ * @file CatalogPdfExport.test.ts
+ * @description Pruebas unitarias de `CatalogPdfExportButton` y utilidades de `PdfCatalogoDialog` (F75 Parte 3).
+ *
+ * Nota de reemplazo de cobertura anterior:
+ * - Las 4 pruebas anteriores de `urlToBase64` fueron reemplazadas por `src/lib/pdf-catalogo/__tests__/fotos.test.ts`
+ *   (descarga CDN/Supabase, reintentos, abort, descargas compartidas y recorte en canvas).
+ * - La prueba anterior de `generateCatalogPdf` fue reemplazadas por `src/lib/pdf-catalogo/__tests__/datos.test.ts`,
+ *   `paginar.test.ts`, `estilos-p2.test.ts`, `arreglos-p3.test.ts` y las pruebas E2E `f75-p1-motor.spec.ts` /
+ *   `f75-p2-estilos.spec.ts` / `f75-p3-ventana.spec.ts`.
+ */
+
+import { describe, it, expect } from "vitest";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { CatalogPdfExportButton } from "../CatalogPdfExport";
+import {
+  contieneEmojis,
+  esErrorCargaModulo,
+  esNavegadorInternoSocial,
+} from "@/components/admin/PdfCatalogoDialog";
 import type { Store } from "@/lib/types";
 
-// Mock Supabase storage
-vi.mock("@/lib/supabase", () => {
-  const mockDownload = vi.fn();
+function makeStore(overrides: Partial<Store> = {}): Store {
   return {
-    supabase: {
-      storage: {
-        from: vi.fn(() => ({
-          download: mockDownload,
-        })),
+    id: "store-test-1",
+    slug: "zz-audit-unit",
+    name: "Luna Boutique",
+    phone: "51999888777",
+    countryIso: "PE",
+    plan: "pro",
+    planExpiresAt: new Date(Date.now() + 7 * 86400_000).toISOString(),
+    active: true,
+    createdAt: "2026-11-01T00:00:00Z",
+    whatsappClicks: 0,
+    categories: [{ id: "cat-1", name: "Vestidos", storeId: "store-test-1" }],
+    products: [
+      {
+        id: "prod-1",
+        name: "Vestido Lino",
+        price: 120,
+        visible: true,
+        categoryId: "cat-1",
+        image: "https://example.com/vestido.jpg",
       },
-    },
-  };
-});
+    ],
+    ...overrides,
+  } as Store;
+}
 
-// Mock jsPDF
-let pageCount = 1;
-const mockLink = vi.fn();
-const mockText = vi.fn();
-const mockAddPage = vi.fn().mockImplementation(() => {
-  pageCount++;
-});
-const mockSave = vi.fn();
-const mockSetPage = vi.fn();
-const mockGetNumberOfPages = vi.fn().mockImplementation(() => pageCount);
-const mockGetTextWidth = vi.fn(() => 20);
+describe("CatalogPdfExportButton (F75 Parte 3)", () => {
+  it("desactiva el botón y muestra aviso con 0 productos visibles en variante admin (Diseño)", () => {
+    const store = makeStore({ products: [] });
+    const html = renderToStaticMarkup(
+      createElement(CatalogPdfExportButton, { store, variant: "admin" }),
+    );
 
-vi.mock("jspdf", () => {
-  const jsPDFMock = vi.fn().mockImplementation(function (this: any) {
-    return {
-      setFont: vi.fn(),
-      setFontSize: vi.fn(),
-      setTextColor: vi.fn(),
-      setFillColor: vi.fn(),
-      setDrawColor: vi.fn(),
-      setLineWidth: vi.fn(),
-      rect: vi.fn(),
-      roundedRect: vi.fn(),
-      circle: vi.fn(),
-      triangle: vi.fn(),
-      line: vi.fn(),
-      text: mockText,
-      addImage: vi.fn(),
-      addPage: mockAddPage,
-      link: mockLink,
-      setPage: mockSetPage,
-      save: mockSave,
-      splitTextToSize: vi.fn((text) => [text]),
-      getTextWidth: mockGetTextWidth,
-      internal: {
-        getNumberOfPages: mockGetNumberOfPages,
-      },
-    };
+    expect(html).toContain('data-testid="btn-pdf-admin"');
+    expect(html).toContain("disabled");
+    expect(html).toContain('data-testid="pdf-zero-products-notice"');
+    expect(html).toContain("Agrega al menos 1 producto para crear tu PDF");
   });
 
-  return {
-    default: jsPDFMock,
-  };
-});
+  it("habilita el botón en variante admin (Diseño) cuando hay productos visibles sin mostrar aviso de 0", () => {
+    const store = makeStore();
+    const html = renderToStaticMarkup(
+      createElement(CatalogPdfExportButton, { store, variant: "admin" }),
+    );
 
-describe("CatalogPdfExport - urlToBase64 unit tests", () => {
-  let createdCanvases: any[] = [];
-  let canvasContext: any = null;
-  let mockWidth = 100;
-  let mockHeight = 100;
-  let shouldImageFail = false;
-
-  beforeAll(() => {
-    // Mock global fetch
-    globalThis.fetch = vi.fn();
-
-    // Mock URL.createObjectURL/revokeObjectURL
-    globalThis.URL.createObjectURL = vi.fn(() => "blob:mock-url");
-    globalThis.URL.revokeObjectURL = vi.fn();
-
-    // Mock Canvas and document
-    globalThis.document = {
-      createElement: vi.fn((tagName) => {
-        if (tagName === "canvas") {
-          canvasContext = {
-            beginPath: vi.fn(),
-            arc: vi.fn(),
-            closePath: vi.fn(),
-            clip: vi.fn(),
-            fillStyle: "",
-            fillRect: vi.fn(),
-            drawImage: vi.fn(),
-          };
-          const canvas = {
-            width: 0,
-            height: 0,
-            getContext: vi.fn(() => canvasContext),
-            toDataURL: vi.fn((format) => `data:${format};base64,mockedData`),
-          };
-          createdCanvases.push(canvas);
-          return canvas;
-        }
-        return {};
-      }),
-    } as any;
-
-    // Mock Image
-    globalThis.Image = class {
-      onload: () => void = () => {};
-      onerror: () => void = () => {};
-      _src: string = "";
-      width: number = mockWidth;
-      height: number = mockHeight;
-      crossOrigin: string = "";
-
-      set src(value: string) {
-        this._src = value;
-        this.width = mockWidth;
-        this.height = mockHeight;
-
-        setTimeout(() => {
-          if (shouldImageFail) {
-            this.onerror();
-          } else {
-            this.onload();
-          }
-        }, 0);
-      }
-
-      get src() {
-        return this._src;
-      }
-    } as any;
+    expect(html).toContain('data-testid="btn-pdf-admin"');
+    expect(html).not.toContain('data-testid="pdf-zero-products-notice"');
+    expect(html).toContain("Descargar PDF");
   });
 
-  beforeEach(() => {
-    vi.clearAllMocks();
-    mockLink.mockClear();
-    mockText.mockClear();
-    mockAddPage.mockClear();
-    mockSave.mockClear();
-    mockSetPage.mockClear();
-    mockGetNumberOfPages.mockClear();
-    mockGetTextWidth.mockClear();
-    pageCount = 1;
-
-    createdCanvases = [];
-    canvasContext = null;
-    mockWidth = 100;
-    mockHeight = 100;
-    shouldImageFail = false;
-  });
-
-  afterAll(() => {
-    vi.restoreAllMocks();
-  });
-
-  it("debe descargar imagen de Supabase Storage si la URL pertenece a Supabase", async () => {
-    const mockBlob = new Blob(["mock content"], { type: "image/jpeg" });
-    const mockStorage = supabase.storage.from("images") as any;
-    mockStorage.download.mockResolvedValueOnce({ data: mockBlob, error: null });
-
-    const supabaseUrl = "https://example.supabase.co/storage/v1/object/public/images/products/shoe.jpg";
-    const base64 = await urlToBase64(supabaseUrl);
-
-    expect(supabase.storage.from).toHaveBeenCalledWith("images");
-    expect(mockStorage.download).toHaveBeenCalledWith("products/shoe.jpg");
-    expect(base64).toContain("data:image/jpeg;base64,mockedData");
-  });
-
-  it("debe descargar imagen mediante fetch normal para URLs externas", async () => {
-    const mockBlob = new Blob(["mock external content"], { type: "image/jpeg" });
-    const mockFetch = vi.mocked(globalThis.fetch);
-    mockFetch.mockResolvedValueOnce({
-      ok: true,
-      blob: async () => mockBlob,
-    } as any);
-
-    const externalUrl = "https://images.unsplash.com/photo-123456?w=600";
-    const base64 = await urlToBase64(externalUrl);
-
-    expect(mockFetch).toHaveBeenCalledWith(externalUrl, { mode: "cors" });
-    expect(base64).toContain("data:image/jpeg;base64,mockedData");
-  });
-
-  it("debe retornar null si el fetch falla por CORS u otro error de red", async () => {
-    const mockFetch = vi.mocked(globalThis.fetch);
-    mockFetch.mockRejectedValue(new TypeError("Failed to fetch"));
-
-    const externalUrl = "https://images.unsplash.com/photo-123456?w=600";
-    const base64 = await urlToBase64(externalUrl);
-
-    expect(mockFetch).toHaveBeenCalled();
-    expect(base64).toBeNull();
-  });
-
-  it("debe aplicar recorte circular y exportar a PNG si isCircle es true", async () => {
-    const mockBlob = new Blob(["mock content"], { type: "image/png" });
-    const mockFetch = vi.mocked(globalThis.fetch);
-    mockFetch.mockResolvedValueOnce({
-      ok: true,
-      blob: async () => mockBlob,
-    } as any);
-
-    const externalUrl = "https://images.unsplash.com/photo-123456?w=600";
-    await urlToBase64(externalUrl, 1, 400, true);
-
-    const canvas = createdCanvases[0];
-    expect(canvas.toDataURL).toHaveBeenCalledWith("image/png");
-    expect(canvasContext.clip).toHaveBeenCalled();
-  });
-});
-
-describe("CatalogPdfExport - generateCatalogPdf integration tests", () => {
-  it("debe crear el catálogo PDF con índice interactivo y enlaces de WhatsApp", async () => {
-    const mockStore: Store = {
-      id: "store-123",
-      slug: "test-store",
-      name: "Grano & Miga",
-      phone: "51925176472",
-      countryCode: "PE",
-      logo: "https://example.com/logo.jpg",
-      plan: "pro",
-      active: true,
-      createdAt: new Date().toISOString(),
-      whatsappClicks: 0,
-      categories: [
-        { id: "cat-1", name: "Panes", storeId: "store-123" },
-        { id: "cat-2", name: "Pasteles", storeId: "store-123" },
-      ] as any,
+  it("desactiva btn-pdf en variante compact (Inicio) con 0 productos visibles", () => {
+    const store = makeStore({
       products: [
         {
-          id: "prod-1",
-          name: "Masa Madre",
-          price: 15,
-          visible: true,
+          id: "prod-hidden",
+          name: "Oculto",
+          price: 10,
+          visible: false,
           categoryId: "cat-1",
-          image: "https://example.com/pan.jpg",
-        },
+        } as unknown as Store["products"][number],
+      ],
+    });
+    const html = renderToStaticMarkup(
+      createElement(CatalogPdfExportButton, {
+        store,
+        variant: "compact",
+        label: "Catálogo PDF",
+      }),
+    );
+
+    expect(html).toContain('data-testid="btn-pdf"');
+    expect(html).toContain("disabled");
+    expect(html).toContain("Catálogo PDF");
+  });
+
+  it("V5: excluye productos de ejemplo (isSample) en compact y admin", () => {
+    const storeOnlySamples = makeStore({
+      products: [
         {
-          id: "prod-2",
-          name: "Croissant",
-          price: 8,
+          id: "sample-1",
+          name: "Producto Demo",
+          price: 50,
           visible: true,
-          categoryId: "cat-2",
-          image: "https://example.com/croissant.jpg",
-        },
-      ] as any,
-    };
+          isSample: true,
+          categoryId: "cat-1",
+        } as unknown as Store["products"][number],
+      ],
+    });
+    const htmlCompact = renderToStaticMarkup(
+      createElement(CatalogPdfExportButton, {
+        store: storeOnlySamples,
+        variant: "compact",
+        label: "Catálogo PDF",
+      }),
+    );
+    expect(htmlCompact).toMatch(/<button[^>]*disabled=""/);
 
-    const mockTheme = {
-      id: "moderno",
-      name: "Moderno",
-      desc: "Diseño elegante",
-      preview: {
-        bg: "#ffffff",
-        accent: "#4f46e5",
-        header: "#1f2937",
-        text: "#374151",
-        subtext: "#6b7280",
-        card: "#f3f4f6",
-      },
-    };
+    const htmlAdmin = renderToStaticMarkup(
+      createElement(CatalogPdfExportButton, {
+        store: storeOnlySamples,
+        variant: "admin",
+      }),
+    );
+    expect(htmlAdmin).toMatch(/<button[^>]*disabled=""/);
+    expect(htmlAdmin).toContain("Agrega al menos 1 producto para crear tu PDF");
+  });
 
-    // 2. Ejecutar la generación del catálogo
-    await generateCatalogPdf(mockStore, mockTheme as any);
+  it("no abre el diálogo al render inicial (carga diferida al tocar el botón)", () => {
+    const store = makeStore();
+    const html = renderToStaticMarkup(
+      createElement(CatalogPdfExportButton, { store, variant: "compact", label: "Catálogo PDF" }),
+    );
 
-    // Verificar que se haya llamado a addPage (para el índice y las categorías)
-    expect(mockAddPage).toHaveBeenCalled();
+    expect(html).not.toContain('data-testid="pdf-export-modal"');
+    expect(html).toContain('data-testid="btn-pdf"');
+  });
 
-    // Verificar que se haya llamado a setPage para volver a la página de índice (pág. 2)
-    expect(mockSetPage).toHaveBeenCalledWith(2);
+  it("mantiene variante catalog desactivada sin productos y habilitada con productos", () => {
+    const htmlEmpty = renderToStaticMarkup(
+      createElement(CatalogPdfExportButton, { store: makeStore({ products: [] }), variant: "catalog" }),
+    );
+    expect(htmlEmpty).toMatch(/<button[^>]*disabled=""/);
+    expect(htmlEmpty).toContain("PDF");
 
-    // Verificar que se hayan creado enlaces (para el índice y los botones "PEDIR" de WhatsApp)
-    expect(mockLink).toHaveBeenCalled();
+    const htmlWith = renderToStaticMarkup(
+      createElement(CatalogPdfExportButton, { store: makeStore(), variant: "catalog" }),
+    );
+    expect(htmlWith).not.toMatch(/<button[^>]*disabled=""/);
+  });
+});
 
-    // Verificar que se haya guardado el PDF con el nombre correcto
-    expect(mockSave).toHaveBeenCalledWith("Grano_&_Miga_catalogo_moderno.pdf");
+describe("Utilidades de PdfCatalogoDialog", () => {
+  it("detecta emojis sin falsos positivos en tildes, eñes ni moneda", () => {
+    expect(contieneEmojis("Nueva colección Perú · S/ 89")).toBe(false);
+    expect(contieneEmojis("Envíos a todo el país ✨")).toBe(true);
+    expect(contieneEmojis("Oferta 🔥")).toBe(true);
+  });
+
+  it("detecta navegadores internos de Instagram, Facebook y TikTok", () => {
+    expect(
+      esNavegadorInternoSocial(
+        "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0) AppleWebKit/605.1.15 Mobile/15E148 Instagram 310.0",
+      ),
+    ).toBe(true);
+    expect(esNavegadorInternoSocial("Mozilla/5.0 FBAN/FBIOS; FBAV/400.0")).toBe(true);
+    expect(esNavegadorInternoSocial("Mozilla/5.0 BytedanceWebview/d8a21c6 TikTok")).toBe(true);
+    expect(
+      esNavegadorInternoSocial(
+        "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/125.0.0.0 Mobile Safari/537.36",
+      ),
+    ).toBe(false);
+  });
+
+  it("detecta errores de carga de chunk tras un deploy nuevo", () => {
+    expect(
+      esErrorCargaModulo(new TypeError("Failed to fetch dynamically imported module: /assets/x.js")),
+    ).toBe(true);
+    expect(esErrorCargaModulo(new Error("ChunkLoadError: Loading chunk 12 failed"))).toBe(true);
+    expect(esErrorCargaModulo(new Error("Network error"))).toBe(false);
   });
 });

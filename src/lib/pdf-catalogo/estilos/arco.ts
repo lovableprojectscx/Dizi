@@ -186,7 +186,7 @@ export function dibujarPortadaArco(
 
   if (datos.frase) {
     const medJost = crearMedidor(lienzo, "jost");
-    const yFrase = yNombre + (lineasNombre.length - 1) * lh + 22;
+    const yFrase = yNombre + (lineasNombre.length - 1) * lh + 30;
     const resFrase = partirLineas(datos.frase, W - 56, lineasNombre.length === 1 ? 2 : 1, 14.5, medJost, 11);
     lienzo.fuente("jost", resFrase.tamano, paleta.sub);
     resFrase.lineas.forEach((linea, idx) => {
@@ -270,8 +270,9 @@ function dibujarPaginaGrande(
   const catLabel = pagina.etiquetaCategoria || pagina.encabezadoCategoria?.nombre || null;
   let z = 446;
   if (catLabel) {
+    const medJbCat = crearMedidor(lienzo, "jostb", 1.8);
     lienzo.fuente("jostb", 11, paleta.deep);
-    lienzo.texto(truncarLinea(catLabel.toUpperCase(), W - 64, 11, medJb), W / 2, 428, {
+    lienzo.texto(truncarLinea(catLabel.toUpperCase(), W - 64, 11, medJbCat), W / 2, 428, {
       alineacion: "c",
       espaciado: 1.8,
     });
@@ -355,8 +356,8 @@ function dibujarTarjetaArco(
 
   dibujarBadgeOferta(lienzo, paleta, prod.etiquetaOferta, x + 72, y + fotoH);
 
-  let z = y + fotoH + (prod.etiquetaOferta ? 26 : 20);
-  const medJb = crearMedidor(lienzo, "jostb");
+  let z = y + fotoH + (prod.etiquetaOferta ? 33 : 20);
+  const medJb = crearMedidor(lienzo, "jostb", 0.8);
   if (mostrarCat && prod.categoriaNombre) {
     lienzo.fuente("jostb", 10.5, paleta.deep);
     lienzo.texto(
@@ -365,7 +366,7 @@ function dibujarTarjetaArco(
       z - 3,
       { alineacion: "c", espaciado: 0.8 },
     );
-    z += 15;
+    z += 16;
   }
 
   const medIt = crearMedidor(lienzo, "italiana");
@@ -409,7 +410,7 @@ function dibujarTarjetaAncha(
   }
   dibujarBadgeOferta(lienzo, paleta, prod.etiquetaOferta, 88, y + 136);
 
-  const medJb = crearMedidor(lienzo, "jostb");
+  const medJb = crearMedidor(lienzo, "jostb", 0.8);
   if (mostrarCat && prod.categoriaNombre) {
     lienzo.fuente("jostb", 10.5, paleta.deep);
     lienzo.texto(truncarLinea(prod.categoriaNombre.toUpperCase(), 162, 10.5, medJb), 156, y + 25, {
