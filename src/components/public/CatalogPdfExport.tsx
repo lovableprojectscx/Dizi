@@ -162,7 +162,7 @@ export function CatalogPdfExportButton({
         </button>
       )}
 
-      {/* Plan Semilla o plan vencido: exactamente la ventana existente */}
+      {/* Tienda en semilla o plan vencido: exactamente la ventana existente */}
       {open &&
         isSemilla &&
         typeof document !== "undefined" &&
