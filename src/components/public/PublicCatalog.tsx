@@ -2272,6 +2272,12 @@ export function PublicCatalog({
         ? "col-span-2 w-full"
         : "col-span-2 sm:col-span-1"
       : "";
+  const shortLastCenteredCardClass =
+    shortLayout.mode === "last-centered"
+      ? isMockup
+        ? "col-span-2 w-[calc(50%-0.5rem)] justify-self-center"
+        : "col-span-2 w-[calc(50%-0.5rem)] justify-self-center sm:col-span-1 sm:w-full"
+      : "";
   const shortHorizontalSingleClass = isMockup
     ? "col-span-2 w-full"
     : "col-span-full w-full max-w-[420px] mx-auto";
@@ -6140,8 +6146,6 @@ export function PublicCatalog({
                   const fallback =
                     NO_IMAGE_PLACEHOLDER;
                   const isShortSingleHoriz = shortLayout.mode === "single-horizontal" && idx === 0;
-                  const isShortLastHoriz =
-                    shortLayout.mode === "last-horizontal" && idx === filtered.length - 1;
                   if (isShortSingleHoriz) {
                     return (
                       <ShortCatalogHorizontalCard
@@ -6164,28 +6168,11 @@ export function PublicCatalog({
                   }
                   return (
                     <React.Fragment key={p.id}>
-                      {isShortLastHoriz && (
-                        <ShortCatalogHorizontalCard
-                          product={p}
-                          store={store}
-                          variant="arch"
-                          photoAspect={photoAspect}
-                          fallbackRatio="3/4"
-                          formatPrice={formatPrice}
-                          onOpen={() => setViewingProduct(p)}
-                          onConsult={() => consultProduct(p.name)}
-                          cardRounded={cfg.cardRounded}
-                          cardBorder={cfg.cardBorder}
-                          cardShadow={cfg.cardShadow}
-                          className={shortHorizontalLastClass}
-                        />
-                      )}
-                      {isShortLastHoriz && isMockup ? null : (
                       <article
                         className={cn(
                           "flex flex-col items-center cursor-pointer group",
                           shortSingleCardClass,
-                          isShortLastHoriz && shortDesktopFallbackClass,
+                          idx === filtered.length - 1 && shortLastCenteredCardClass,
                         )}
                         onClick={() => setViewingProduct(p)}
                       >
@@ -6276,7 +6263,6 @@ export function PublicCatalog({
                         </div>
                       </div>
                     </article>
-                      )}
                     {shouldShowGridAd(filtered.length, effectivePlan, isMockup) && (idx === 4 || (filtered.length === 4 && idx === 3)) && (
                       <DiziNativeAdCard
                         layout="bloom"
