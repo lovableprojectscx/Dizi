@@ -189,6 +189,8 @@ export function PdfCatalogoDialog({ store, open, onOpenChange }: PdfCatalogoDial
   const onOpenChangeRef = useRef(onOpenChange);
   onOpenChangeRef.current = onOpenChange;
   const historyPushedRef = useRef(false);
+  // Opciones con las que se dibujó la portada guardada: evita mostrar en "Listo" la de otro estilo
+  const snapshotOpcionesRef = useRef<OpcionesPdf | null>(null);
 
   // Cargar preferencias guardadas al abrir la ventana
   useEffect(() => {
@@ -356,6 +358,7 @@ export function PdfCatalogoDialog({ store, open, onOpenChange }: PdfCatalogoDial
         if (!controller.signal.aborted) {
           try {
             setPreviewSnapshotUrl(canvas.toDataURL("image/jpeg", 0.9));
+            snapshotOpcionesRef.current = opcionesActivas;
           } catch {
             // ignore
           }
@@ -565,6 +568,26 @@ export function PdfCatalogoDialog({ store, open, onOpenChange }: PdfCatalogoDial
       fase: "fuentes",
     });
     setFase("creando");
+
+    // Si se tocó "Crear PDF" antes de terminar la vista previa, la portada guardada es de otra elección
+    if (snapshotOpcionesRef.current !== opcionesActivas) {
+      snapshotOpcionesRef.current = null;
+      setPreviewSnapshotUrl(null);
+      const lienzoPortada = document.createElement("canvas");
+      dibujarPortadaEnCanvas(store, opcionesActivas, lienzoPortada, {
+        signal: controller.signal,
+        fotos: fotosCacheRef.current,
+        escala: 1.5,
+      })
+        .then(() => {
+          if (controller.signal.aborted) return;
+          setPreviewSnapshotUrl(lienzoPortada.toDataURL("image/jpeg", 0.9));
+          snapshotOpcionesRef.current = opcionesActivas;
+        })
+        .catch(() => {
+          // Sin portada: se muestra el ícono; el PDF no depende de esto
+        });
+    }
 
     try {
       const res = await crearCatalogoPdf(store, opcionesActivas, {
@@ -943,6 +966,12 @@ export function PdfCatalogoDialog({ store, open, onOpenChange }: PdfCatalogoDial
                           </label>
                         </div>
                       </div>
+
+                      {estilo === "revista" && datosActivos.fotoPortada && (
+                        <p data-testid="pdf-color-hint" className="text-[11px] text-muted-foreground">
+                          En Revista, el color se ve en las páginas de adentro
+                        </p>
+                      )}
 
                       {/* Foto de portada (solo productos reales de construirDatosPdf: V5) */}
                       {productosConFoto.length > 0 && (

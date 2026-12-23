@@ -2,7 +2,7 @@ import { test, expect, type Page } from "@playwright/test";
 import fs from "node:fs";
 import path from "node:path";
 import sharp from "sharp";
-import { auditarPdf, renderizarPdfConPdfium } from "./helpers/pdf-audit";
+import { auditarPdf, compararImagenesPng, renderizarPdfConPdfium } from "./helpers/pdf-audit";
 
 const SUPA_HOST = "zkqzdwxjthjdjchimmds.supabase.co";
 const USER_ID = "00000000-0000-4000-8000-00000000f75c";
@@ -578,5 +578,126 @@ test.describe("F75 Parte 3 · Correcciones V1 a V6", () => {
     await page.getByTestId("pdf-generate-btn").click();
     await expect(page.getByTestId("pdf-state-listo")).toBeVisible({ timeout: 25000 });
     await saveShot(page, "oscuro-listo-390.png");
+  });
+
+  test("R1: Tocar Postal y crear a los 0, 100 y 300 ms → Listo muestra la portada de Postal (no Revista)", async ({
+    page,
+  }) => {
+    test.setTimeout(90000);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await setupAdmin(page, 4);
+    await page.goto("/admin/dashboard", { waitUntil: "networkidle" });
+
+    // Obtener portada de referencia de Postal esperando a que termine su vista previa normal
+    await page.getByTestId("btn-pdf").click();
+    await expect(page.getByTestId("pdf-preview-skeleton")).toHaveCount(0, { timeout: 10000 });
+    await page.getByTestId("pdf-style-postal").click();
+    await page.waitForTimeout(450);
+    await expect(page.getByTestId("pdf-preview-skeleton")).toHaveCount(0, { timeout: 10000 });
+    const refPostalDataUrl = await page
+      .getByTestId("pdf-preview-canvas")
+      .evaluate((c) => (c as HTMLCanvasElement).toDataURL("image/png"));
+    const refPostalPng = Buffer.from(refPostalDataUrl.split(",")[1], "base64");
+
+    // Volver a Revista para empezar desde Revista en cada intento
+    await page.getByTestId("pdf-style-revista").click();
+    await page.waitForTimeout(450);
+    await expect(page.getByTestId("pdf-preview-skeleton")).toHaveCount(0, { timeout: 10000 });
+    await page.getByTestId("pdf-export-modal").getByRole("button", { name: "Cerrar" }).click();
+
+    for (const delayMs of [0, 100, 300]) {
+      await page.getByTestId("btn-pdf").click();
+      await expect(page.getByTestId("pdf-preview-skeleton")).toHaveCount(0, { timeout: 10000 });
+      await expect(page.getByTestId("pdf-style-revista")).toHaveAttribute("aria-checked", "true");
+
+      await page.getByTestId("pdf-style-postal").click();
+      if (delayMs > 0) {
+        await page.waitForTimeout(delayMs);
+      }
+      await page.getByTestId("pdf-generate-btn").click();
+      await expect(page.getByTestId("pdf-state-listo")).toBeVisible({ timeout: 25000 });
+      await expect(page.getByTestId("pdf-ready-cover")).toBeVisible({ timeout: 10000 });
+
+      const readySrc = await page.getByTestId("pdf-ready-cover").getAttribute("src");
+      expect(readySrc).toBeTruthy();
+      const readyPng = await sharp(Buffer.from(readySrc!.split(",")[1], "base64")).png().toBuffer();
+      const cmp = await compararImagenesPng(refPostalPng, readyPng);
+      console.log(`[R1 Postal delay=${delayMs}ms] maePct=${cmp.maePct.toFixed(2)}%`);
+      expect(cmp.maePct, `Postal delay=${delayMs}ms debe coincidir con referencia Postal`).toBeLessThan(3);
+
+      // Restablecer a Revista antes del siguiente delay
+      await page.getByTestId("pdf-change-style-btn").click();
+      await page.getByTestId("pdf-style-revista").click();
+      await page.waitForTimeout(450);
+      await expect(page.getByTestId("pdf-preview-skeleton")).toHaveCount(0, { timeout: 10000 });
+      await page.getByTestId("pdf-export-modal").getByRole("button", { name: "Cerrar" }).click();
+    }
+  });
+
+  test("R1b: Cambiar solo el color en Bloques y crear de inmediato → Listo muestra Bloques con el color nuevo", async ({
+    page,
+  }) => {
+    test.setTimeout(60000);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await setupAdmin(page, 4);
+    await page.goto("/admin/dashboard", { waitUntil: "networkidle" });
+
+    // Referencia de Bloques con color rojo (#b91c1c)
+    await page.getByTestId("btn-pdf").click();
+    await expect(page.getByTestId("pdf-preview-skeleton")).toHaveCount(0, { timeout: 10000 });
+    await page.getByTestId("pdf-style-bloques").click();
+    await page.waitForTimeout(450);
+    await expect(page.getByTestId("pdf-preview-skeleton")).toHaveCount(0, { timeout: 10000 });
+    await page.getByTestId("pdf-personalizar-toggle").click();
+    await page.getByTestId("pdf-color-b91c1c").click();
+    await page.waitForTimeout(450);
+    await expect(page.getByTestId("pdf-preview-skeleton")).toHaveCount(0, { timeout: 10000 });
+    const refBloquesRojoUrl = await page
+      .getByTestId("pdf-preview-canvas")
+      .evaluate((c) => (c as HTMLCanvasElement).toDataURL("image/png"));
+    const refBloquesRojoPng = Buffer.from(refBloquesRojoUrl.split(",")[1], "base64");
+
+    // Volver al color de la tienda y esperar a que termine la vista previa
+    await page.getByTestId("pdf-color-store").click();
+    await page.waitForTimeout(450);
+    await expect(page.getByTestId("pdf-preview-skeleton")).toHaveCount(0, { timeout: 10000 });
+
+    // Ahora cambiar a rojo (#b91c1c) y tocar Crear PDF inmediatamente (0 ms)
+    await page.getByTestId("pdf-color-b91c1c").click();
+    await page.getByTestId("pdf-generate-btn").click();
+    await expect(page.getByTestId("pdf-state-listo")).toBeVisible({ timeout: 25000 });
+    await expect(page.getByTestId("pdf-ready-cover")).toBeVisible({ timeout: 10000 });
+
+    const readySrc = await page.getByTestId("pdf-ready-cover").getAttribute("src");
+    expect(readySrc).toBeTruthy();
+    const readyPng = await sharp(Buffer.from(readySrc!.split(",")[1], "base64")).png().toBuffer();
+    const cmp = await compararImagenesPng(refBloquesRojoPng, readyPng);
+    console.log(`[R1b Bloques color=#b91c1c] maePct=${cmp.maePct.toFixed(2)}%`);
+    expect(cmp.maePct, "Bloques con color nuevo debe coincidir con referencia").toBeLessThan(3);
+  });
+
+  test("R2: Aviso de color aparece en Revista con foto y NO en los otros 4 estilos", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await setupAdmin(page, 4);
+    await page.goto("/admin/dashboard", { waitUntil: "networkidle" });
+
+    await page.getByTestId("btn-pdf").click();
+    await expect(page.getByTestId("pdf-preview-skeleton")).toHaveCount(0, { timeout: 10000 });
+
+    // Revista (con foto) → aviso visible
+    await page.getByTestId("pdf-personalizar-toggle").click();
+    await expect(page.getByTestId("pdf-color-hint")).toHaveText(
+      "En Revista, el color se ve en las páginas de adentro",
+    );
+
+    // En los otros 4 estilos → aviso NO aparece
+    for (const estilo of ["arco", "bloques", "postal", "vitrina"] as const) {
+      await page.getByTestId("pdf-personalizar-toggle").click();
+      await page.getByTestId(`pdf-style-${estilo}`).click();
+      await page.getByTestId("pdf-personalizar-toggle").click();
+      await expect(page.getByTestId("pdf-color-hint")).toHaveCount(0);
+    }
   });
 });
