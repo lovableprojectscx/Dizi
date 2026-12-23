@@ -22,6 +22,7 @@ import type {
   ProductoPdf,
 } from "../tipos";
 import {
+  COLOR_BOTON_WA,
   crearMedidor,
   dibujarCierreVendedoresComun,
   dibujarEtiquetaOfertaComun,
@@ -68,7 +69,7 @@ export function construirPaletaVitrina(brandColor: string): PaletaVitrina {
   const verCategorias = legible(brandColor, bg, 4.6);
   const tag = "#ffd34d";
   const tagText = legible("#3a2200", tag, 7);
-  const wa = "#128c4a";
+  const wa = COLOR_BOTON_WA;
   const waText = "#ffffff";
 
   const { brand, onBrand, circuloClaro, circuloOscuro, brandMuyClaro } =
@@ -341,10 +342,10 @@ function dibujarPaginaGrande(
 
   const y = y0 + 8 + ih + (pagina.etiquetaCategoria ? 46 : 32);
   if (pagina.etiquetaCategoria) {
-    const medBold = crearMedidor(lienzo, "outfitb");
+    const medBoldEsp = crearMedidor(lienzo, "outfitb", 0.6);
     lienzo.fuente("outfitb", 11, paleta.price);
     lienzo.texto(
-      truncarLinea(pagina.etiquetaCategoria.toUpperCase(), W - 76, 11, medBold),
+      truncarLinea(pagina.etiquetaCategoria.toUpperCase(), W - 76, 11, medBoldEsp),
       36,
       y - 24,
       { espaciado: 0.6 },
@@ -446,9 +447,10 @@ function dibujarPaginaDuo(
     const medBold = crearMedidor(lienzo, "outfitb");
     let yNom = y + ih + 20;
     if (pagina.mostrarCategoria) {
+      const medBoldEsp = crearMedidor(lienzo, "outfitb", 0.6);
       lienzo.fuente("outfitb", 10.5, paleta.price);
       lienzo.texto(
-        truncarLinea(prod.categoriaNombre.toUpperCase(), ww - 36, 10.5, medBold),
+        truncarLinea(prod.categoriaNombre.toUpperCase(), ww - 36, 10.5, medBoldEsp),
         m + 18,
         y + ih + 14,
         { espaciado: 0.6 },
@@ -524,9 +526,10 @@ function dibujarPaginaTrio(
 
     const medBold = crearMedidor(lienzo, "outfitb");
     if (pagina.mostrarCategoria) {
+      const medBoldEsp = crearMedidor(lienzo, "outfitb", 0.5);
       lienzo.fuente("outfitb", 10.5, paleta.price);
       lienzo.texto(
-        truncarLinea(prod.categoriaNombre.toUpperCase(), wTxt, 10.5, medBold),
+        truncarLinea(prod.categoriaNombre.toUpperCase(), wTxt, 10.5, medBoldEsp),
         x0,
         y + 24,
         { espaciado: 0.5 },

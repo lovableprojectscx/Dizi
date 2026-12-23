@@ -285,7 +285,7 @@ function dibujarPaginaGrande(
   const catLabel = pagina.etiquetaCategoria || pagina.encabezadoCategoria?.nombre || null;
   let z = 486;
   if (catLabel) {
-    const medBold = crearMedidor(lienzo, "sansb");
+    const medBold = crearMedidor(lienzo, "sansb", 1.4);
     lienzo.fuente("sansb", 11, paleta.acentoSobreNegro);
     lienzo.texto(truncarLinea(catLabel.toUpperCase(), W - 40, 11, medBold), 20, 463, {
       espaciado: 1.4,
@@ -379,8 +379,9 @@ function dibujarPaginaTrio(
 
     let z = y + 32;
     if (pagina.mostrarCategoria && prod.categoriaNombre) {
+      const medBoldCat = crearMedidor(lienzo, "sansb", 0.8);
       lienzo.fuente("sansb", 10.5, tc);
-      lienzo.texto(truncarLinea(prod.categoriaNombre.toUpperCase(), wTexto - 26, 10.5, medBold), xTexto + 14, y + 21, {
+      lienzo.texto(truncarLinea(prod.categoriaNombre.toUpperCase(), wTexto - 26, 10.5, medBoldCat), xTexto + 14, y + 21, {
         espaciado: 0.8,
       });
       z = y + 44;

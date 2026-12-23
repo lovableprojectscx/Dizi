@@ -100,6 +100,14 @@ export interface EnlaceExtraido {
   destPagina?: number;
 }
 
+export interface CajaFoto {
+  pagina: number;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
 export interface ReporteAuditoriaPdf {
   paginas: number;
   textoCompleto: string;
@@ -110,7 +118,20 @@ export interface ReporteAuditoriaPdf {
   streamsConUndefined: number;
   textosFueraDePagina: CajaTexto[];
   solapesTexto: Array<{ pagina: number; a: CajaTexto; b: CajaTexto }>;
+  fotos: CajaFoto[];
+  textosSobreFotos: Array<{ pagina: number; texto: CajaTexto; foto: CajaFoto }>;
   qrUrl: string | null;
+}
+
+function multiplicarMatrices(m1: number[], m2: number[]): number[] {
+  return [
+    m1[0] * m2[0] + m1[2] * m2[1],
+    m1[1] * m2[0] + m1[3] * m2[1],
+    m1[0] * m2[2] + m1[2] * m2[3],
+    m1[1] * m2[2] + m1[3] * m2[3],
+    m1[0] * m2[4] + m1[2] * m2[5] + m1[4],
+    m1[1] * m2[4] + m1[3] * m2[5] + m1[5],
+  ];
 }
 
 /**
@@ -186,6 +207,8 @@ export async function auditarPdf(
   const enlaces: EnlaceExtraido[] = [];
   const textosFueraDePagina: CajaTexto[] = [];
   const solapesTexto: Array<{ pagina: number; a: CajaTexto; b: CajaTexto }> = [];
+  const fotos: CajaFoto[] = [];
+  const textosSobreFotos: Array<{ pagina: number; texto: CajaTexto; foto: CajaFoto }> = [];
 
   for (let p = 1; p <= numPages; p++) {
     const page = await doc.getPage(p);
@@ -280,6 +303,59 @@ export async function auditarPdf(
       }
     }
 
+    // A3: Extraer bounding boxes de fotos (paintImageXObject / paintInlineImageXObject) y detectar textos encima
+    const opList = await page.getOperatorList();
+    const OPS = pdfjsLib.OPS;
+    const pilaCtm: number[][] = [];
+    let ctm = [1, 0, 0, 1, 0, 0];
+    const fotosPagina: CajaFoto[] = [];
+    for (let idx = 0; idx < opList.fnArray.length; idx++) {
+      const fn = opList.fnArray[idx];
+      const args = opList.argsArray[idx];
+      if (fn === OPS.save) {
+        pilaCtm.push([...ctm]);
+      } else if (fn === OPS.restore) {
+        ctm = pilaCtm.pop() ?? [1, 0, 0, 1, 0, 0];
+      } else if (fn === OPS.transform && Array.isArray(args) && args.length === 6) {
+        ctm = multiplicarMatrices(ctm, args as number[]);
+      } else if (
+        fn === OPS.paintImageXObject ||
+        fn === OPS.paintInlineImageXObject ||
+        fn === OPS.paintImageXObjectRepeat
+      ) {
+        // Un XObject de imagen en PDF ocupa [0,0]..[1,1] en espacio de usuario transformado por ctm
+        const pts: Array<[number, number]> = [
+          [ctm[4], ph - ctm[5]],
+          [ctm[0] + ctm[4], ph - (ctm[1] + ctm[5])],
+          [ctm[2] + ctm[4], ph - (ctm[3] + ctm[5])],
+          [ctm[0] + ctm[2] + ctm[4], ph - (ctm[1] + ctm[3] + ctm[5])],
+        ];
+        const xs = pts.map((pt) => pt[0]);
+        const ys = pts.map((pt) => pt[1]);
+        const fx = Math.min(...xs);
+        const fy = Math.min(...ys);
+        const fw = Math.max(...xs) - fx;
+        const fh = Math.max(...ys) - fy;
+        // Ignorar imágenes minúsculas (iconos) o el QR del cierre
+        if (fw >= 40 && fh >= 40) {
+          const cf: CajaFoto = { pagina: p, x: fx, y: fy, w: fw, h: fh };
+          fotosPagina.push(cf);
+          fotos.push(cf);
+        }
+      }
+    }
+
+    for (const item of cajas) {
+      const t = item.caja;
+      for (const f of fotosPagina) {
+        const ox = Math.min(t.x + t.w, f.x + f.w) - Math.max(t.x, f.x);
+        const oy = Math.min(t.y + t.h, f.y + f.h) - Math.max(t.y, f.y);
+        if (ox > 2 && oy > 2) {
+          textosSobreFotos.push({ pagina: p, texto: t, foto: f });
+        }
+      }
+    }
+
     // Extraer enlaces (externos URL e internos GoTo)
     const annotations = await page.getAnnotations();
     for (const ann of annotations as Array<{
@@ -331,6 +407,8 @@ export async function auditarPdf(
     streamsConUndefined: streamReport.streamsConUndefined,
     textosFueraDePagina,
     solapesTexto,
+    fotos,
+    textosSobreFotos,
     qrUrl,
   };
 }

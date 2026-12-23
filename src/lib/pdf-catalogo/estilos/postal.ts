@@ -20,6 +20,7 @@ import type {
   ProductoPdf,
 } from "../tipos";
 import {
+  COLOR_BOTON_WA,
   crearMedidor,
   dibujarCierreVendedoresComun,
   dibujarLineaMayorComun,
@@ -53,7 +54,7 @@ export function construirPaletaPostal(brandColor: string): PaletaPostal {
   const sub = legible("#6f5a58", bg, 4.6);
   const amarillo = "#ffd564";
   const sobreAmarillo = "#3a2200";
-  const wa = oscurecerParaBlanco("#128c4a", 4.6);
+  const wa = COLOR_BOTON_WA;
   const waText = "#ffffff";
   const cardAnchaBg = mezclar(bg, "#ffffff", 0.6);
   const lineaPunteada = mezclar(dp, bg, 0.4);
@@ -186,31 +187,50 @@ function dibujarStickerPrecio(
       return;
     }
 
+    const medBold = crearMedidor(lienzo, "outfitb");
+    const medOut = crearMedidor(lienzo, "outfitm");
+
+    // A5: ajustar radio o tamaño para que ni el precio ni el precio tachado ("S/ 14,500") salgan del sticker
+    let rrEf = rr;
+    if (prod.precioOriginalTexto) {
+      const wOrigMin = medOut(prod.precioOriginalTexto, 9.5);
+      if (wOrigMin > rrEf * 1.48) {
+        rrEf = Math.min(rr + 6, Math.ceil(wOrigMin / 1.48));
+      }
+    }
+    const maxWPrecio = rrEf * 1.56;
+    const maxWOrig = rrEf * 1.48;
+
     const puntas = 16;
     const pts: Array<[number, number]> = [];
     for (let i = 0; i < puntas * 2; i++) {
       const a = (i * Math.PI) / puntas;
-      const q = i % 2 ? rr : rr * 1.13;
+      const q = i % 2 ? rrEf : rrEf * 1.13;
       pts.push([cx + Math.cos(a) * q, cy + Math.sin(a) * q]);
     }
     lienzo.poligono(pts, paleta.dp);
 
-    const medBold = crearMedidor(lienzo, "outfitb");
-    const sPr = ajustarTamanoUnaLinea(prod.precioTexto, rr * 1.62, rr * 0.6, 10.5, medBold);
+    const sPr = ajustarTamanoUnaLinea(prod.precioTexto, maxWPrecio, rrEf * 0.58, 9.5, medBold);
     lienzo.fuente("outfitb", sPr, paleta.onDp);
-    lienzo.texto(prod.precioTexto, cx, cy + (prod.precioOriginalTexto ? 0 : rr * 0.2), {
+    lienzo.texto(prod.precioTexto, cx, cy + (prod.precioOriginalTexto ? 0 : rrEf * 0.2), {
       alineacion: "c",
     });
 
     if (prod.precioOriginalTexto) {
-      const sOrig = Math.max(10.5, rr * 0.3);
+      const sOrig = ajustarTamanoUnaLinea(
+        prod.precioOriginalTexto,
+        maxWOrig,
+        Math.max(10.5, rrEf * 0.3),
+        8.5,
+        medOut,
+      );
       lienzo.fuente("outfitm", sOrig, paleta.onDp);
-      const w2 = lienzo.texto(prod.precioOriginalTexto, cx, cy + rr * 0.44, { alineacion: "c" });
+      const w2 = lienzo.texto(prod.precioOriginalTexto, cx, cy + rrEf * 0.42, { alineacion: "c" });
       lienzo.linea(
         cx - w2 / 2 - 1,
-        cy + rr * 0.44 - sOrig * 0.3,
+        cy + rrEf * 0.42 - sOrig * 0.3,
         cx + w2 / 2 + 1,
-        cy + rr * 0.44 - sOrig * 0.3,
+        cy + rrEf * 0.42 - sOrig * 0.3,
         paleta.onDp,
         0.8,
       );
@@ -375,7 +395,7 @@ function dibujarPaginaGrande(
   const catLabel = pagina.etiquetaCategoria || pagina.encabezadoCategoria?.nombre || null;
   let z = 436;
   if (catLabel) {
-    const medBold = crearMedidor(lienzo, "outfitb");
+    const medBold = crearMedidor(lienzo, "outfitb", 1.5);
     lienzo.fuente("outfitb", 11, paleta.dp);
     lienzo.texto(truncarLinea(catLabel.toUpperCase(), W - 64, 11, medBold), W / 2, 410, {
       alineacion: "c",
@@ -447,7 +467,7 @@ function dibujarTarjetaPostal(
   dibujarPolaroid(lienzo, paleta, foto, x, y + 86, 140, colIdx ? 2.2 : -2.2, 14, prod.nombre);
 
   let z = y + 186;
-  const medBold = crearMedidor(lienzo, "outfitb");
+  const medBold = crearMedidor(lienzo, "outfitb", 0.7);
   if (mostrarCat && prod.categoriaNombre) {
     lienzo.fuente("outfitb", 10.5, paleta.dp);
     lienzo.texto(truncarLinea(prod.categoriaNombre.toUpperCase(), 148, 10.5, medBold), x, z - 3, {
@@ -496,7 +516,7 @@ function dibujarTarjetaAncha(
   dibujarPolaroid(lienzo, paleta, foto, 86, y + 74, 116, -3, 0, prod.nombre);
   dibujarCintaOferta(lienzo, paleta, prod.etiquetaOferta, 46, y + 30, 11.5, -6);
 
-  const medBold = crearMedidor(lienzo, "outfitb");
+  const medBold = crearMedidor(lienzo, "outfitb", 0.8);
   if (mostrarCat && prod.categoriaNombre) {
     lienzo.fuente("outfitb", 10.5, paleta.dp);
     lienzo.texto(truncarLinea(prod.categoriaNombre.toUpperCase(), 166, 10.5, medBold), 160, y + 23, {
