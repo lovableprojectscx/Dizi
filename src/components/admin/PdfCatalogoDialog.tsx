@@ -109,26 +109,28 @@ function nombreEstilo(id: EstiloPdf): string {
 }
 
 export function PdfCatalogoDialog({ store, open, onOpenChange }: PdfCatalogoDialogProps) {
+  // Datos base para conocer el estilo sugerido, defaults y lista exacta de productos elegibles (V5)
+  const datosBase = useMemo(() => construirDatosPdf(store, {}), [store]);
+
+  // V5: lista de fotos de portada sale de construirDatosPdf (excluye ejemplos, ocultos y exceso del plan)
   const productosConFoto = useMemo(() => {
     const vistos = new Set<string>();
     const lista = [];
-    for (const p of store.products || []) {
-      if (!p.visible || typeof p.image !== "string") continue;
-      const url = p.image.trim();
+    for (const p of datosBase.productos) {
+      if (!p.imagen) continue;
+      const url = p.imagen.trim();
       if (!url || vistos.has(url)) continue;
       vistos.add(url);
       lista.push(p);
     }
     return lista;
-  }, [store.products]);
+  }, [datosBase.productos]);
 
   const fotosValidasSet = useMemo(
-    () => new Set(productosConFoto.map((p) => p.image!.trim())),
+    () => new Set(productosConFoto.map((p) => p.imagen!.trim())),
     [productosConFoto],
   );
 
-  // Datos base para conocer el estilo sugerido y defaults de la tienda
-  const datosBase = useMemo(() => construirDatosPdf(store, {}), [store]);
   const colorTiendaHex = useMemo(
     () => normalizarHex(store.brandColor).toLowerCase(),
     [store.brandColor],
@@ -147,6 +149,7 @@ export function PdfCatalogoDialog({ store, open, onOpenChange }: PdfCatalogoDial
   const [personalizarAbierto, setPersonalizarAbierto] = useState(false);
   const [limiteFotosVisibles, setLimiteFotosVisibles] = useState(12);
   const [cargandoPreview, setCargandoPreview] = useState(true);
+  const [previewSnapshotUrl, setPreviewSnapshotUrl] = useState<string | null>(null);
   const [avance, setAvance] = useState<AvancePdf>({ actual: 0, total: 1, fase: "fuentes" });
   const [resultadoPendiente, setResultadoPendiente] = useState<ResultadoPdf | null>(null);
   const [resultadoListo, setResultadoListo] = useState<ResultadoPdf | null>(null);
@@ -180,6 +183,11 @@ export function PdfCatalogoDialog({ store, open, onOpenChange }: PdfCatalogoDial
   const primerRenderPreviewRef = useRef(true);
   const objectUrlsRef = useRef<Set<string>>(new Set());
   const inicializadoStoreRef = useRef<string | null>(null);
+  const faseRef = useRef<FaseVentana>(fase);
+  faseRef.current = fase;
+  const onOpenChangeRef = useRef(onOpenChange);
+  onOpenChangeRef.current = onOpenChange;
+  const historyPushedRef = useRef(false);
 
   // Cargar preferencias guardadas al abrir la ventana
   useEffect(() => {
@@ -210,6 +218,7 @@ export function PdfCatalogoDialog({ store, open, onOpenChange }: PdfCatalogoDial
     generandoRef.current = false;
     inicializadoStoreRef.current = null;
     setFase("elegir");
+    setPreviewSnapshotUrl(null);
     setResultadoPendiente(null);
     setResultadoListo(null);
     setArchivoPdfListo(null);
@@ -344,6 +353,11 @@ export function PdfCatalogoDialog({ store, open, onOpenChange }: PdfCatalogoDial
           escala: 1.5,
         });
         if (!controller.signal.aborted) {
+          try {
+            setPreviewSnapshotUrl(canvas.toDataURL("image/jpeg", 0.9));
+          } catch {
+            // ignore
+          }
           setCargandoPreview(false);
           // Ahora dibujar las 5 miniaturas una por una
           const miniCtrl = new AbortController();
@@ -364,27 +378,59 @@ export function PdfCatalogoDialog({ store, open, onOpenChange }: PdfCatalogoDial
     };
   }, [open, fase, store, opcionesActivas, dibujarMiniaturasSecuencial]);
 
-  // Botón "Atrás" del navegador cancela durante "creando"
+  // V1: Una sola entrada en el historial por ventana abierta, conservando el estado de TanStack Router.
+  // - En Creando: "Atrás" cancela y vuelve a Elegir (re-empuja la guardia).
+  // - En Elegir / Faltan / Listo / Error: "Atrás" cierra la ventana y se queda en la misma página.
+  // - Al cerrar por X / Escape / fuera: retira la entrada con history.back() para dejar el historial limpio.
   useEffect(() => {
-    if (!open || fase !== "creando") return;
-    const markerState = { diziPdfCreando: true };
-    try {
-      window.history.pushState(markerState, "");
-    } catch {
-      // ignore en entornos restringidos
-    }
-    const handlePopState = () => {
-      if (genAbortRef.current) {
-        genAbortRef.current.abort();
+    if (typeof window === "undefined") return;
+
+    const pushGuardEntry = () => {
+      try {
+        const prev =
+          window.history.state && typeof window.history.state === "object"
+            ? (window.history.state as Record<string, unknown>)
+            : {};
+        window.history.pushState({ ...prev, __diziPdfDialog: true }, "");
+        historyPushedRef.current = true;
+      } catch {
+        historyPushedRef.current = false;
       }
-      generandoRef.current = false;
-      setFase("elegir");
     };
+
+    if (!open) {
+      if (historyPushedRef.current) {
+        historyPushedRef.current = false;
+        try {
+          window.history.back();
+        } catch {
+          // ignore
+        }
+      }
+      return;
+    }
+
+    if (!historyPushedRef.current) {
+      pushGuardEntry();
+    }
+
+    const handlePopState = () => {
+      if (faseRef.current === "creando") {
+        genAbortRef.current?.abort();
+        generandoRef.current = false;
+        setFase("elegir");
+        pushGuardEntry();
+        return;
+      }
+      historyPushedRef.current = false;
+      onOpenChangeRef.current(false);
+    };
+
     window.addEventListener("popstate", handlePopState);
     return () => {
       window.removeEventListener("popstate", handlePopState);
     };
-  }, [open, fase]);
+  }, [open]);
 
   const handleSeleccionarEstilo = (nuevo: EstiloPdf) => {
     setEstilo(nuevo);
@@ -709,95 +755,108 @@ export function PdfCatalogoDialog({ store, open, onOpenChange }: PdfCatalogoDial
           {/* ESTADO 1: ELEGIR */}
           {fase === "elegir" && (
             <>
-              <div className="flex-1 overflow-y-auto px-4 py-3 sm:px-5 sm:py-4 space-y-3">
-                {/* Vista previa grande fija en proporción 9:16 */}
-                <div className="flex flex-col items-center">
-                  <div
-                    data-testid="pdf-preview-container"
-                    className="relative w-[132px] sm:w-[162px] aspect-[9/16] rounded-xl overflow-hidden border border-border shadow-md bg-muted"
-                  >
-                    <canvas
-                      ref={previewCanvasRef}
-                      data-testid="pdf-preview-canvas"
-                      aria-label={`Vista previa de portada estilo ${nombreEstilo(estilo)}`}
-                      className={cn(
-                        "block w-full h-full object-cover transition-opacity duration-150 motion-reduce:transition-none",
-                        cargandoPreview ? "opacity-0" : "opacity-100",
-                      )}
-                    />
-                    {cargandoPreview && (
-                      <div
-                        data-testid="pdf-preview-skeleton"
-                        aria-hidden="true"
-                        className="absolute inset-0 bg-muted animate-pulse motion-reduce:animate-none"
-                      />
+              {/* V2: Vista previa fija arriba — grande cuando Personalizar está cerrado (~192px en 390×844),
+                  compacta (~92px) y siempre visible cuando Personalizar está abierto */}
+              <div
+                className={cn(
+                  "shrink-0 flex flex-col items-center px-4 sm:px-5 bg-muted/25 border-b border-border/50 transition-all duration-200 motion-reduce:transition-none",
+                  personalizarAbierto ? "py-2" : "py-2.5 sm:py-3",
+                )}
+              >
+                <div
+                  data-testid="pdf-preview-container"
+                  className={cn(
+                    "relative aspect-[9/16] rounded-xl overflow-hidden border border-border shadow-md bg-muted transition-[width] duration-200 motion-reduce:transition-none",
+                    personalizarAbierto
+                      ? "w-[92px] [@media(max-height:540px)]:w-[64px]"
+                      : "w-[132px] [@media(min-height:720px)]:w-[192px] sm:w-[195px]",
+                  )}
+                >
+                  <canvas
+                    ref={previewCanvasRef}
+                    data-testid="pdf-preview-canvas"
+                    aria-label={`Vista previa de portada estilo ${nombreEstilo(estilo)}`}
+                    className={cn(
+                      "block w-full h-full object-cover transition-opacity duration-150 motion-reduce:transition-none",
+                      cargandoPreview ? "opacity-0" : "opacity-100",
                     )}
-                  </div>
-                  {mostrarSugerenciaRubro && (
-                    <p
-                      data-testid="pdf-style-recommendation"
-                      className="mt-1.5 text-[11px] font-medium text-muted-foreground"
-                    >
-                      {nombreEstilo(datosBase.estiloSugerido)} va con tu rubro
-                    </p>
+                  />
+                  {cargandoPreview && (
+                    <div
+                      data-testid="pdf-preview-skeleton"
+                      aria-hidden="true"
+                      className="absolute inset-0 bg-muted animate-pulse motion-reduce:animate-none"
+                    />
                   )}
                 </div>
-
-                {/* Fila de 5 estilos con portadas reales */}
-                <div>
-                  <div
-                    role="radiogroup"
-                    aria-label="Estilos de catálogo"
-                    className="grid grid-cols-5 gap-1.5 sm:gap-2"
+                {!personalizarAbierto && mostrarSugerenciaRubro && (
+                  <p
+                    data-testid="pdf-style-recommendation"
+                    className="mt-1.5 text-[11px] font-medium text-muted-foreground"
                   >
-                    {ESTILOS_LISTA.map((item, idx) => {
-                      const seleccionado = estilo === item.id;
-                      return (
-                        <button
-                          key={item.id}
-                          ref={(el) => {
-                            radioRefs.current[item.id] = el;
-                          }}
-                          type="button"
-                          role="radio"
-                          aria-checked={seleccionado}
-                          tabIndex={seleccionado ? 0 : -1}
-                          data-testid={`pdf-style-${item.id}`}
-                          onClick={() => handleSeleccionarEstilo(item.id)}
-                          onKeyDown={(e) => handleRadioKeyDown(e, idx)}
-                          className={cn(
-                            "flex flex-col items-center gap-1 rounded-xl p-1 min-h-[44px] border-2 transition-colors motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                            seleccionado
-                              ? "border-primary bg-primary/10"
-                              : "border-transparent bg-muted/40 hover:bg-muted/70",
-                          )}
-                        >
-                          <div className="w-full aspect-[9/16] rounded-md overflow-hidden bg-muted border border-border/60">
-                            <canvas
-                              ref={(el) => {
-                                miniCanvasRefs.current[item.id] = el;
-                              }}
-                              aria-hidden="true"
-                              className="block w-full h-full object-cover"
-                            />
-                          </div>
-                          <span
+                    {nombreEstilo(datosBase.estiloSugerido)} va con tu rubro
+                  </p>
+                )}
+              </div>
+
+              <div className="flex-1 overflow-y-auto px-4 py-2.5 sm:px-5 sm:py-3 space-y-2.5">
+                {/* Fila de 5 estilos con portadas reales (visible cuando Personalizar está plegado) */}
+                {!personalizarAbierto && (
+                  <div>
+                    <div
+                      role="radiogroup"
+                      aria-label="Estilos de catálogo"
+                      className="grid grid-cols-5 gap-1.5 sm:gap-2"
+                    >
+                      {ESTILOS_LISTA.map((item, idx) => {
+                        const seleccionado = estilo === item.id;
+                        return (
+                          <button
+                            key={item.id}
+                            ref={(el) => {
+                              radioRefs.current[item.id] = el;
+                            }}
+                            type="button"
+                            role="radio"
+                            aria-checked={seleccionado}
+                            tabIndex={seleccionado ? 0 : -1}
+                            data-testid={`pdf-style-${item.id}`}
+                            onClick={() => handleSeleccionarEstilo(item.id)}
+                            onKeyDown={(e) => handleRadioKeyDown(e, idx)}
                             className={cn(
-                              "text-[11px] leading-tight truncate max-w-full",
+                              "flex flex-col items-center gap-1 rounded-xl p-1 min-h-[44px] border-2 transition-colors motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                               seleccionado
-                                ? "font-bold text-foreground"
-                                : "font-medium text-muted-foreground",
+                                ? "border-primary bg-primary/10"
+                                : "border-transparent bg-muted/40 hover:bg-muted/70",
                             )}
                           >
-                            {item.nombre}
-                          </span>
-                        </button>
-                      );
-                    })}
+                            <div className="w-full aspect-[9/16] rounded-md overflow-hidden bg-muted border border-border/60">
+                              <canvas
+                                ref={(el) => {
+                                  miniCanvasRefs.current[item.id] = el;
+                                }}
+                                aria-hidden="true"
+                                className="block w-full h-full object-cover"
+                              />
+                            </div>
+                            <span
+                              className={cn(
+                                "text-[11px] leading-tight truncate max-w-full",
+                                seleccionado
+                                  ? "font-bold text-foreground"
+                                  : "font-medium text-muted-foreground",
+                              )}
+                            >
+                              {item.nombre}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
-                </div>
+                )}
 
-                {/* Personalizar plegado */}
+                {/* Personalizar plegable */}
                 <div className="rounded-xl border border-border/70 bg-card">
                   <button
                     type="button"
@@ -809,7 +868,7 @@ export function PdfCatalogoDialog({ store, open, onOpenChange }: PdfCatalogoDial
                   >
                     <span className="flex items-center gap-2">
                       <SlidersHorizontal className="h-3.5 w-3.5 text-primary" />
-                      Personalizar
+                      {personalizarAbierto ? "Personalizar (ver estilos)" : "Personalizar"}
                     </span>
                     {personalizarAbierto ? (
                       <ChevronUp className="h-4 w-4 text-muted-foreground" />
@@ -822,7 +881,7 @@ export function PdfCatalogoDialog({ store, open, onOpenChange }: PdfCatalogoDial
                     <div
                       id="pdf-personalizar-panel"
                       data-testid="pdf-personalizar-panel"
-                      className="px-3.5 pb-3.5 pt-1 space-y-4 border-t border-border/60"
+                      className="px-3.5 pb-3.5 pt-2 space-y-3.5 border-t border-border/60"
                     >
                       {/* Color */}
                       <div className="space-y-1.5">
@@ -873,13 +932,13 @@ export function PdfCatalogoDialog({ store, open, onOpenChange }: PdfCatalogoDial
                         </div>
                       </div>
 
-                      {/* Foto de portada */}
+                      {/* Foto de portada (solo productos reales de construirDatosPdf: V5) */}
                       {productosConFoto.length > 0 && (
                         <div className="space-y-1.5">
                           <p className="text-xs font-semibold text-foreground">Foto de portada</p>
                           <div className="flex items-center gap-2 overflow-x-auto pb-1">
                             {productosConFoto.slice(0, limiteFotosVisibles).map((prod) => {
-                              const url = prod.image!.trim();
+                              const url = prod.imagen!.trim();
                               const seleccionada =
                                 (fotoPortadaElegida ?? datosActivos.fotoPortada) === url;
                               const thumbSrc = getCardImageUrl(url, prod.cardImageExt);
@@ -887,7 +946,7 @@ export function PdfCatalogoDialog({ store, open, onOpenChange }: PdfCatalogoDial
                                 <button
                                   key={prod.id}
                                   type="button"
-                                  aria-label={`Portada: ${prod.name}`}
+                                  aria-label={`Portada: ${prod.nombre}`}
                                   aria-pressed={seleccionada}
                                   data-testid={`pdf-cover-photo-${prod.id}`}
                                   onClick={() => handleSeleccionarFoto(url)}
@@ -900,7 +959,7 @@ export function PdfCatalogoDialog({ store, open, onOpenChange }: PdfCatalogoDial
                                 >
                                   <img
                                     src={thumbSrc}
-                                    alt={prod.name}
+                                    alt={prod.nombre}
                                     loading="lazy"
                                     className="h-full w-full object-cover"
                                   />
@@ -923,7 +982,7 @@ export function PdfCatalogoDialog({ store, open, onOpenChange }: PdfCatalogoDial
                         </div>
                       )}
 
-                      {/* Frase (60) */}
+                      {/* Frase (60) — V4: 16px (text-base) en celular para evitar zoom en iPhone */}
                       <div className="space-y-1">
                         <div className="flex items-center justify-between text-xs">
                           <label htmlFor="pdf-frase-input" className="font-semibold text-foreground">
@@ -941,7 +1000,7 @@ export function PdfCatalogoDialog({ store, open, onOpenChange }: PdfCatalogoDial
                           value={fraseElegida}
                           onChange={(e) => handleCambiarFrase(e.target.value)}
                           placeholder={datosBase.frase ?? "Ej. Moda que te acompaña cada día"}
-                          className="w-full min-h-[44px] rounded-lg border border-input bg-background px-3 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          className="w-full min-h-[44px] rounded-lg border border-input bg-background px-3 text-base sm:text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                         />
                         {hayEmojiFrase && (
                           <p
@@ -953,7 +1012,7 @@ export function PdfCatalogoDialog({ store, open, onOpenChange }: PdfCatalogoDial
                         )}
                       </div>
 
-                      {/* Texto de arriba (24) */}
+                      {/* Texto de arriba (24) — V4: 16px (text-base) en celular para evitar zoom en iPhone */}
                       <div className="space-y-1">
                         <div className="flex items-center justify-between text-xs">
                           <label
@@ -974,7 +1033,7 @@ export function PdfCatalogoDialog({ store, open, onOpenChange }: PdfCatalogoDial
                           value={campanaElegida}
                           onChange={(e) => handleCambiarCampana(e.target.value)}
                           placeholder={campanaDefault}
-                          className="w-full min-h-[44px] rounded-lg border border-input bg-background px-3 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          className="w-full min-h-[44px] rounded-lg border border-input bg-background px-3 text-base sm:text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                         />
                         {hayEmojiCampana && (
                           <p
@@ -1022,18 +1081,29 @@ export function PdfCatalogoDialog({ store, open, onOpenChange }: PdfCatalogoDial
             </>
           )}
 
-          {/* ESTADO 2: CREANDO */}
+          {/* ESTADO 2: CREANDO — V3: reutiliza la portada ya dibujada */}
           {fase === "creando" && (
             <div
               data-testid="pdf-state-creando"
-              className="flex-1 px-5 py-8 flex flex-col items-center justify-center text-center space-y-5"
+              className="flex-1 overflow-y-auto px-5 py-5 flex flex-col items-center justify-center text-center space-y-4"
             >
-              <div className="h-12 w-12 rounded-2xl bg-primary/15 text-primary flex items-center justify-center">
-                <Loader2 className="h-6 w-6 animate-spin motion-reduce:animate-none" />
-              </div>
+              {previewSnapshotUrl ? (
+                <div className="rounded-2xl bg-muted/40 p-3 border border-border/50">
+                  <img
+                    src={previewSnapshotUrl}
+                    alt={`Portada estilo ${nombreEstilo(estilo)}`}
+                    data-testid="pdf-creating-cover"
+                    className="w-[126px] [@media(min-height:720px)]:w-[162px] aspect-[9/16] rounded-xl object-cover border border-border/70 shadow-md"
+                  />
+                </div>
+              ) : (
+                <div className="h-12 w-12 rounded-2xl bg-primary/15 text-primary flex items-center justify-center">
+                  <Loader2 className="h-6 w-6 animate-spin motion-reduce:animate-none" />
+                </div>
+              )}
 
               <div className="space-y-1 w-full max-w-xs" role="status" aria-live="polite">
-                <p className="font-bold text-base text-foreground">Creando tu catálogo</p>
+                <p className="font-bold text-base text-foreground">Creando tu PDF</p>
                 <p data-testid="pdf-progress-text" className="text-xs text-muted-foreground">
                   {textoAvance}
                 </p>
@@ -1058,7 +1128,7 @@ export function PdfCatalogoDialog({ store, open, onOpenChange }: PdfCatalogoDial
                 variant="outline"
                 data-testid="pdf-cancel-btn"
                 onClick={handleCancelarCreacion}
-                className="min-h-[44px] px-6 rounded-full"
+                className="w-full max-w-xs min-h-[44px] rounded-full"
               >
                 Cancelar
               </Button>
@@ -1127,18 +1197,16 @@ export function PdfCatalogoDialog({ store, open, onOpenChange }: PdfCatalogoDial
             </div>
           )}
 
-          {/* ESTADO 4: LISTO */}
+          {/* ESTADO 4: LISTO — V3: muestra la portada elegida (~200px en 390×844, compacta en 360×640) */}
           {fase === "listo" && resultadoListo && (
             <div
               data-testid="pdf-state-listo"
-              className="flex-1 overflow-y-auto px-5 py-6 space-y-5 text-center"
+              className="flex-1 overflow-y-auto px-5 py-4 space-y-3.5 text-center"
             >
-              <div className="mx-auto h-12 w-12 rounded-2xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
-                <Check className="h-6 w-6" />
-              </div>
-
-              <div className="space-y-1">
-                <h3 className="font-bold text-lg text-foreground">¡Tu catálogo está listo!</h3>
+              <div className="space-y-0.5">
+                <h3 className="font-bold text-base sm:text-lg text-foreground">
+                  Tu catálogo está listo
+                </h3>
                 <p data-testid="pdf-ready-meta" className="text-xs text-muted-foreground">
                   {resultadoListo.paginas}{" "}
                   {resultadoListo.paginas === 1 ? "página" : "páginas"} ·{" "}
@@ -1146,10 +1214,27 @@ export function PdfCatalogoDialog({ store, open, onOpenChange }: PdfCatalogoDial
                 </p>
               </div>
 
+              {previewSnapshotUrl ? (
+                <div className="flex justify-center">
+                  <div className="rounded-2xl bg-muted/40 p-2.5 border border-border/50">
+                    <img
+                      src={previewSnapshotUrl}
+                      alt={`Portada de tu catálogo estilo ${nombreEstilo(estilo)}`}
+                      data-testid="pdf-ready-cover"
+                      className="w-[108px] [@media(min-height:720px)]:w-[198px] sm:w-[190px] aspect-[9/16] rounded-xl object-cover border border-border/70 shadow-lg"
+                    />
+                  </div>
+                </div>
+              ) : (
+                <div className="mx-auto h-12 w-12 rounded-2xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
+                  <Check className="h-6 w-6" />
+                </div>
+              )}
+
               {esInAppSinCompartir && (
                 <div
                   data-testid="pdf-inapp-notice"
-                  className="rounded-xl border border-amber-300/70 bg-amber-50 dark:bg-amber-950/30 p-3.5 text-left space-y-2.5"
+                  className="rounded-xl border border-amber-300/70 bg-amber-50 dark:bg-amber-950/30 p-3 text-left space-y-2"
                 >
                   <p className="text-xs font-medium text-amber-900 dark:text-amber-200 flex items-start gap-2">
                     <ExternalLink className="h-4 w-4 shrink-0 mt-0.5" />
@@ -1179,7 +1264,7 @@ export function PdfCatalogoDialog({ store, open, onOpenChange }: PdfCatalogoDial
                 </p>
               )}
 
-              <div className="flex flex-col gap-2.5">
+              <div className="flex flex-col gap-2">
                 {puedeCompartir ? (
                   <>
                     <Button

@@ -40,7 +40,7 @@ export function CatalogPdfExportButton({
   const [chunkLoadError, setChunkLoadError] = useState(false);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
 
-  const visibleCount = (store.products || []).filter((p) => p.visible).length;
+  const visibleCount = (store.products || []).filter((p) => p.visible && !p.isSample).length;
   const categoryCount = store.categories?.length || 0;
   const hasZeroProducts = visibleCount === 0;
   const isSemilla = getEffectivePlan(store) === "semilla";
@@ -272,7 +272,7 @@ export function CatalogPdfExportButton({
               role="dialog"
               aria-modal="true"
               aria-label="Tu catálogo en PDF"
-              data-testid="pdf-export-modal"
+              data-testid="pdf-loading-modal"
               className="bg-background text-foreground rounded-t-3xl sm:rounded-2xl w-full sm:max-w-lg p-6 text-center space-y-4 shadow-2xl border border-border/70"
             >
               {chunkLoadError ? (

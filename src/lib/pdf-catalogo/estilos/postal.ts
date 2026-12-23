@@ -163,7 +163,9 @@ function dibujarPolaroid(
 
 /**
  * Sticker de precio de Postal:
- * - Con precio: sello dentado de 16 puntas en `dp` con texto `#ffffff`.
+ * - Con precio: sello dentado de 16 puntas en `dp` con texto `#ffffff`, mínimo 10.5 pt (RF-75.1, V6).
+ * - Si el precio anterior no entra a >= 10.5 pt ni creciendo el sticker, devuelve `false` para que el
+ *   llamador lo dibuje tachado debajo del nombre.
  * - Sin precio ("A consultar"): cinta alargada (diseno.md §12) para que nunca quede apretado.
  */
 function dibujarStickerPrecio(
@@ -174,7 +176,9 @@ function dibujarStickerPrecio(
   cy: number,
   rr: number,
   deg = 0,
-): void {
+): boolean {
+  let precioOriginalEnSticker = !prod.precioOriginalTexto;
+
   lienzo.rotar(deg, cx, cy, () => {
     if (prod.precio === null) {
       const s = Math.max(11, Math.min(16, rr * 0.36));
@@ -184,58 +188,80 @@ function dibujarStickerPrecio(
       lienzo.rect(cx - w / 2, cy - h / 2, w, h, paleta.dp, h / 2);
       lienzo.fuente("outfitb", s, paleta.onDp);
       lienzo.texto(prod.precioTexto, cx, cy + s * 0.35, { alineacion: "c" });
+      precioOriginalEnSticker = true;
       return;
     }
 
+    const MIN_PT = 10.5;
     const medBold = crearMedidor(lienzo, "outfitb");
     const medOut = crearMedidor(lienzo, "outfitm");
 
-    // A5: ajustar radio o tamaño para que ni el precio ni el precio tachado ("S/ 14,500") salgan del sticker
-    let rrEf = rr;
+    // V6: el texto nunca baja de 10.5 pt; el sticker crece lo necesario dentro del margen seguro
+    const rrMax = rr <= 26 ? 34 : 54;
+    const wPrMin = medBold(prod.precioTexto, MIN_PT);
+    const rrParaPrecio = Math.max(rr, Math.ceil(wPrMin / 1.56));
+
+    let incluirOrigEnSticker = false;
+    let rrEf = Math.min(rrMax, rrParaPrecio);
+
     if (prod.precioOriginalTexto) {
-      const wOrigMin = medOut(prod.precioOriginalTexto, 9.5);
-      if (wOrigMin > rrEf * 1.48) {
-        rrEf = Math.min(rr + 6, Math.ceil(wOrigMin / 1.48));
+      const wOrigMin = medOut(prod.precioOriginalTexto, MIN_PT);
+      const rrConOrig = Math.max(rrParaPrecio, Math.ceil(wOrigMin / 1.48));
+      if (rrConOrig <= rrMax) {
+        rrEf = rrConOrig;
+        incluirOrigEnSticker = true;
       }
     }
+    precioOriginalEnSticker = incluirOrigEnSticker;
+
     const maxWPrecio = rrEf * 1.56;
     const maxWOrig = rrEf * 1.48;
+    // V6: si el sticker creció en tarjeta, subir su centro para no acercarse al nombre del producto
+    const cyEf = rr <= 26 && rrEf > rr ? cy - (rrEf - rr) * 0.95 : cy;
 
     const puntas = 16;
     const pts: Array<[number, number]> = [];
     for (let i = 0; i < puntas * 2; i++) {
       const a = (i * Math.PI) / puntas;
       const q = i % 2 ? rrEf : rrEf * 1.13;
-      pts.push([cx + Math.cos(a) * q, cy + Math.sin(a) * q]);
+      pts.push([cx + Math.cos(a) * q, cyEf + Math.sin(a) * q]);
     }
     lienzo.poligono(pts, paleta.dp);
 
-    const sPr = ajustarTamanoUnaLinea(prod.precioTexto, maxWPrecio, rrEf * 0.58, 9.5, medBold);
+    const sPr = ajustarTamanoUnaLinea(
+      prod.precioTexto,
+      maxWPrecio,
+      Math.max(MIN_PT, rrEf * 0.58),
+      MIN_PT,
+      medBold,
+    );
     lienzo.fuente("outfitb", sPr, paleta.onDp);
-    lienzo.texto(prod.precioTexto, cx, cy + (prod.precioOriginalTexto ? 0 : rrEf * 0.2), {
+    lienzo.texto(prod.precioTexto, cx, cyEf + (incluirOrigEnSticker ? 0 : rrEf * 0.2), {
       alineacion: "c",
     });
 
-    if (prod.precioOriginalTexto) {
+    if (incluirOrigEnSticker && prod.precioOriginalTexto) {
       const sOrig = ajustarTamanoUnaLinea(
         prod.precioOriginalTexto,
         maxWOrig,
-        Math.max(10.5, rrEf * 0.3),
-        8.5,
+        Math.max(MIN_PT, rrEf * 0.3),
+        MIN_PT,
         medOut,
       );
       lienzo.fuente("outfitm", sOrig, paleta.onDp);
-      const w2 = lienzo.texto(prod.precioOriginalTexto, cx, cy + rrEf * 0.42, { alineacion: "c" });
+      const w2 = lienzo.texto(prod.precioOriginalTexto, cx, cyEf + rrEf * 0.42, { alineacion: "c" });
       lienzo.linea(
         cx - w2 / 2 - 1,
-        cy + rrEf * 0.42 - sOrig * 0.3,
+        cyEf + rrEf * 0.42 - sOrig * 0.3,
         cx + w2 / 2 + 1,
-        cy + rrEf * 0.42 - sOrig * 0.3,
+        cyEf + rrEf * 0.42 - sOrig * 0.3,
         paleta.onDp,
         0.8,
       );
     }
   });
+
+  return precioOriginalEnSticker;
 }
 
 function dibujarCintaOferta(
@@ -381,7 +407,7 @@ function dibujarPaginaGrande(
 
   const cxSticker =
     d > 0 ? W - (prod.precio === null ? 86 : 62) : prod.precio === null ? 86 : 62;
-  dibujarStickerPrecio(
+  const origEnStickerHero = dibujarStickerPrecio(
     lienzo,
     paleta,
     prod,
@@ -414,6 +440,13 @@ function dibujarPaginaGrande(
     lienzo.texto(linea, W / 2, z + idx * lh, { alineacion: "c" });
   });
   let y = z + (resNombre.lineas.length - 1) * lh;
+
+  if (!origEnStickerHero && prod.precio !== null && prod.precioOriginalTexto) {
+    lienzo.fuente("outfitm", 11.5, paleta.sub);
+    const wOrig = lienzo.texto(prod.precioOriginalTexto, W / 2, y + 18, { alineacion: "c" });
+    lienzo.linea(W / 2 - wOrig / 2 - 1, y + 14.2, W / 2 + wOrig / 2 + 1, y + 14.2, paleta.sub, 0.9);
+    y += 20;
+  }
 
   if (tieneMayor) {
     dibujarLineaMayorComun(lienzo, prod.escalasMayor, prod.mayorDesdeTexto, W / 2, y + 10, W - 64, {
@@ -485,18 +518,33 @@ function dibujarTarjetaPostal(
   });
   const e = z + (resNombre.lineas.length - 1) * 18.5;
 
+  const dxStick = (colIdx ? 1 : -1) * (prod.precio === null ? 32 : 48);
+  const origEnSticker = dibujarStickerPrecio(lienzo, paleta, prod, x + dxStick, y + 144, 24, 0);
+  dibujarCintaOferta(lienzo, paleta, prod.etiquetaOferta, x + (colIdx ? -48 : 48), y + 26, 11.5, colIdx ? -7 : 7);
+
+  let yBajoNombre = e;
+  if (!origEnSticker && prod.precio !== null && prod.precioOriginalTexto) {
+    lienzo.fuente("outfitm", 10.5, paleta.sub);
+    const wOrig = lienzo.texto(prod.precioOriginalTexto, x, yBajoNombre + 15, { alineacion: "c" });
+    lienzo.linea(
+      x - wOrig / 2 - 1,
+      yBajoNombre + 11.5,
+      x + wOrig / 2 + 1,
+      yBajoNombre + 11.5,
+      paleta.sub,
+      0.85,
+    );
+    yBajoNombre += 15;
+  }
+
   if (prod.escalasMayor.length > 0) {
-    dibujarLineaMayorComun(lienzo, prod.escalasMayor, prod.mayorDesdeTexto, x, e + 16, 152, {
+    dibujarLineaMayorComun(lienzo, prod.escalasMayor, prod.mayorDesdeTexto, x, yBajoNombre + 16, 152, {
       fuente: "outfitb",
       tamano: 10.5,
       colorTexto: paleta.dp,
       alineacion: "c",
     });
   }
-
-  const dxStick = (colIdx ? 1 : -1) * (prod.precio === null ? 32 : 48);
-  dibujarStickerPrecio(lienzo, paleta, prod, x + dxStick, y + 144, 24, 0);
-  dibujarCintaOferta(lienzo, paleta, prod.etiquetaOferta, x + (colIdx ? -48 : 48), y + 26, 11.5, colIdx ? -7 : 7);
 
   lienzo.enlaceUrl(x - 74, y, 148, 232, prod.waUrl);
 }

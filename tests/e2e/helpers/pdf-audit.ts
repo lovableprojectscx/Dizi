@@ -25,6 +25,8 @@ export interface CajaTexto {
   y: number;
   w: number;
   h: number;
+  /** Tamaño efectivo de fuente en puntos PDF */
+  tamanoPt: number;
   /** Ángulo de rotación en grados (0 = horizontal; distinto de 0 en stickers/cintas de Postal) */
   anguloDeg: number;
   /** Esquinas del rectángulo orientado (OBB) en coordenadas pantalla (origen arriba-izquierda) */
@@ -120,6 +122,8 @@ export interface ReporteAuditoriaPdf {
   solapesTexto: Array<{ pagina: number; a: CajaTexto; b: CajaTexto }>;
   fotos: CajaFoto[];
   textosSobreFotos: Array<{ pagina: number; texto: CajaTexto; foto: CajaFoto }>;
+  /** V6: cualquier texto por debajo del mínimo de 10.5 pt (tolerancia 0.05 pt) */
+  textosMuyChicos: CajaTexto[];
   qrUrl: string | null;
 }
 
@@ -209,6 +213,7 @@ export async function auditarPdf(
   const solapesTexto: Array<{ pagina: number; a: CajaTexto; b: CajaTexto }> = [];
   const fotos: CajaFoto[] = [];
   const textosSobreFotos: Array<{ pagina: number; texto: CajaTexto; foto: CajaFoto }> = [];
+  const textosMuyChicos: CajaTexto[] = [];
 
   for (let p = 1; p <= numPages; p++) {
     const page = await doc.getPage(p);
@@ -239,7 +244,8 @@ export async function auditarPdf(
       const vy = -ux;
 
       const anguloDeg = +(Math.atan2(uy, ux) * (180 / Math.PI)).toFixed(2);
-      const h = Math.max(4, Math.abs(item.height || Math.hypot(item.transform[2], td) || 10));
+      const tamanoPt = +Math.hypot(item.transform[2], td).toFixed(2);
+      const h = Math.max(4, Math.abs(item.height || tamanoPt || 10));
       const w = Math.max(1, item.width || 1);
       const yBaseScreen = ph - tf;
 
@@ -264,9 +270,13 @@ export async function auditarPdf(
         y: minY,
         w: maxX - minX,
         h: maxY - minY,
+        tamanoPt,
         anguloDeg,
         esquinas,
       };
+      if (tamanoPt > 0 && tamanoPt < 10.45) {
+        textosMuyChicos.push(caja);
+      }
       // Encoger ligeramente el OBB (1.25 pt en ancho, 18% en altura) para evitar falsos positivos de kerning
       const obbInterno = crearObbEncogido(te, yBaseScreen, w, h, ux, uy, vx, vy, 1.25, h * 0.18);
       cajas.push({ caja, obbInterno });
@@ -409,6 +419,7 @@ export async function auditarPdf(
     solapesTexto,
     fotos,
     textosSobreFotos,
+    textosMuyChicos,
     qrUrl,
   };
 }

@@ -97,6 +97,38 @@ describe("CatalogPdfExportButton (F75 Parte 3)", () => {
     expect(html).toContain("Catálogo PDF");
   });
 
+  it("V5: excluye productos de ejemplo (isSample) en compact y admin", () => {
+    const storeOnlySamples = makeStore({
+      products: [
+        {
+          id: "sample-1",
+          name: "Producto Demo",
+          price: 50,
+          visible: true,
+          isSample: true,
+          categoryId: "cat-1",
+        } as unknown as Store["products"][number],
+      ],
+    });
+    const htmlCompact = renderToStaticMarkup(
+      createElement(CatalogPdfExportButton, {
+        store: storeOnlySamples,
+        variant: "compact",
+        label: "Catálogo PDF",
+      }),
+    );
+    expect(htmlCompact).toMatch(/<button[^>]*disabled=""/);
+
+    const htmlAdmin = renderToStaticMarkup(
+      createElement(CatalogPdfExportButton, {
+        store: storeOnlySamples,
+        variant: "admin",
+      }),
+    );
+    expect(htmlAdmin).toMatch(/<button[^>]*disabled=""/);
+    expect(htmlAdmin).toContain("Agrega al menos 1 producto para crear tu PDF");
+  });
+
   it("no abre el diálogo al render inicial (carga diferida al tocar el botón)", () => {
     const store = makeStore();
     const html = renderToStaticMarkup(

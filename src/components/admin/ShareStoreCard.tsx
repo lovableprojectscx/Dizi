@@ -93,6 +93,11 @@ export function ShareStoreCard({ store, className }: ShareStoreCardProps) {
 
   const has3OrMore = eligibleProducts.length >= 3;
   const hasZeroProducts = visibleProducts.length === 0;
+  // V5: el PDF excluye productos de ejemplo (isSample)
+  const hasZeroRealProducts = useMemo(
+    () => (store.products || []).filter((p) => p.visible && !p.isSample).length === 0,
+    [store.products],
+  );
 
   // F70: Observar visibilidad de la tarjeta para diferir la descarga de share-image/* y fotos del canvas
   useEffect(() => {
@@ -583,7 +588,7 @@ export function ShareStoreCard({ store, className }: ShareStoreCardProps) {
             </Button>
           </div>
 
-          {hasZeroProducts && (
+          {hasZeroRealProducts && (
             <p
               data-testid="pdf-zero-products-notice"
               className="text-[12px] text-muted-foreground leading-snug"

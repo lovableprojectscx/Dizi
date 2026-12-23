@@ -339,6 +339,7 @@ test.describe("F75 Parte 2 · 5 estilos (Revista, Arco, Bloques, Postal y Vitrin
       expect(rep32.colores8Cifras, `${estilo} 32p hex8`).toHaveLength(0);
       expect(rep32.textosFueraDePagina, `${estilo} 32p fuera de página`).toHaveLength(0);
       expect(rep32.solapesTexto, `${estilo} 32p solapes`).toHaveLength(0);
+      expect(rep32.textosMuyChicos, `${estilo} 32p texto < 10.5pt`).toHaveLength(0);
       expect(rep32.textoCompleto).not.toContain("Catálogo hecho con Dizi");
       // E6/E7: enlaces internos desde índice y "Ver categorías" hacia página 2
       const enlacesInternos = rep32.enlaces.filter((e) => typeof e.destPagina === "number");
