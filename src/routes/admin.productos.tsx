@@ -2,6 +2,18 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import React, { useState, useRef, useMemo, useEffect, useCallback } from "react";
 import { useApp } from "@/lib/store";
 import { logFunnelStep } from "@/lib/signup-funnel";
+import {
+  clearFirstSessionProgressActive,
+  findLastCreatedProduct,
+  getPublishedCardPreviewUrl,
+  isFirstSessionProgressActive,
+  markFirstSessionProgressActive,
+  preloadPublishedImage,
+  scheduleSafeRevoke,
+  shouldLogSaltoProducto,
+  shouldReopenFirstSessionProgress,
+  type LocalPreviewEntry,
+} from "@/lib/first-session-preview";
 import { getProductNameExample } from "@/lib/rubros";
 import { isStoreEligibleForCompletaTuTienda } from "@/components/admin/CompletaTuTienda";
 import { getStoreAccessState, useAppConfig } from "@/lib/access-state";
@@ -2046,10 +2058,93 @@ function ProductsPage() {
   const [isFirstSessionPhotoOpen, setIsFirstSessionPhotoOpen] = useState(false);
   const [isFirstSessionProgressOpen, setIsFirstSessionProgressOpen] = useState(false);
   const [firstSessionSavedCount, setFirstSessionSavedCount] = useState(0);
+  const [localPreviews, setLocalPreviews] = useState<Record<string, LocalPreviewEntry>>({});
+  const localPreviewsRef = useRef<Record<string, LocalPreviewEntry>>({});
+  const preloadCancelsRef = useRef<Record<string, () => void>>({});
+  const revokedUrlsRef = useRef<Set<string>>(new Set());
   const welcomeHandledRef = useRef(false);
   const welcomeFunnelLoggedRef = useRef(false);
   const lastSavedProductRef = useRef<Product | null>(null);
   const returnToProgressRef = useRef(false);
+
+  const revokeUrlOnce = useCallback((url: string, immediate = false) => {
+    if (!url || revokedUrlsRef.current.has(url)) return;
+    revokedUrlsRef.current.add(url);
+    if (immediate) {
+      if (typeof URL !== "undefined" && typeof URL.revokeObjectURL === "function") {
+        URL.revokeObjectURL(url);
+      }
+    } else {
+      scheduleSafeRevoke(url);
+    }
+  }, []);
+
+  const clearAllLocalPreviews = useCallback(() => {
+    Object.values(preloadCancelsRef.current).forEach((cancel) => cancel());
+    preloadCancelsRef.current = {};
+    Object.values(localPreviewsRef.current).forEach((entry) => {
+      if (entry.localUrl) revokeUrlOnce(entry.localUrl, true);
+    });
+    localPreviewsRef.current = {};
+    setLocalPreviews({});
+  }, [revokeUrlOnce]);
+
+  useEffect(() => {
+    return () => {
+      clearAllLocalPreviews();
+    };
+  }, [clearAllLocalPreviews]);
+
+  const registerAndPreloadLocalPreview = useCallback(
+    (saved: Product | undefined, previewUrl?: string, localReadable = true) => {
+      if (!previewUrl) return;
+      if (!saved?.id || !saved.image || !localReadable) {
+        // A4: copia local ilegible o producto sin imagen publicada -> liberar de inmediato y usar publicada
+        revokeUrlOnce(previewUrl, true);
+        return;
+      }
+
+      const productId = saved.id;
+      const publishedUrl = saved.image;
+
+      // Cancelar precarga anterior si existía para el mismo producto
+      preloadCancelsRef.current[productId]?.();
+      const prevEntry = localPreviewsRef.current[productId];
+      if (prevEntry?.localUrl && prevEntry.localUrl !== previewUrl) {
+        revokeUrlOnce(prevEntry.localUrl, false);
+      }
+
+      const nextEntry: LocalPreviewEntry = {
+        localUrl: previewUrl,
+        publishedUrl,
+        localReadable: true,
+        remoteReady: false,
+      };
+      localPreviewsRef.current = { ...localPreviewsRef.current, [productId]: nextEntry };
+      setLocalPreviews(localPreviewsRef.current);
+
+      // A1: precargar la versión publicada apenas se guarda el producto
+      const remoteCardUrl = getPublishedCardPreviewUrl(saved);
+      preloadCancelsRef.current[productId] = preloadPublishedImage(
+        remoteCardUrl,
+        () => {
+          delete preloadCancelsRef.current[productId];
+          const current = localPreviewsRef.current[productId];
+          if (!current || current.publishedUrl !== publishedUrl) return;
+          const updated: LocalPreviewEntry = { ...current, remoteReady: true };
+          localPreviewsRef.current = { ...localPreviewsRef.current, [productId]: updated };
+          setLocalPreviews(localPreviewsRef.current);
+          // A1/A5: revocar la copia local después de que React pinte la versión publicada
+          revokeUrlOnce(current.localUrl, false);
+        },
+        () => {
+          // Si la publicada falla (ej. 404), mantener remoteReady=false para conservar la copia local
+          delete preloadCancelsRef.current[productId];
+        },
+      );
+    },
+    [revokeUrlOnce],
+  );
 
   const clearWelcomeQueryParams = () => {
     if (typeof window === "undefined") return;
@@ -2092,6 +2187,22 @@ function ProductsPage() {
   useEffect(() => {
     if (welcomeHandledRef.current || !store || !store.categories?.length) return;
     if (typeof window === "undefined") return;
+
+    const publishedCount = store.products.filter((p) => p.visible && !p.isSample).length;
+    const progressActive = isFirstSessionProgressActive(store.id);
+
+    // B1/B2/B5/B6: si hay marca de sesión activa y 1–4 productos reales, reabrir "Mira cómo va quedando"
+    if (shouldReopenFirstSessionProgress({ progressActive, publishedCount, targetCount: 5 })) {
+      welcomeHandledRef.current = true;
+      clearWelcomeQueryParams();
+      setIsFirstSessionProgressOpen(true);
+      return;
+    }
+
+    if (progressActive && (publishedCount >= 5 || publishedCount === 0)) {
+      clearFirstSessionProgressActive(store.id);
+    }
+
     const params = new URLSearchParams(window.location.search);
     if (params.get("bienvenida")?.replace(/"/g, "") === "1") {
       welcomeHandledRef.current = true;
@@ -2701,9 +2812,30 @@ function ProductsPage() {
   const handleSaveProduct = async (productToSave: Product, baseProduct?: Product) => {
     const saved = await upsert(store.id, productToSave, baseProduct);
     lastSavedProductRef.current = saved || productToSave;
+
+    // A3: si "Corregir" cambió la foto de un producto, invalidar y revocar la copia local anterior
+    const savedId = saved?.id || productToSave.id;
+    const savedImg = saved?.image ?? productToSave.image;
+    const prevLocal = savedId ? localPreviewsRef.current[savedId] : undefined;
+    if (prevLocal && prevLocal.publishedUrl !== savedImg) {
+      preloadCancelsRef.current[savedId]?.();
+      delete preloadCancelsRef.current[savedId];
+      const nextMap = { ...localPreviewsRef.current };
+      delete nextMap[savedId];
+      localPreviewsRef.current = nextMap;
+      setLocalPreviews(nextMap);
+      revokeUrlOnce(prevLocal.localUrl, false);
+    }
+
     if (welcomeMode) {
+      const nextPublishedCount = store.products.filter((p) => p.visible && !p.isSample).length + 1;
       logCreoProductoOnce(store.id, store.signupUtm);
       markWelcomeDone(store.id);
+      if (nextPublishedCount >= 5) {
+        clearFirstSessionProgressActive(store.id);
+      } else {
+        markFirstSessionProgressActive(store.id);
+      }
       setFirstSessionSavedCount((c) => c + 1);
       setWelcomeMode(false);
       setIsFirstSessionProgressOpen(true);
@@ -2718,6 +2850,8 @@ function ProductsPage() {
     file: File;
     name: string;
     price: number | null;
+    previewUrl: string;
+    localReadable: boolean;
   }) => {
     const [webpDataUrl, thumbDataUrl, card900] = await Promise.all([
       convertImageToWebP(input.file, "product"),
@@ -2737,10 +2871,21 @@ function ProductsPage() {
       isSample: false,
       isOnSale: false,
     });
-    if (saved) lastSavedProductRef.current = saved;
+    if (saved) {
+      lastSavedProductRef.current = saved;
+      registerAndPreloadLocalPreview(saved, input.previewUrl, input.localReadable);
+    } else if (input.previewUrl) {
+      revokeUrlOnce(input.previewUrl, true);
+    }
 
+    const nextPublishedCount = store.products.filter((p) => p.visible && !p.isSample).length + 1;
     logCreoProductoOnce(store.id, store.signupUtm);
     markWelcomeDone(store.id);
+    if (nextPublishedCount >= 5) {
+      clearFirstSessionProgressActive(store.id);
+    } else {
+      markFirstSessionProgressActive(store.id);
+    }
     setFirstSessionSavedCount((c) => c + 1);
   };
 
@@ -3676,12 +3821,24 @@ function ProductsPage() {
           setIsFirstSessionPhotoOpen(false);
           setWelcomeMode(false);
           markWelcomeDone(store.id);
+          if (firstSessionPublishedCount >= 5) {
+            clearFirstSessionProgressActive(store.id);
+          } else if (firstSessionPublishedCount >= 1) {
+            markFirstSessionProgressActive(store.id);
+          }
           setIsFirstSessionProgressOpen(true);
         }}
         onClose={() => {
-          if (firstSessionSavedCount === 0) {
+          if (
+            shouldLogSaltoProducto({
+              savedCountInSession: firstSessionSavedCount,
+              publishedCount: firstSessionPublishedCount,
+            })
+          ) {
             void logFunnelStep("salto_producto", store.signupUtm);
           }
+          clearFirstSessionProgressActive(store.id);
+          clearAllLocalPreviews();
           markWelcomeDone(store.id);
           clearWelcomeQueryParams();
           setIsFirstSessionPhotoOpen(false);
@@ -3695,19 +3852,20 @@ function ProductsPage() {
           store={store}
           publishedCount={firstSessionPublishedCount}
           targetCount={5}
+          localPreviews={localPreviews}
           onAddMore={() => {
             setIsFirstSessionProgressOpen(false);
             if (firstSessionRemainingSlots <= 0) {
               toast.error("Has alcanzado el límite de tu plan");
+              clearFirstSessionProgressActive(store.id);
+              clearAllLocalPreviews();
               clearWelcomeQueryParams();
               return;
             }
             setIsFirstSessionPhotoOpen(true);
           }}
           onEditLastProduct={() => {
-            const target =
-              lastSavedProductRef.current ||
-              store.products.filter((p) => p.visible && !p.isSample).slice(-1)[0];
+            const target = lastSavedProductRef.current || findLastCreatedProduct(store.products);
             if (!target) return;
             returnToProgressRef.current = true;
             setIsFirstSessionProgressOpen(false);
@@ -3716,6 +3874,8 @@ function ProductsPage() {
             setIsSingleDialogOpen(true);
           }}
           onGoToDashboard={() => {
+            clearFirstSessionProgressActive(store.id);
+            clearAllLocalPreviews();
             clearWelcomeQueryParams();
             setIsFirstSessionProgressOpen(false);
             navigate({ to: "/admin/dashboard" });
