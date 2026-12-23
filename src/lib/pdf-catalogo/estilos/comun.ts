@@ -43,7 +43,7 @@ export function resolverSuperficieMarca(brandColor: string): SuperficieMarca {
   const brandMuyClaro = contraste("#ffffff", brandColor) < 1.35;
 
   if (contraste("#ffffff", brandColor) >= 3.5) {
-    const onBrand: "#ffffff" = "#ffffff";
+    const onBrand = "#ffffff" as const;
     const brand = oscurecerParaBlanco(brandColor, 4.6);
     if (contraste("#ffffff", brand) > 12) {
       return {
