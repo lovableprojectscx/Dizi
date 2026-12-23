@@ -160,3 +160,127 @@ export function scheduleSafeRevoke(
   }
   setTimeout(() => revokeFn(url), 0);
 }
+
+// ─── Parte B · Recarga sin perder la guía (B1–B6) ────────────────────────────
+
+export interface StorageLike {
+  getItem: (key: string) => string | null;
+  setItem: (key: string, value: string) => void;
+  removeItem: (key: string) => void;
+}
+
+export function getFirstSessionProgressKey(storeId: string): string {
+  return `dizi_f73a_progress_active_${storeId}`;
+}
+
+function resolveSessionStorage(storage?: StorageLike | null): StorageLike | null {
+  if (storage !== undefined) return storage;
+  if (typeof window === "undefined") return null;
+  try {
+    return window.sessionStorage;
+  } catch {
+    return null;
+  }
+}
+
+export function markFirstSessionProgressActive(
+  storeId: string,
+  storage?: StorageLike | null,
+): void {
+  const s = resolveSessionStorage(storage);
+  if (!s || !storeId) return;
+  try {
+    s.setItem(getFirstSessionProgressKey(storeId), "1");
+  } catch {
+    // B5: si sessionStorage no está disponible, comportarse como hoy sin romper
+  }
+}
+
+export function clearFirstSessionProgressActive(
+  storeId: string,
+  storage?: StorageLike | null,
+): void {
+  const s = resolveSessionStorage(storage);
+  if (!s || !storeId) return;
+  try {
+    s.removeItem(getFirstSessionProgressKey(storeId));
+  } catch {
+    // B5
+  }
+}
+
+export function isFirstSessionProgressActive(
+  storeId: string,
+  storage?: StorageLike | null,
+): boolean {
+  const s = resolveSessionStorage(storage);
+  if (!s || !storeId) return false;
+  try {
+    return s.getItem(getFirstSessionProgressKey(storeId)) === "1";
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * B1/B2/B6: decide si al cargar `/admin/productos` debe reabrirse "Mira cómo va quedando".
+ * Solo cuando la marca efímera de sesión está activa y la tienda tiene entre 1 y 4 productos reales.
+ */
+export function shouldReopenFirstSessionProgress(params: {
+  progressActive: boolean;
+  publishedCount: number;
+  targetCount?: number;
+}): boolean {
+  const target = params.targetCount ?? 5;
+  return params.progressActive && params.publishedCount >= 1 && params.publishedCount < target;
+}
+
+/**
+ * B3: solo registrar `salto_producto` si la dueña realmente no tiene ningún producto publicado
+ * ni guardó ninguno en la sesión actual (evita falsos `salto_producto` tras recargar).
+ */
+export function shouldLogSaltoProducto(params: {
+  savedCountInSession: number;
+  publishedCount: number;
+}): boolean {
+  return params.savedCountInSession === 0 && params.publishedCount === 0;
+}
+
+/**
+ * B4: obtiene el último producto real creado (por `createdAt` más reciente,
+ * desempatando por `sortOrder` más alto / última posición) para "Corregir" tras recargar.
+ */
+export function findLastCreatedProduct(products: Product[] | undefined): Product | undefined {
+  if (!products || products.length === 0) return undefined;
+  const realVisible = products.filter((p) => p.visible && !p.isSample);
+  if (realVisible.length === 0) return undefined;
+
+  let best = realVisible[0];
+  let bestTime = best.createdAt ? Date.parse(best.createdAt) : Number.NaN;
+
+  for (let i = 1; i < realVisible.length; i++) {
+    const candidate = realVisible[i];
+    const candTime = candidate.createdAt ? Date.parse(candidate.createdAt) : Number.NaN;
+    const bothFinite = Number.isFinite(bestTime) && Number.isFinite(candTime);
+
+    if (bothFinite) {
+      if (candTime > bestTime) {
+        best = candidate;
+        bestTime = candTime;
+      } else if (candTime === bestTime && (candidate.sortOrder ?? 0) >= (best.sortOrder ?? 0)) {
+        best = candidate;
+        bestTime = candTime;
+      }
+    } else if (Number.isFinite(candTime) && !Number.isFinite(bestTime)) {
+      best = candidate;
+      bestTime = candTime;
+    } else if (!Number.isFinite(candTime) && !Number.isFinite(bestTime)) {
+      if ((candidate.sortOrder ?? 0) >= (best.sortOrder ?? 0)) {
+        best = candidate;
+      }
+    }
+  }
+
+  return best;
+}
+

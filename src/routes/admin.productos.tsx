@@ -3,9 +3,15 @@ import React, { useState, useRef, useMemo, useEffect, useCallback } from "react"
 import { useApp } from "@/lib/store";
 import { logFunnelStep } from "@/lib/signup-funnel";
 import {
+  clearFirstSessionProgressActive,
+  findLastCreatedProduct,
   getPublishedCardPreviewUrl,
+  isFirstSessionProgressActive,
+  markFirstSessionProgressActive,
   preloadPublishedImage,
   scheduleSafeRevoke,
+  shouldLogSaltoProducto,
+  shouldReopenFirstSessionProgress,
   type LocalPreviewEntry,
 } from "@/lib/first-session-preview";
 import { getProductNameExample } from "@/lib/rubros";
@@ -2181,6 +2187,22 @@ function ProductsPage() {
   useEffect(() => {
     if (welcomeHandledRef.current || !store || !store.categories?.length) return;
     if (typeof window === "undefined") return;
+
+    const publishedCount = store.products.filter((p) => p.visible && !p.isSample).length;
+    const progressActive = isFirstSessionProgressActive(store.id);
+
+    // B1/B2/B5/B6: si hay marca de sesión activa y 1–4 productos reales, reabrir "Mira cómo va quedando"
+    if (shouldReopenFirstSessionProgress({ progressActive, publishedCount, targetCount: 5 })) {
+      welcomeHandledRef.current = true;
+      clearWelcomeQueryParams();
+      setIsFirstSessionProgressOpen(true);
+      return;
+    }
+
+    if (progressActive && (publishedCount >= 5 || publishedCount === 0)) {
+      clearFirstSessionProgressActive(store.id);
+    }
+
     const params = new URLSearchParams(window.location.search);
     if (params.get("bienvenida")?.replace(/"/g, "") === "1") {
       welcomeHandledRef.current = true;
@@ -2806,8 +2828,14 @@ function ProductsPage() {
     }
 
     if (welcomeMode) {
+      const nextPublishedCount = store.products.filter((p) => p.visible && !p.isSample).length + 1;
       logCreoProductoOnce(store.id, store.signupUtm);
       markWelcomeDone(store.id);
+      if (nextPublishedCount >= 5) {
+        clearFirstSessionProgressActive(store.id);
+      } else {
+        markFirstSessionProgressActive(store.id);
+      }
       setFirstSessionSavedCount((c) => c + 1);
       setWelcomeMode(false);
       setIsFirstSessionProgressOpen(true);
@@ -2850,8 +2878,14 @@ function ProductsPage() {
       revokeUrlOnce(input.previewUrl, true);
     }
 
+    const nextPublishedCount = store.products.filter((p) => p.visible && !p.isSample).length + 1;
     logCreoProductoOnce(store.id, store.signupUtm);
     markWelcomeDone(store.id);
+    if (nextPublishedCount >= 5) {
+      clearFirstSessionProgressActive(store.id);
+    } else {
+      markFirstSessionProgressActive(store.id);
+    }
     setFirstSessionSavedCount((c) => c + 1);
   };
 
@@ -3787,12 +3821,23 @@ function ProductsPage() {
           setIsFirstSessionPhotoOpen(false);
           setWelcomeMode(false);
           markWelcomeDone(store.id);
+          if (firstSessionPublishedCount >= 5) {
+            clearFirstSessionProgressActive(store.id);
+          } else if (firstSessionPublishedCount >= 1) {
+            markFirstSessionProgressActive(store.id);
+          }
           setIsFirstSessionProgressOpen(true);
         }}
         onClose={() => {
-          if (firstSessionSavedCount === 0) {
+          if (
+            shouldLogSaltoProducto({
+              savedCountInSession: firstSessionSavedCount,
+              publishedCount: firstSessionPublishedCount,
+            })
+          ) {
             void logFunnelStep("salto_producto", store.signupUtm);
           }
+          clearFirstSessionProgressActive(store.id);
           clearAllLocalPreviews();
           markWelcomeDone(store.id);
           clearWelcomeQueryParams();
@@ -3812,6 +3857,7 @@ function ProductsPage() {
             setIsFirstSessionProgressOpen(false);
             if (firstSessionRemainingSlots <= 0) {
               toast.error("Has alcanzado el límite de tu plan");
+              clearFirstSessionProgressActive(store.id);
               clearAllLocalPreviews();
               clearWelcomeQueryParams();
               return;
@@ -3819,9 +3865,7 @@ function ProductsPage() {
             setIsFirstSessionPhotoOpen(true);
           }}
           onEditLastProduct={() => {
-            const target =
-              lastSavedProductRef.current ||
-              store.products.filter((p) => p.visible && !p.isSample).slice(-1)[0];
+            const target = lastSavedProductRef.current || findLastCreatedProduct(store.products);
             if (!target) return;
             returnToProgressRef.current = true;
             setIsFirstSessionProgressOpen(false);
@@ -3830,6 +3874,7 @@ function ProductsPage() {
             setIsSingleDialogOpen(true);
           }}
           onGoToDashboard={() => {
+            clearFirstSessionProgressActive(store.id);
             clearAllLocalPreviews();
             clearWelcomeQueryParams();
             setIsFirstSessionProgressOpen(false);

@@ -1,11 +1,18 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  clearFirstSessionProgressActive,
+  findLastCreatedProduct,
   getPublishedCardPreviewUrl,
+  isFirstSessionProgressActive,
+  markFirstSessionProgressActive,
   preloadPublishedImage,
   resolveFirstSessionPreviewStore,
   scheduleSafeRevoke,
+  shouldLogSaltoProducto,
+  shouldReopenFirstSessionProgress,
   shouldUseLocalPreview,
   type LocalPreviewEntry,
+  type StorageLike,
 } from "../first-session-preview";
 import type { Product, Store } from "../types";
 
@@ -108,13 +115,13 @@ describe("F73 · Foto al instante (lógica pura A1–A5)", () => {
 
   it("A1/A5: preloadPublishedImage decodifica antes de llamar onLoaded y respeta cancelación", async () => {
     const origImage = globalThis.Image;
-    let instance: {
+    const instances: Array<{
       src: string;
       naturalWidth: number;
       onload: (() => void) | null;
       onerror: (() => void) | null;
-      decode: () => Promise<void>;
-    } | null = null;
+      decode: ReturnType<typeof vi.fn>;
+    }> = [];
 
     class MockImage {
       src = "";
@@ -124,7 +131,7 @@ describe("F73 · Foto al instante (lógica pura A1–A5)", () => {
       onerror: (() => void) | null = null;
       decode = vi.fn().mockResolvedValue(undefined);
       constructor() {
-        instance = this;
+        instances.push(this);
       }
     }
 
@@ -134,18 +141,20 @@ describe("F73 · Foto al instante (lógica pura A1–A5)", () => {
       const onError = vi.fn();
       const cancel = preloadPublishedImage("https://cdn.example/img_c900.webp", onLoaded, onError);
 
-      expect(instance?.src).toBe("https://cdn.example/img_c900.webp");
-      instance?.onload?.();
+      const first = instances[0];
+      expect(first?.src).toBe("https://cdn.example/img_c900.webp");
+      first?.onload?.();
       await Promise.resolve();
-      expect(instance?.decode).toHaveBeenCalledTimes(1);
+      expect(first?.decode).toHaveBeenCalledTimes(1);
       expect(onLoaded).toHaveBeenCalledTimes(1);
       expect(onError).not.toHaveBeenCalled();
 
       // Cancelación evita callback tardío
       const onLoaded2 = vi.fn();
       const cancel2 = preloadPublishedImage("https://cdn.example/img2.webp", onLoaded2);
+      const second = instances[1];
       cancel2();
-      instance?.onload?.();
+      second?.onload?.();
       await Promise.resolve();
       expect(onLoaded2).not.toHaveBeenCalled();
       cancel();
@@ -159,5 +168,69 @@ describe("F73 · Foto al instante (lógica pura A1–A5)", () => {
     scheduleSafeRevoke("blob:https://dizi.idenza.site/test-revoke", revoke);
     await new Promise((r) => setTimeout(r, 50));
     expect(revoke).toHaveBeenCalledWith("blob:https://dizi.idenza.site/test-revoke");
+  });
+});
+
+describe("F73 · Recarga sin perder la guía (lógica pura B1–B6)", () => {
+  function makeMemoryStorage(): StorageLike {
+    const map = new Map<string, string>();
+    return {
+      getItem: (k) => map.get(k) ?? null,
+      setItem: (k, v) => {
+        map.set(k, v);
+      },
+      removeItem: (k) => {
+        map.delete(k);
+      },
+    };
+  }
+
+  it("B1/B2/B6: reabre solo con marca activa y 1–4 productos; con 0, 5+ o sin marca abre panel normal", () => {
+    const storage = makeMemoryStorage();
+    expect(isFirstSessionProgressActive("s_1", storage)).toBe(false);
+    expect(shouldReopenFirstSessionProgress({ progressActive: false, publishedCount: 2 })).toBe(false);
+
+    markFirstSessionProgressActive("s_1", storage);
+    expect(isFirstSessionProgressActive("s_1", storage)).toBe(true);
+    expect(shouldReopenFirstSessionProgress({ progressActive: true, publishedCount: 0 })).toBe(false);
+    expect(shouldReopenFirstSessionProgress({ progressActive: true, publishedCount: 1 })).toBe(true);
+    expect(shouldReopenFirstSessionProgress({ progressActive: true, publishedCount: 4 })).toBe(true);
+    expect(shouldReopenFirstSessionProgress({ progressActive: true, publishedCount: 5 })).toBe(false);
+
+    clearFirstSessionProgressActive("s_1", storage);
+    expect(isFirstSessionProgressActive("s_1", storage)).toBe(false);
+  });
+
+  it("B3: shouldLogSaltoProducto devuelve false tras recargar si ya hay productos publicados", () => {
+    expect(shouldLogSaltoProducto({ savedCountInSession: 0, publishedCount: 0 })).toBe(true);
+    expect(shouldLogSaltoProducto({ savedCountInSession: 0, publishedCount: 2 })).toBe(false);
+    expect(shouldLogSaltoProducto({ savedCountInSession: 1, publishedCount: 1 })).toBe(false);
+  });
+
+  it("B4: findLastCreatedProduct devuelve el último producto real creado por createdAt", () => {
+    const p1 = makeProduct({ id: "p1", name: "Primero", createdAt: "2026-12-22T12:00:00.000Z", sortOrder: 1 });
+    const p2 = makeProduct({ id: "p2", name: "Último", createdAt: "2026-12-22T12:05:00.000Z", sortOrder: 2 });
+    const sample = makeProduct({ id: "p3", name: "Muestra", isSample: true, createdAt: "2026-12-22T12:10:00.000Z" });
+    const hidden = makeProduct({ id: "p4", name: "Oculto", visible: false, createdAt: "2026-12-22T12:11:00.000Z" });
+
+    expect(findLastCreatedProduct([p2, p1, sample, hidden])?.id).toBe("p2");
+  });
+
+  it("B5: si sessionStorage lanza error o no existe, no falla y devuelve false", () => {
+    const brokenStorage: StorageLike = {
+      getItem: () => {
+        throw new Error("SecurityError");
+      },
+      setItem: () => {
+        throw new Error("QuotaExceededError");
+      },
+      removeItem: () => {
+        throw new Error("SecurityError");
+      },
+    };
+    expect(() => markFirstSessionProgressActive("s_1", brokenStorage)).not.toThrow();
+    expect(() => clearFirstSessionProgressActive("s_1", brokenStorage)).not.toThrow();
+    expect(isFirstSessionProgressActive("s_1", brokenStorage)).toBe(false);
+    expect(isFirstSessionProgressActive("s_1", null)).toBe(false);
   });
 });

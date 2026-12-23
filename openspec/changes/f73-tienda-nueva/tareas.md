@@ -10,3 +10,4 @@
 9. [ ] Lista de las 35 tiendas existentes con capturas → OK de Jack, tienda por tienda.
 10. [ ] Actualizar REQUISITOS, FUENTE-DE-VERDAD, HISTORIAL y PENDIENTES.
 11. [ ] Medir a los 30 días y decidir Parte C.
+12. [x] Rama `f73-foto`: RF-73.22 (foto al instante en "Mira cómo va quedando") y RF-73.23 (recarga sin perder la guía en primera sesión) con pruebas Vitest y Playwright (`f73-a-foto-recarga.spec.ts`).
