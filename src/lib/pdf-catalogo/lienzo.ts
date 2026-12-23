@@ -16,6 +16,13 @@ export type AlineacionTexto = "l" | "c" | "r";
 export interface OpcionesTexto {
   alineacion?: AlineacionTexto;
   espaciado?: number;
+  soloBorde?: { color: string; grosor?: number };
+}
+
+export interface ParadaDegradado {
+  offset: number;
+  color: string;
+  opacidad: number;
 }
 
 export interface OpcionesBoton {
@@ -46,6 +53,18 @@ export interface Lienzo {
   ): void;
   circulo(cx: number, cy: number, r: number, color: string): void;
   circuloBorde(cx: number, cy: number, r: number, color: string, grosor?: number): void;
+  arco(x: number, y: number, w: number, h: number, color: string): void;
+  arcoBorde(x: number, y: number, w: number, h: number, color: string, grosor?: number): void;
+  poligono(puntos: Array<[number, number]>, color: string): void;
+  degradadoVertical(
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    paradas: ParadaDegradado[],
+  ): void;
+  rotar(grados: number, cx: number, cy: number, fn: () => void): void;
+  opacidad(valor: number, fn: () => void): void;
   linea(
     x1: number,
     y1: number,
@@ -66,7 +85,7 @@ export interface Lienzo {
     y: number,
     w: number,
     h: number,
-    opciones?: { forma?: "rect" | "circle"; radio?: number },
+    opciones?: { forma?: "rect" | "circle" | "arch"; radio?: number },
   ): void;
 
   imagenDataUrl(

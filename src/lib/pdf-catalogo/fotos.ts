@@ -63,13 +63,11 @@ async function descargarBlobConTimeout(
     }, timeoutMs);
   });
 
+  let onAbortReject: (() => void) | undefined;
   const abortPromise = new Promise<never>((_resolve, reject) => {
     if (!signal) return;
-    signal.addEventListener(
-      "abort",
-      () => reject(new DOMException("Cancelado", "AbortError")),
-      { once: true },
-    );
+    onAbortReject = () => reject(new DOMException("Cancelado", "AbortError"));
+    signal.addEventListener("abort", onAbortReject, { once: true });
   });
 
   try {
@@ -89,7 +87,7 @@ async function descargarBlobConTimeout(
     const competidores: Promise<{ blob: Blob | null; status: number }>[] = [trabajo, timeoutPromise];
     if (signal) competidores.push(abortPromise);
     return await Promise.race(competidores);
-  } catch (err) {
+  } catch {
     if (signal?.aborted) {
       throw new DOMException("Cancelado", "AbortError");
     }
@@ -101,26 +99,148 @@ async function descargarBlobConTimeout(
     if (timer !== undefined) clearTimeout(timer);
     if (signal) {
       signal.removeEventListener("abort", onAbort);
+      if (onAbortReject) {
+        signal.removeEventListener("abort", onAbortReject);
+      }
     }
   }
 }
 
-const descargasEnCursoPorCache = new WeakMap<Map<string, Blob>, Map<string, Promise<Blob | null>>>();
-const descargasEnCursoGlobal = new Map<string, Promise<Blob | null>>();
+interface EntradaEnCurso {
+  promesa: Promise<{ blob: Blob | null; status: number }>;
+  controller: AbortController;
+  esperando: number;
+  cancelado: boolean;
+}
 
-function obtenerMapaEnCurso(cache?: Map<string, Blob>): Map<string, Promise<Blob | null>> {
+const descargasEnCursoPorCache = new WeakMap<Map<string, Blob>, Map<string, EntradaEnCurso>>();
+const descargasEnCursoGlobal = new Map<string, EntradaEnCurso>();
+
+function obtenerMapaEnCurso(cache?: Map<string, Blob>): Map<string, EntradaEnCurso> {
   if (!cache) return descargasEnCursoGlobal;
   let mapa = descargasEnCursoPorCache.get(cache);
   if (!mapa) {
-    mapa = new Map<string, Promise<Blob | null>>();
+    mapa = new Map<string, EntradaEnCurso>();
     descargasEnCursoPorCache.set(cache, mapa);
   }
   return mapa;
 }
 
+async function descargarUrlCompartida(
+  candidato: string,
+  timeoutMs: number,
+  signal?: AbortSignal,
+  cache?: Map<string, Blob>,
+): Promise<{ blob: Blob | null; status: number }> {
+  if (signal?.aborted) {
+    throw new DOMException("Cancelado", "AbortError");
+  }
+
+  const mapaEnCurso = obtenerMapaEnCurso(cache);
+  let entrada = mapaEnCurso.get(candidato);
+
+  if (!entrada || entrada.cancelado) {
+    const controller = new AbortController();
+    const nuevaEntrada: EntradaEnCurso = {
+      promesa: Promise.resolve({ blob: null, status: 0 }),
+      controller,
+      esperando: 0,
+      cancelado: false,
+    };
+
+    nuevaEntrada.promesa = (async (): Promise<{ blob: Blob | null; status: number }> => {
+      let ultimoStatus = 0;
+      for (let intento = 0; intento <= REINTENTOS_POR_URL; intento++) {
+        if (controller.signal.aborted) {
+          throw new DOMException("Cancelado", "AbortError");
+        }
+        const res = await descargarBlobConTimeout(candidato, timeoutMs, controller.signal);
+        ultimoStatus = res.status;
+        if (res.blob) {
+          cache?.set(candidato, res.blob);
+          return res;
+        }
+        // C2: no reintentar la misma dirección si respondió 4xx
+        if (res.status >= 400 && res.status < 500) {
+          break;
+        }
+      }
+      return { blob: null, status: ultimoStatus };
+    })();
+
+    mapaEnCurso.set(candidato, nuevaEntrada);
+    nuevaEntrada.promesa
+      .finally(() => {
+        if (mapaEnCurso.get(candidato) === nuevaEntrada) {
+          mapaEnCurso.delete(candidato);
+        }
+      })
+      .catch(() => {
+        // Evitar unhandled rejection cuando todos los llamadores cancelaron
+      });
+
+    entrada = nuevaEntrada;
+  }
+
+  entrada.esperando++;
+
+  if (!signal) {
+    try {
+      return await entrada.promesa;
+    } finally {
+      entrada.esperando = Math.max(0, entrada.esperando - 1);
+    }
+  }
+
+  return new Promise<{ blob: Blob | null; status: number }>((resolve, reject) => {
+    let terminado = false;
+    const entradaActiva = entrada!;
+
+    const onCallerAbort = () => {
+      if (terminado) return;
+      terminado = true;
+      entradaActiva.esperando = Math.max(0, entradaActiva.esperando - 1);
+      if (entradaActiva.esperando === 0) {
+        entradaActiva.cancelado = true;
+        if (mapaEnCurso.get(candidato) === entradaActiva) {
+          mapaEnCurso.delete(candidato);
+        }
+        entradaActiva.controller.abort();
+      }
+      reject(new DOMException("Cancelado", "AbortError"));
+    };
+
+    if (signal.aborted) {
+      onCallerAbort();
+      return;
+    }
+
+    signal.addEventListener("abort", onCallerAbort, { once: true });
+
+    entradaActiva.promesa.then(
+      (res) => {
+        if (terminado) return;
+        terminado = true;
+        signal.removeEventListener("abort", onCallerAbort);
+        entradaActiva.esperando = Math.max(0, entradaActiva.esperando - 1);
+        resolve(res);
+      },
+      (err) => {
+        if (terminado) return;
+        terminado = true;
+        signal.removeEventListener("abort", onCallerAbort);
+        entradaActiva.esperando = Math.max(0, entradaActiva.esperando - 1);
+        reject(err);
+      },
+    );
+  });
+}
+
 /**
  * Descarga un Blob de imagen intentando cada candidato con 1 reintento por dirección (salvo 4xx).
- * Comparte la promesa en curso para la misma URL (C3) y mantiene timeout/cancelación durante res.blob() (C2).
+ * - Comparte descarga y caché por dirección resuelta (no por clave orig/card).
+ * - La cancelación de un llamador no cancela la descarga mientras otro siga esperando;
+ *   se corta en cuanto ya nadie la espera.
  */
 export async function descargarFotoBlob(
   urlOriginal: string,
@@ -136,74 +256,42 @@ export async function descargarFotoBlob(
     throw new DOMException("Cancelado", "AbortError");
   }
 
-  const clave = `${urlOriginal}::${options.preferirOriginal ? "orig" : "card"}`;
-  if (options.cache?.has(clave)) {
-    return options.cache.get(clave)!;
-  }
-  const claveOrig = `${urlOriginal}::orig`;
-  if (options.cache?.has(claveOrig)) {
-    return options.cache.get(claveOrig)!;
-  }
-
-  const mapaEnCurso = obtenerMapaEnCurso(options.cache);
-  const existente = mapaEnCurso.get(clave) ?? mapaEnCurso.get(claveOrig);
-
-  const esperarConCancelacion = async (promesa: Promise<Blob | null>): Promise<Blob | null> => {
-    if (!options.signal) return promesa;
-    if (options.signal.aborted) {
-      throw new DOMException("Cancelado", "AbortError");
-    }
-    return Promise.race([
-      promesa,
-      new Promise<never>((_resolve, reject) => {
-        options.signal!.addEventListener(
-          "abort",
-          () => reject(new DOMException("Cancelado", "AbortError")),
-          { once: true },
-        );
-      }),
-    ]);
-  };
-
-  if (existente) {
-    return esperarConCancelacion(existente);
-  }
-
   const candidatos = construirCandidatosFoto(urlOriginal, cardImageExt, options.preferirOriginal);
+  if (candidatos.length === 0) return null;
+
+  // Buscar primero en caché por dirección resuelta
+  if (options.cache) {
+    if (options.preferirOriginal) {
+      const hit = options.cache.get(candidatos[0]);
+      if (hit) return hit;
+    } else {
+      for (const c of candidatos) {
+        const hit = options.cache.get(c);
+        if (hit) return hit;
+      }
+      // Si ya se descargó la original (ej. portada), reutilizarla también para tarjeta
+      const origUrl = getOriginalImageUrl(urlOriginal.trim());
+      const hitOrig = options.cache.get(origUrl);
+      if (hitOrig) return hitOrig;
+    }
+  }
+
   const timeoutMs = options.timeoutMs ?? TIMEOUT_MS;
 
-  const promesaDescarga = (async (): Promise<Blob | null> => {
-    for (const candidato of candidatos) {
-      for (let intento = 0; intento <= REINTENTOS_POR_URL; intento++) {
-        if (options.signal?.aborted) {
-          throw new DOMException("Cancelado", "AbortError");
-        }
-        const { blob, status } = await descargarBlobConTimeout(candidato, timeoutMs, options.signal);
-        if (blob) {
-          options.cache?.set(clave, blob);
-          return blob;
-        }
-        // C2: no reintentar la misma dirección si respondió 4xx
-        if (status >= 400 && status < 500) {
-          break;
-        }
-      }
+  for (const candidato of candidatos) {
+    if (options.signal?.aborted) {
+      throw new DOMException("Cancelado", "AbortError");
     }
-    return null;
-  })();
+    const cached = options.cache?.get(candidato);
+    if (cached) return cached;
 
-  mapaEnCurso.set(clave, promesaDescarga);
-  promesaDescarga
-    .finally(() => {
-      if (mapaEnCurso.get(clave) === promesaDescarga) {
-        mapaEnCurso.delete(clave);
-      }
-    })
-    .catch(() => {
-      // El rechazo ya se entrega al llamador a través de esperarConCancelacion
-    });
+    const { blob } = await descargarUrlCompartida(candidato, timeoutMs, options.signal, options.cache);
+    if (blob) {
+      return blob;
+    }
+  }
 
-  return esperarConCancelacion(promesaDescarga);
+  return null;
 }
 
 /**
@@ -245,6 +333,8 @@ export interface OpcionesRecorteFoto {
   fondoSuave?: string;
   /** Degradado vertical oscuro opcional para tarjetas de índice con texto blanco */
   gradienteOscuro?: boolean;
+  /** Degradado superior+inferior para portada a sangre completa (Revista) */
+  gradientePortada?: boolean;
   alias?: string;
 }
 
@@ -341,7 +431,15 @@ export async function procesarFotoBlob(
       ctx.drawImage(drawable, sx, sy, sw, sh, 0, 0, targetW, targetH);
     }
 
-    if (opciones.gradienteOscuro) {
+    if (opciones.gradientePortada) {
+      const grad = ctx.createLinearGradient(0, 0, 0, targetH);
+      grad.addColorStop(0, "rgba(0, 0, 0, 0.42)");
+      grad.addColorStop(0.22, "rgba(0, 0, 0, 0)");
+      grad.addColorStop(0.5, "rgba(0, 0, 0, 0)");
+      grad.addColorStop(1, "rgba(0, 0, 0, 0.82)");
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, targetW, targetH);
+    } else if (opciones.gradienteOscuro) {
       const grad = ctx.createLinearGradient(0, 0, 0, targetH);
       grad.addColorStop(0.1, "rgba(0, 0, 0, 0.14)");
       grad.addColorStop(1, "rgba(0, 0, 0, 0.82)");

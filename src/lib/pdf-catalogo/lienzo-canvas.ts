@@ -4,7 +4,7 @@
  * (Opción B de diseno.md §10). Usa los mismos TTF cargados vía FontFace y las mismas coordenadas 360×640 pt.
  */
 
-import { normalizarHex } from "./color";
+import { hexARgb, normalizarHex } from "./color";
 import type { MapaFuentesActivas, NombreFuentePdf } from "./fuentes";
 import {
   ALTO_PAGINA,
@@ -12,6 +12,7 @@ import {
   type Lienzo,
   type OpcionesBoton,
   type OpcionesTexto,
+  type ParadaDegradado,
 } from "./lienzo";
 import type { FotoProcesada } from "./tipos";
 
@@ -114,6 +115,83 @@ export class LienzoCanvas implements Lienzo {
     this.ctx.stroke();
   }
 
+  private trazarArcoCanvas(x: number, y: number, w: number, h: number): void {
+    const r = Math.min(w / 2, h);
+    this.ctx.beginPath();
+    this.ctx.moveTo(x, y + h);
+    this.ctx.lineTo(x, y + r);
+    this.ctx.arc(x + w / 2, y + r, r, Math.PI, 0, false);
+    this.ctx.lineTo(x + w, y + h);
+    this.ctx.closePath();
+  }
+
+  arco(x: number, y: number, w: number, h: number, color: string): void {
+    this.ctx.fillStyle = normalizarHex(color);
+    this.trazarArcoCanvas(x, y, w, h);
+    this.ctx.fill();
+  }
+
+  arcoBorde(x: number, y: number, w: number, h: number, color: string, grosor = 0.8): void {
+    this.ctx.strokeStyle = normalizarHex(color);
+    this.ctx.lineWidth = grosor;
+    this.trazarArcoCanvas(x, y, w, h);
+    this.ctx.stroke();
+  }
+
+  poligono(puntos: Array<[number, number]>, color: string): void {
+    if (puntos.length < 3) return;
+    this.ctx.fillStyle = normalizarHex(color);
+    this.ctx.beginPath();
+    this.ctx.moveTo(puntos[0][0], puntos[0][1]);
+    for (let i = 1; i < puntos.length; i++) {
+      this.ctx.lineTo(puntos[i][0], puntos[i][1]);
+    }
+    this.ctx.closePath();
+    this.ctx.fill();
+  }
+
+  degradadoVertical(
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    paradas: ParadaDegradado[],
+  ): void {
+    if (paradas.length === 0 || w <= 0 || h <= 0) return;
+    const grad = this.ctx.createLinearGradient(x, y, x, y + h);
+    for (const p of paradas) {
+      const [r, g, b] = hexARgb(p.color);
+      grad.addColorStop(
+        Math.max(0, Math.min(1, p.offset)),
+        `rgba(${r}, ${g}, ${b}, ${Math.max(0, Math.min(1, p.opacidad))})`,
+      );
+    }
+    this.ctx.save();
+    this.ctx.fillStyle = grad;
+    this.ctx.fillRect(x, y, w, h);
+    this.ctx.restore();
+  }
+
+  rotar(grados: number, cx: number, cy: number, fn: () => void): void {
+    if (!grados) {
+      fn();
+      return;
+    }
+    this.ctx.save();
+    this.ctx.translate(cx, cy);
+    this.ctx.rotate((grados * Math.PI) / 180);
+    this.ctx.translate(-cx, -cy);
+    fn();
+    this.ctx.restore();
+  }
+
+  opacidad(valor: number, fn: () => void): void {
+    this.ctx.save();
+    this.ctx.globalAlpha *= Math.max(0, Math.min(1, valor));
+    fn();
+    this.ctx.restore();
+  }
+
   linea(
     x1: number,
     y1: number,
@@ -161,11 +239,20 @@ export class LienzoCanvas implements Lienzo {
     let drawX = a === "c" ? x - w / 2 : a === "r" ? x - w : x;
     this.ctx.textAlign = "left";
     this.ctx.textBaseline = "alphabetic";
+    const pintar = (ch: string, px: number) => {
+      if (opciones.soloBorde) {
+        this.ctx.strokeStyle = normalizarHex(opciones.soloBorde.color);
+        this.ctx.lineWidth = opciones.soloBorde.grosor ?? 1;
+        this.ctx.strokeText(ch, px, y);
+      } else {
+        this.ctx.fillText(ch, px, y);
+      }
+    };
     if (ls === 0) {
-      this.ctx.fillText(texto, drawX, y);
+      pintar(texto, drawX);
     } else {
       for (const ch of Array.from(texto)) {
-        this.ctx.fillText(ch, drawX, y);
+        pintar(ch, drawX);
         drawX += this.ctx.measureText(ch).width + ls;
       }
     }
@@ -178,7 +265,7 @@ export class LienzoCanvas implements Lienzo {
     y: number,
     w: number,
     h: number,
-    opciones: { forma?: "rect" | "circle"; radio?: number } = {},
+    opciones: { forma?: "rect" | "circle" | "arch"; radio?: number } = {},
   ): void {
     const img = this.imagenes.get(foto.dataUrl);
     if (!img) return;
@@ -186,7 +273,10 @@ export class LienzoCanvas implements Lienzo {
     const radio = opciones.radio ?? 0;
 
     this.ctx.save();
-    if (forma === "circle") {
+    if (forma === "arch") {
+      this.trazarArcoCanvas(x, y, w, h);
+      this.ctx.clip();
+    } else if (forma === "circle") {
       const r = Math.min(w, h) / 2;
       this.ctx.beginPath();
       this.ctx.arc(x + w / 2, y + h / 2, r, 0, Math.PI * 2);

@@ -1,10 +1,20 @@
 /**
  * @file paginar.ts
  * @description Motor puro de paginación para "pocos" (≤12) y "muchos" (>12) productos
- * (RF-75.7, RF-75.8, RF-75.9, RF-75.25, diseno.md §3 y §11).
+ * en los 5 estilos (RF-75.7, RF-75.8, RF-75.9, RF-75.25, diseno.md §3, §11 y §12).
  */
 
-import type { Bloque, CategoriaPdf, PaginaPlan, PlanPaginas, ProductoPdf } from "./tipos";
+import type {
+  Bloque,
+  CategoriaPdf,
+  EstiloPdf,
+  FormatoFotoPdf,
+  PaginaPlan,
+  PlanPaginas,
+  ProductoPdf,
+} from "./tipos";
+
+export type ComposicionPocos = "vitrina" | "revista" | "bloques" | "arco_postal";
 
 export interface MedidasPaginacion {
   inicioY: number;
@@ -13,10 +23,13 @@ export interface MedidasPaginacion {
   altoTituloSigue: number;
   separacionCategoria: number;
   gap: number;
-  /** Altura de una fila de 2 productos (puede crecer si alguno tiene por mayor, diseno.md §11) */
+  /** Altura de una fila de 2 productos (puede crecer si alguno tiene por mayor, diseno.md §11 y §12) */
   altoFila: (par: [ProductoPdf, ProductoPdf]) => number;
   altoAncha: (producto: ProductoPdf) => number;
   porPaginaIndice: number;
+  /** Cantidad por página de índice cuando hay ≤5 categorías (Vitrina y Revista usan 5 filas grandes) */
+  porPaginaIndiceChico?: number;
+  composicionPocos?: ComposicionPocos;
 }
 
 export const MEDIDAS_VITRINA: MedidasPaginacion = {
@@ -33,7 +46,98 @@ export const MEDIDAS_VITRINA: MedidasPaginacion = {
   },
   altoAncha: () => 134,
   porPaginaIndice: 10,
+  porPaginaIndiceChico: 5,
+  composicionPocos: "vitrina",
 };
+
+export function crearMedidasRevista(formatoFoto: FormatoFotoPdf = "portrait"): MedidasPaginacion {
+  const ratio = formatoFoto === "portrait" ? 1.3 : 1.0;
+  // m=22, g=14, colW=151; tope ih=168 para que 2 filas + título quepan en 602 pt (ref-vitrina-revista.cjs:65)
+  const ih = Math.min(Math.round(151 * ratio), 168);
+  return {
+    inicioY: 26,
+    limiteInferior: 602,
+    altoTitulo: 43,
+    altoTituloSigue: 34,
+    separacionCategoria: 8,
+    gap: 14,
+    altoFila: ([a, b]) => {
+      const tieneMayor = a.escalasMayor.length > 0 || b.escalasMayor.length > 0;
+      return ih + 66 + (tieneMayor ? 15 : 0);
+    },
+    altoAncha: () => 150,
+    porPaginaIndice: 10,
+    porPaginaIndiceChico: 5,
+    composicionPocos: "revista",
+  };
+}
+
+export const MEDIDAS_ARCO: MedidasPaginacion = {
+  inicioY: 20,
+  limiteInferior: 604,
+  altoTitulo: 46,
+  altoTituloSigue: 46,
+  separacionCategoria: 0,
+  gap: 0,
+  altoFila: ([a, b]) => {
+    const tieneMayor = a.escalasMayor.length > 0 || b.escalasMayor.length > 0;
+    return 240 + (tieneMayor ? 15 : 0);
+  },
+  altoAncha: () => 158,
+  porPaginaIndice: 12,
+  composicionPocos: "arco_postal",
+};
+
+export const MEDIDAS_BLOQUES: MedidasPaginacion = {
+  inicioY: 0,
+  limiteInferior: 604,
+  altoTitulo: 50,
+  altoTituloSigue: 50,
+  separacionCategoria: 0,
+  gap: 0,
+  altoFila: ([a, b]) => {
+    const tieneMayor = a.escalasMayor.length > 0 || b.escalasMayor.length > 0;
+    return 246 + (tieneMayor ? 15 : 0);
+  },
+  altoAncha: () => 150,
+  porPaginaIndice: 10,
+  composicionPocos: "bloques",
+};
+
+export const MEDIDAS_POSTAL: MedidasPaginacion = {
+  inicioY: 14,
+  limiteInferior: 604,
+  altoTitulo: 50,
+  altoTituloSigue: 50,
+  separacionCategoria: 0,
+  gap: 0,
+  altoFila: ([a, b]) => {
+    const tieneMayor = a.escalasMayor.length > 0 || b.escalasMayor.length > 0;
+    return 240 + (tieneMayor ? 15 : 0);
+  },
+  altoAncha: () => 156,
+  porPaginaIndice: 12,
+  composicionPocos: "arco_postal",
+};
+
+export function obtenerMedidasPaginacion(
+  estilo: EstiloPdf,
+  formatoFoto: FormatoFotoPdf = "square",
+): MedidasPaginacion {
+  switch (estilo) {
+    case "revista":
+      return crearMedidasRevista(formatoFoto);
+    case "arco":
+      return MEDIDAS_ARCO;
+    case "bloques":
+      return MEDIDAS_BLOQUES;
+    case "postal":
+      return MEDIDAS_POSTAL;
+    case "vitrina":
+    default:
+      return MEDIDAS_VITRINA;
+  }
+}
 
 /**
  * Genera el plan completo de páginas (portada, índice opcional, contenido y cierre)
@@ -59,7 +163,7 @@ export function paginarCatalogo(
     };
   }
 
-  // ── MODO POCOS: ≤ 12 productos (RF-75.7, diseno.md §11) ──
+  // ── MODO POCOS: ≤ 12 productos (RF-75.7, diseno.md §11 y §12) ──
   if (totalProductos <= 12) {
     const variasCategorias = categorias.length > 1;
     const cola = categorias.flatMap((cat) =>
@@ -70,48 +174,121 @@ export function paginarCatalogo(
     );
 
     const catUnica = variasCategorias ? null : categorias[0];
+    const modoPocos: ComposicionPocos = medidas.composicionPocos ?? "vitrina";
     let turno = 0;
+    let indiceGrande = 0;
+    let primerGrupoUsado = false;
+
+    const registrarCat = (items: Array<{ categoria: CategoriaPdf }>, num: number) => {
+      for (const it of items) {
+        if (!paginaPorCategoria[it.categoria.id]) {
+          paginaPorCategoria[it.categoria.id] = num;
+        }
+      }
+    };
+
+    const agregarGrande = (num: number) => {
+      const item = cola.shift()!;
+      registrarCat([item], num);
+      // En Vitrina y Revista con 1 categoría, la primera página grande lleva el encabezado de categoría.
+      // En Arco y Postal con 1 categoría, el encabezado va en la primera página de grupo (diseno.md §12).
+      const encabezado =
+        turno === 0 && (modoPocos === "vitrina" || modoPocos === "revista") ? catUnica : null;
+      paginas.push({
+        tipo: "grande",
+        numero: num,
+        producto: item.producto,
+        encabezadoCategoria: encabezado,
+        etiquetaCategoria: variasCategorias ? item.categoria.nombre : null,
+        indiceGrande: indiceGrande++,
+      });
+    };
 
     while (cola.length > 0) {
       const num = paginas.length + 1;
-      if (turno % 2 === 0 || cola.length === 1) {
-        const item = cola.shift()!;
-        if (!paginaPorCategoria[item.categoria.id]) {
-          paginaPorCategoria[item.categoria.id] = num;
+      if (modoPocos === "revista") {
+        // Revista: G, 2 en zigzag; si no alcanza (1) → G. Ej: 5=G2G1(G), 6=G2G2, 12=G2G2G2G2
+        if (turno % 2 === 0 || cola.length < 2) {
+          agregarGrande(num);
+        } else {
+          const duo = cola.splice(0, 2);
+          registrarCat(duo, num);
+          paginas.push({
+            tipo: "duo",
+            numero: num,
+            productos: [duo[0].producto, duo[1].producto],
+            mostrarCategoria: variasCategorias,
+          });
         }
-        paginas.push({
-          tipo: "grande",
-          numero: num,
-          producto: item.producto,
-          encabezadoCategoria: turno === 0 ? catUnica : null,
-          etiquetaCategoria: variasCategorias ? item.categoria.nombre : null,
-        });
-      } else if (cola.length >= 3) {
-        const trio = cola.splice(0, 3);
-        for (const it of trio) {
-          if (!paginaPorCategoria[it.categoria.id]) {
-            paginaPorCategoria[it.categoria.id] = num;
-          }
+      } else if (modoPocos === "bloques") {
+        // Bloques: G, 3 en franjas; si no alcanza (<3) → G. Ej: 5=G3G, 7=G3GGG, 12=G3G3G3
+        if (turno % 2 === 0 || cola.length < 3) {
+          agregarGrande(num);
+        } else {
+          const trio = cola.splice(0, 3);
+          registrarCat(trio, num);
+          paginas.push({
+            tipo: "trio",
+            numero: num,
+            productos: [trio[0].producto, trio[1].producto, trio[2].producto],
+            mostrarCategoria: variasCategorias,
+          });
         }
-        paginas.push({
-          tipo: "trio",
-          numero: num,
-          productos: [trio[0].producto, trio[1].producto, trio[2].producto],
-          mostrarCategoria: variasCategorias,
-        });
+      } else if (modoPocos === "arco_postal") {
+        // Arco y Postal: G, 4 (o 3 = fila de 2 + ancha); si no alcanza (<3) → G. Ej: 4=G3, 5=G4, 7=G4GG, 12=G4G4GG
+        if (turno % 2 === 0 || cola.length < 3) {
+          agregarGrande(num);
+        } else if (cola.length >= 4) {
+          const cuatro = cola.splice(0, 4);
+          registrarCat(cuatro, num);
+          paginas.push({
+            tipo: "cuarteto",
+            numero: num,
+            productos: [
+              cuatro[0].producto,
+              cuatro[1].producto,
+              cuatro[2].producto,
+              cuatro[3].producto,
+            ],
+            mostrarCategoria: variasCategorias,
+            encabezadoCategoria: !primerGrupoUsado ? catUnica : null,
+          });
+          primerGrupoUsado = true;
+        } else {
+          const trio = cola.splice(0, 3);
+          registrarCat(trio, num);
+          paginas.push({
+            tipo: "trio",
+            numero: num,
+            productos: [trio[0].producto, trio[1].producto, trio[2].producto],
+            mostrarCategoria: variasCategorias,
+            encabezadoCategoria: !primerGrupoUsado ? catUnica : null,
+          });
+          primerGrupoUsado = true;
+        }
       } else {
-        const duo = cola.splice(0, 2);
-        for (const it of duo) {
-          if (!paginaPorCategoria[it.categoria.id]) {
-            paginaPorCategoria[it.categoria.id] = num;
-          }
+        // Vitrina: G, 3 si >=3, 2 si ==2, else G
+        if (turno % 2 === 0 || cola.length === 1) {
+          agregarGrande(num);
+        } else if (cola.length >= 3) {
+          const trio = cola.splice(0, 3);
+          registrarCat(trio, num);
+          paginas.push({
+            tipo: "trio",
+            numero: num,
+            productos: [trio[0].producto, trio[1].producto, trio[2].producto],
+            mostrarCategoria: variasCategorias,
+          });
+        } else {
+          const duo = cola.splice(0, 2);
+          registrarCat(duo, num);
+          paginas.push({
+            tipo: "duo",
+            numero: num,
+            productos: [duo[0].producto, duo[1].producto],
+            mostrarCategoria: variasCategorias,
+          });
         }
-        paginas.push({
-          tipo: "duo",
-          numero: num,
-          productos: [duo[0].producto, duo[1].producto],
-          mostrarCategoria: variasCategorias,
-        });
       }
       turno++;
     }
@@ -130,7 +307,10 @@ export function paginarCatalogo(
 
   // ── MODO MUCHOS: > 12 productos (RF-75.8, RF-75.9, RF-75.25) ──
   const tieneIndice = categorias.length >= 3;
-  const per = categorias.length > 5 ? medidas.porPaginaIndice : Math.min(5, medidas.porPaginaIndice);
+  const per =
+    medidas.porPaginaIndiceChico && categorias.length <= 5
+      ? medidas.porPaginaIndiceChico
+      : medidas.porPaginaIndice;
   const totalPaginasIndice = tieneIndice ? Math.ceil(categorias.length / per) : 0;
   const paginaIndice = tieneIndice ? 2 : null;
 

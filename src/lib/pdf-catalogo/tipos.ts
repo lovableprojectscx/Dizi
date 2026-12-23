@@ -157,6 +157,8 @@ export type PaginaPlan =
       encabezadoCategoria?: CategoriaPdf | null;
       sigue?: boolean;
       etiquetaCategoria?: string | null;
+      /** Índice correlativo de páginas grandes (0, 1, 2...) para alternar lado/fondo (diseno.md §12) */
+      indiceGrande?: number;
     }
   | {
       tipo: "duo";
@@ -169,6 +171,14 @@ export type PaginaPlan =
       numero: number;
       productos: [ProductoPdf, ProductoPdf, ProductoPdf];
       mostrarCategoria: boolean;
+      encabezadoCategoria?: CategoriaPdf | null;
+    }
+  | {
+      tipo: "cuarteto";
+      numero: number;
+      productos: [ProductoPdf, ProductoPdf, ProductoPdf, ProductoPdf];
+      mostrarCategoria: boolean;
+      encabezadoCategoria?: CategoriaPdf | null;
     }
   | {
       tipo: "cuadricula";
