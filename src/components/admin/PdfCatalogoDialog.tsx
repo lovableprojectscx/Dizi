@@ -146,6 +146,7 @@ export function PdfCatalogoDialog({ store, open, onOpenChange }: PdfCatalogoDial
 
   // Estado de UI
   const [fase, setFase] = useState<FaseVentana>("elegir");
+  const [cancelarListo, setCancelarListo] = useState(false);
   const [personalizarAbierto, setPersonalizarAbierto] = useState(false);
   const [limiteFotosVisibles, setLimiteFotosVisibles] = useState(12);
   const [cargandoPreview, setCargandoPreview] = useState(true);
@@ -377,6 +378,17 @@ export function PdfCatalogoDialog({ store, open, onOpenChange }: PdfCatalogoDial
       miniAbortRef.current?.abort();
     };
   }, [open, fase, store, opcionesActivas, dibujarMiniaturasSecuencial]);
+
+  // Protección contra doble toque accidental en "Crear PDF" que aterrice sobre "Cancelar"
+  useEffect(() => {
+    if (fase !== "creando") {
+      setCancelarListo(false);
+      return;
+    }
+    setCancelarListo(false);
+    const id = window.setTimeout(() => setCancelarListo(true), 350);
+    return () => window.clearTimeout(id);
+  }, [fase]);
 
   // V1: Una sola entrada en el historial por ventana abierta, conservando el estado de TanStack Router.
   // - En Creando: "Atrás" cancela y vuelve a Elegir (re-empuja la guardia).
@@ -1126,6 +1138,7 @@ export function PdfCatalogoDialog({ store, open, onOpenChange }: PdfCatalogoDial
               <Button
                 type="button"
                 variant="outline"
+                disabled={!cancelarListo}
                 data-testid="pdf-cancel-btn"
                 onClick={handleCancelarCreacion}
                 className="w-full max-w-xs min-h-[44px] rounded-full"
