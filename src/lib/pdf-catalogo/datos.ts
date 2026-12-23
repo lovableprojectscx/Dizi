@@ -17,6 +17,7 @@ import { buildSellerMessage, buildWaUrl, formatPrice, normalizeStorePhone } from
 import { formatPhoneDisplay, getCountry } from "@/lib/phone";
 import { suggestPhotoFormat } from "@/lib/photo-format";
 import { cleanDescription } from "@/lib/products";
+import { cleanCategoryName } from "@/lib/category-link";
 import { normalizarHex } from "./color";
 import { limpiarTexto, recortarCaracteres } from "./texto";
 import type {
@@ -234,7 +235,7 @@ export function construirDatosPdf(
   // Mapa de categorías válidas para resolver nombres
   const mapaCategorias = new Map<string, string>();
   for (const c of store.categories || []) {
-    mapaCategorias.set(c.id, limpiarTexto(c.name) || "Categoría");
+    mapaCategorias.set(c.id, limpiarTexto(cleanCategoryName(c.name)) || "Categoría");
   }
 
   const wholesaleActivo = isStoreWholesaleEnabled(storeEfectiva);
@@ -338,7 +339,7 @@ export function construirDatosPdf(
     const primeroConFoto = items.find((p) => p.imagen);
     categorias.push({
       id: c.id,
-      nombre: limpiarTexto(c.name) || "Categoría",
+      nombre: limpiarTexto(cleanCategoryName(c.name)) || "Categoría",
       productos: items,
       fotoPortada: primeroConFoto?.imagen || null,
       fotoPortadaCardExt: primeroConFoto?.cardImageExt || null,
