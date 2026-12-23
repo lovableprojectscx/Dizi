@@ -6,9 +6,8 @@
  * No decide ninguna regla de negocio: solo dibuja `DatosPdf` + `PlanPaginas` sobre `Lienzo`.
  */
 
-import { contraste, legible, mezclar, oscurecerParaBlanco, textoSobre } from "../color";
+import { legible, mezclar } from "../color";
 import type { Lienzo } from "../lienzo";
-import type { NombreFuentePdf } from "../fuentes";
 import {
   ajustarTamanoUnaLinea,
   formatearLineaMayor,
@@ -19,10 +18,18 @@ import type {
   Bloque,
   CategoriaPdf,
   DatosPdf,
-  FotoProcesada,
   PlanPaginas,
   ProductoPdf,
 } from "../tipos";
+import {
+  crearMedidor,
+  dibujarCierreVendedoresComun,
+  dibujarEtiquetaOfertaComun,
+  dibujarPieComun,
+  dibujarPlaceholderFotoComun,
+  resolverSuperficieMarca,
+  type RecursosDibujo,
+} from "./comun";
 
 export interface PaletaVitrina {
   brand: string;
@@ -64,35 +71,8 @@ export function construirPaletaVitrina(brandColor: string): PaletaVitrina {
   const wa = "#128c4a";
   const waText = "#ffffff";
 
-  // Regla C5: si el blanco tiene >= 3.5:1 sobre el color de marca, texto blanco y superficie
-  // oscurecida lo mínimo hasta llegar a 4.6:1; círculos más oscuros (o más claros si ya es muy oscura).
-  let brand: string;
-  let onBrand: string;
-  let circuloClaro: string;
-  let circuloOscuro: string;
-  const brandMuyClaro = contraste("#ffffff", brandColor) < 1.35;
-
-  if (contraste("#ffffff", brandColor) >= 3.5) {
-    onBrand = "#ffffff";
-    brand = oscurecerParaBlanco(brandColor, 4.6);
-    if (contraste("#ffffff", brand) > 12) {
-      circuloClaro = mezclar(brand, "#ffffff", 0.1);
-      circuloOscuro = mezclar(brand, "#ffffff", 0.06);
-    } else {
-      circuloClaro = mezclar(brand, "#000000", 0.08);
-      circuloOscuro = mezclar(brand, "#000000", 0.13);
-    }
-  } else {
-    brand = brandColor;
-    onBrand = textoSobre(brand);
-    if (brandMuyClaro) {
-      circuloClaro = mezclar(brand, "#000000", 0.05);
-      circuloOscuro = mezclar(brand, "#000000", 0.09);
-    } else {
-      circuloClaro = mezclar(brand, "#ffffff", 0.2);
-      circuloOscuro = mezclar(brand, "#ffffff", 0.12);
-    }
-  }
+  const { brand, onBrand, circuloClaro, circuloOscuro, brandMuyClaro } =
+    resolverSuperficieMarca(brandColor);
 
   const pillPortadaBg = brandMuyClaro ? "#161211" : "#ffffff";
   const pillPortadaText = brandMuyClaro ? "#ffffff" : legible(brand, "#ffffff", 4.6);
@@ -131,20 +111,7 @@ export function construirPaletaVitrina(brandColor: string): PaletaVitrina {
   };
 }
 
-export interface RecursosDibujoVitrina {
-  fotoPortada: FotoProcesada | null;
-  logo: FotoProcesada | null;
-  /** Fotos ya recortadas por clave de uso (ej. `hero:<id>`, `grid:<id>`, `idx:<catId>`) */
-  fotosPorClave: Map<string, FotoProcesada>;
-  qrDataUrl: string | null;
-}
-
-function crearMedidor(lienzo: Lienzo, fuente: NombreFuentePdf) {
-  return (texto: string, tamano: number) => {
-    lienzo.fuente(fuente, tamano);
-    return lienzo.medirTexto(texto);
-  };
-}
+export type RecursosDibujoVitrina = RecursosDibujo;
 
 function dibujarPlaceholderFoto(
   lienzo: Lienzo,
@@ -156,11 +123,12 @@ function dibujarPlaceholderFoto(
   h: number,
   radio: number,
 ): void {
-  lienzo.rect(x, y, w, h, paleta.placeholderBg, radio);
-  const inicial = (nombre.trim().charAt(0) || "P").toUpperCase();
-  const s = Math.max(24, Math.min(64, Math.round(Math.min(w, h) * 0.34)));
-  lienzo.fuente("outfitb", s, paleta.placeholderInk);
-  lienzo.texto(inicial, x + w / 2, y + h / 2 + s * 0.35, { alineacion: "c" });
+  dibujarPlaceholderFotoComun(lienzo, nombre, x, y, w, h, {
+    fondo: paleta.placeholderBg,
+    colorInicial: paleta.placeholderInk,
+    fuente: "outfitb",
+    radio,
+  });
 }
 
 function dibujarBadgeOferta(
@@ -170,12 +138,15 @@ function dibujarBadgeOferta(
   x: number,
   y: number,
 ): void {
-  if (!etiqueta) return;
-  lienzo.fuente("outfitb", 11.5, paleta.tagText);
-  const w = lienzo.medirTexto(etiqueta) + 16;
-  lienzo.rect(x, y, w, 21, paleta.tag, 10.5);
-  lienzo.fuente("outfitb", 11.5, paleta.tagText);
-  lienzo.texto(etiqueta, x + 8, y + 14.6);
+  dibujarEtiquetaOfertaComun(lienzo, etiqueta, x, y, {
+    fuente: "outfitb",
+    tamano: 11.5,
+    fondo: paleta.tag,
+    colorTexto: paleta.tagText,
+    radio: 10.5,
+    alto: 21,
+    paddingX: 8,
+  });
 }
 
 function dibujarPrecioInline(
@@ -306,23 +277,13 @@ function dibujarPie(
   numeroPagina: number,
   mostrarVerCategorias = true,
 ): void {
-  const W = lienzo.ancho;
-  const H = lienzo.alto;
-  const verCat = mostrarVerCategorias && plan.tieneIndice && Boolean(plan.paginaIndice);
-  const maxNombreAncho = verCat ? 105 : 220;
-  const nombrePie = truncarLinea(datos.nombre, maxNombreAncho, 10.5, crearMedidor(lienzo, "outfitm"));
-
-  lienzo.fuente("outfitm", 10.5, paleta.sub);
-  lienzo.texto(nombrePie, 20, H - 17);
-  lienzo.texto(String(numeroPagina), W - 20, H - 17, { alineacion: "r" });
-  lienzo.enlaceUrl(0, H - 32, Math.min(130, W / 2 - 55), 32, datos.urlTienda);
-
-  if (verCat && plan.paginaIndice) {
-    lienzo.fuente("outfitb", 11.5, paleta.verCategorias);
-    const w = lienzo.texto("Ver categorías", W / 2, H - 17, { alineacion: "c" });
-    lienzo.linea(W / 2 - w / 2, H - 14, W / 2 + w / 2, H - 14, paleta.verCategorias, 0.6);
-    lienzo.enlacePagina(W / 2 - 60, H - 34, 120, 34, plan.paginaIndice);
-  }
+  dibujarPieComun(lienzo, datos, plan, numeroPagina, {
+    fuenteNormal: "outfitm",
+    fuenteNegrita: "outfitb",
+    colorTexto: paleta.sub,
+    colorVerCategorias: paleta.verCategorias,
+    mostrarVerCategorias,
+  });
 }
 
 function dibujarEncabezadoHero(
@@ -852,48 +813,29 @@ function dibujarCierre(
 
   if (vendedores.length >= 2) {
     // Diseño multi-vendedor (2 a 5): ref-vitrina-casos-especiales.cjs:93 y diseno.md §11
-    const n = vendedores.length;
-    const d = (5 - n) * 20;
-    lienzo.fuente("outfitb", 34, paleta.onBrand);
-    lienzo.texto("¿Ya elegiste?", W / 2, 78 + d, { alineacion: "c" });
-    lienzo.texto("¡Escríbenos!", W / 2, 116 + d, { alineacion: "c" });
-
-    let y = 142 + d;
-    const medBold = crearMedidor(lienzo, "outfitb");
-    for (const v of vendedores) {
-      lienzo.rect(28, y, W - 56, 46, paleta.btnCierreBg, 23);
-      lienzo.iconoWhatsApp(52, y + 23, 7, paleta.btnCierreText, paleta.btnCierreBg);
-      lienzo.fuente("outfitb", 14.5, paleta.btnCierreText);
-      const pw = lienzo.texto(v.telefonoVisible, W - 46, y + 28, { alineacion: "r" });
-      const maxNombre = Math.max(40, W - 56 - 36 - 18 - pw - 14);
-      const nombreCorto = truncarLinea(v.nombre, maxNombre, 14.5, medBold);
-      lienzo.fuente("outfitb", 14.5, paleta.btnCierreText);
-      lienzo.texto(nombreCorto, 68, y + 28);
-      lienzo.enlaceUrl(28, y, W - 56, 46, v.waUrl);
-      y += 54;
-    }
-
-    y += 18;
-    if (recursos.qrDataUrl) {
-      lienzo.rect(28, y, 112, 112, "#ffffff", 16);
-      lienzo.imagenDataUrl(recursos.qrDataUrl, "PNG", 35, y + 7, 98, 98, "qr-tienda");
-    }
-    const resCta = partirLineas(
-      "Precios y stock al día en nuestra tienda",
-      W - 56 - 128,
-      3,
-      14.5,
-      medBold,
-      12,
-    );
-    lienzo.fuente("outfitb", resCta.tamano, paleta.onBrand);
-    resCta.lineas.forEach((linea, idx) => {
-      lienzo.texto(linea, 156, y + 34 + idx * 19);
+    dibujarCierreVendedoresComun(lienzo, datos, recursos.qrDataUrl, {
+      fuenteNegrita: "outfitb",
+      fuenteNormal: "outfitm",
+      colorTextoFondo: paleta.onBrand,
+      colorBotonFondo: paleta.btnCierreBg,
+      colorBotonTexto: paleta.btnCierreText,
+      radioBoton: 23,
+      yInicioBase: 142,
+      gapQr: 18,
+      colorMarcaDizi: paleta.marcaDiziColor,
+      mostrarMarcaDizi: false,
+      dibujarTitulo: (d) => {
+        lienzo.fuente("outfitb", 34, paleta.onBrand);
+        lienzo.texto("¿Ya elegiste?", W / 2, 78 + d, { alineacion: "c" });
+        lienzo.texto("¡Escríbenos!", W / 2, 116 + d, { alineacion: "c" });
+      },
+      dibujarQr: (x, y, qr) => {
+        if (qr) {
+          lienzo.rect(x, y, 112, 112, "#ffffff", 16);
+          lienzo.imagenDataUrl(qr, "PNG", x + 7, y + 7, 98, 98, "qr-tienda");
+        }
+      },
     });
-    lienzo.fuente("outfitm", 11.5, paleta.onBrand);
-    const urlCorta = truncarLinea(datos.urlTiendaVisible, W - 56 - 128, 11.5, crearMedidor(lienzo, "outfitm"));
-    lienzo.texto(urlCorta, 156, y + 96);
-    lienzo.enlaceUrl(28, y, W - 56, 112, datos.urlTienda);
   } else {
     // Diseño clásico 1 vendedor (o 0)
     lienzo.fuente("outfitb", 38, paleta.onBrand);

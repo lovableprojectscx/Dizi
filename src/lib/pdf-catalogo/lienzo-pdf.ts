@@ -5,7 +5,7 @@
  */
 
 import type { jsPDF } from "jspdf";
-import { normalizarHex } from "./color";
+import { mezclar, normalizarHex } from "./color";
 import type { MapaFuentesActivas, NombreFuentePdf } from "./fuentes";
 import {
   ALTO_PAGINA,
@@ -13,6 +13,7 @@ import {
   type Lienzo,
   type OpcionesBoton,
   type OpcionesTexto,
+  type ParadaDegradado,
 } from "./lienzo";
 import type { FotoProcesada } from "./tipos";
 
@@ -83,6 +84,108 @@ export class LienzoPdf implements Lienzo {
     this.doc.circle(cx, cy, r, "S");
   }
 
+  private trazarArco(x: number, y: number, w: number, h: number, estilo: "F" | "S" | null): void {
+    const r = Math.min(w / 2, h);
+    const k = 0.5523 * r;
+    const recta = Math.max(0, h - r);
+    this.doc.lines(
+      [
+        [0, -recta],
+        [0, -k, r - k, -r, r, -r],
+        [k, 0, r, r - k, r, r],
+        [0, recta],
+        [-w, 0],
+      ],
+      x,
+      y + h,
+      [1, 1],
+      estilo,
+      true,
+    );
+  }
+
+  arco(x: number, y: number, w: number, h: number, color: string): void {
+    this.doc.setFillColor(normalizarHex(color));
+    this.trazarArco(x, y, w, h, "F");
+  }
+
+  arcoBorde(x: number, y: number, w: number, h: number, color: string, grosor = 0.8): void {
+    this.doc.setDrawColor(normalizarHex(color));
+    this.doc.setLineWidth(grosor);
+    this.trazarArco(x, y, w, h, "S");
+  }
+
+  poligono(puntos: Array<[number, number]>, color: string): void {
+    if (puntos.length < 3) return;
+    this.doc.setFillColor(normalizarHex(color));
+    const v = puntos.slice(1).map((p, i) => [p[0] - puntos[i][0], p[1] - puntos[i][1]]);
+    this.doc.lines(v, puntos[0][0], puntos[0][1], [1, 1], "F", true);
+  }
+
+  degradadoVertical(
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    paradas: ParadaDegradado[],
+  ): void {
+    if (paradas.length === 0 || w <= 0 || h <= 0) return;
+    const ordenadas = [...paradas].sort((a, b) => a.offset - b.offset);
+    const pasos = 24;
+    const altoBanda = h / pasos;
+    for (let i = 0; i < pasos; i++) {
+      const t = (i + 0.5) / pasos;
+      let p0 = ordenadas[0];
+      let p1 = ordenadas[ordenadas.length - 1];
+      for (let j = 0; j < ordenadas.length - 1; j++) {
+        if (t >= ordenadas[j].offset && t <= ordenadas[j + 1].offset) {
+          p0 = ordenadas[j];
+          p1 = ordenadas[j + 1];
+          break;
+        }
+      }
+      const span = p1.offset - p0.offset;
+      const frac = span > 0 ? Math.max(0, Math.min(1, (t - p0.offset) / span)) : 0;
+      const op = p0.opacidad + (p1.opacidad - p0.opacidad) * frac;
+      if (op <= 0.005) continue;
+      const col = mezclar(p0.color, p1.color, frac);
+      this.opacidad(op, () => {
+        this.rect(x, y + i * altoBanda, w, altoBanda + 0.5, col);
+      });
+    }
+  }
+
+  rotar(grados: number, cx: number, cy: number, fn: () => void): void {
+    if (!grados) {
+      fn();
+      return;
+    }
+    const rad = (-grados * Math.PI) / 180;
+    const c = Math.cos(rad);
+    const s = Math.sin(rad);
+    const py = this.alto - cy;
+    this.doc.saveGraphicsState();
+    this.doc.setCurrentTransformationMatrix(
+      this.doc.Matrix(c, s, -s, c, cx - c * cx + s * py, py - s * cx - c * py),
+    );
+    fn();
+    this.doc.restoreGraphicsState();
+  }
+
+  opacidad(valor: number, fn: () => void): void {
+    const v = Math.max(0, Math.min(1, valor));
+    this.doc.saveGraphicsState();
+    const docConGState = this.doc as unknown as {
+      GState?: new (params: { opacity: number; "stroke-opacity"?: number }) => unknown;
+      setGState?: (gs: unknown) => void;
+    };
+    if (docConGState.GState && docConGState.setGState) {
+      docConGState.setGState(new docConGState.GState({ opacity: v, "stroke-opacity": v }));
+    }
+    fn();
+    this.doc.restoreGraphicsState();
+  }
+
   linea(
     x1: number,
     y1: number,
@@ -127,7 +230,14 @@ export class LienzoPdf implements Lienzo {
     const ls = opciones.espaciado ?? 0;
     const w = this.medirTexto(texto, ls);
     const drawX = a === "c" ? x - w / 2 : a === "r" ? x - w : x;
-    if (ls !== 0) {
+    if (opciones.soloBorde) {
+      this.doc.setDrawColor(normalizarHex(opciones.soloBorde.color));
+      this.doc.setLineWidth(opciones.soloBorde.grosor ?? 1);
+      this.doc.text(texto, drawX, y, {
+        ...(ls !== 0 ? { charSpace: ls } : {}),
+        renderingMode: "stroke",
+      });
+    } else if (ls !== 0) {
       this.doc.text(texto, drawX, y, { charSpace: ls });
     } else {
       this.doc.text(texto, drawX, y);
@@ -141,12 +251,16 @@ export class LienzoPdf implements Lienzo {
     y: number,
     w: number,
     h: number,
-    opciones: { forma?: "rect" | "circle"; radio?: number } = {},
+    opciones: { forma?: "rect" | "circle" | "arch"; radio?: number } = {},
   ): void {
     const forma = opciones.forma ?? "rect";
     const radio = opciones.radio ?? 0;
     this.doc.saveGraphicsState();
-    if (forma === "circle") {
+    if (forma === "arch") {
+      this.trazarArco(x, y, w, h, null);
+      this.doc.clip();
+      this.doc.discardPath();
+    } else if (forma === "circle") {
       const r = Math.min(w, h) / 2;
       this.doc.circle(x + w / 2, y + h / 2, r, null);
       this.doc.clip();

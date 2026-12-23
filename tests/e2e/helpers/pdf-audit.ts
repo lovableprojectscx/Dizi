@@ -25,6 +25,73 @@ export interface CajaTexto {
   y: number;
   w: number;
   h: number;
+  /** Ángulo de rotación en grados (0 = horizontal; distinto de 0 en stickers/cintas de Postal) */
+  anguloDeg: number;
+  /** Esquinas del rectángulo orientado (OBB) en coordenadas pantalla (origen arriba-izquierda) */
+  esquinas: Array<[number, number]>;
+}
+
+function crearObbEncogido(
+  x: number,
+  yBaseScreen: number,
+  w: number,
+  h: number,
+  ux: number,
+  uy: number,
+  vx: number,
+  vy: number,
+  margenX: number,
+  margenY: number,
+): Array<[number, number]> {
+  const mx = Math.min(margenX, w * 0.2);
+  const my = Math.min(margenY, h * 0.25);
+  const w0 = Math.max(0.5, w - 2 * mx);
+  const h0 = Math.max(0.5, h - 2 * my);
+  const ox = x + ux * mx + vx * my;
+  const oy = yBaseScreen + uy * mx + vy * my;
+  return [
+    [ox, oy],
+    [ox + ux * w0, oy + uy * w0],
+    [ox + ux * w0 + vx * h0, oy + uy * w0 + vy * h0],
+    [ox + vx * h0, oy + vy * h0],
+  ];
+}
+
+function obbsSeSolapan(polyA: Array<[number, number]>, polyB: Array<[number, number]>): boolean {
+  const polys = [polyA, polyB];
+  for (const poly of polys) {
+    for (let i = 0; i < 4; i++) {
+      const p1 = poly[i];
+      const p2 = poly[(i + 1) % 4];
+      const ax = -(p2[1] - p1[1]);
+      const ay = p2[0] - p1[0];
+      const len = Math.hypot(ax, ay);
+      if (len < 1e-6) continue;
+      const nx = ax / len;
+      const ny = ay / len;
+
+      let minA = Infinity;
+      let maxA = -Infinity;
+      for (const p of polyA) {
+        const proj = p[0] * nx + p[1] * ny;
+        if (proj < minA) minA = proj;
+        if (proj > maxA) maxA = proj;
+      }
+
+      let minB = Infinity;
+      let maxB = -Infinity;
+      for (const p of polyB) {
+        const proj = p[0] * nx + p[1] * ny;
+        if (proj < minB) minB = proj;
+        if (proj > maxB) maxB = proj;
+      }
+
+      if (maxA <= minB || maxB <= minA) {
+        return false;
+      }
+    }
+  }
+  return true;
 }
 
 export interface EnlaceExtraido {
@@ -127,7 +194,7 @@ export async function auditarPdf(
     const ph = viewport.height;
 
     const textContent = await page.getTextContent();
-    const cajas: CajaTexto[] = [];
+    const cajas: Array<{ caja: CajaTexto; obbInterno: Array<[number, number]> }> = [];
     const partes: string[] = [];
 
     for (const item of textContent.items as Array<{
@@ -139,20 +206,53 @@ export async function auditarPdf(
       const str = (item.str || "").trim();
       if (!str || !item.transform) continue;
       partes.push(str);
-      const x = item.transform[4];
-      const yBase = item.transform[5]; // origen abajo-izquierda en PDF
-      const h = Math.max(4, Math.abs(item.height || item.transform[3] || 10));
-      const w = Math.max(1, item.width || 1);
-      const yTop = ph - yBase - h;
+      const [ta, tb, , td, te, tf] = item.transform;
+      const scaleX = Math.hypot(ta, tb) || 1;
+      // Vector unitario a lo largo de la línea base en coordenadas pantalla (Y hacia abajo)
+      const ux = ta / scaleX;
+      const uy = -tb / scaleX;
+      // Vector unitario hacia arriba del texto en coordenadas pantalla (perpendicular a u)
+      const vx = uy;
+      const vy = -ux;
 
-      const caja: CajaTexto = { pagina: p, texto: str, x, y: yTop, w, h };
-      cajas.push(caja);
+      const anguloDeg = +(Math.atan2(uy, ux) * (180 / Math.PI)).toFixed(2);
+      const h = Math.max(4, Math.abs(item.height || Math.hypot(item.transform[2], td) || 10));
+      const w = Math.max(1, item.width || 1);
+      const yBaseScreen = ph - tf;
+
+      const esquinas: Array<[number, number]> = [
+        [te, yBaseScreen],
+        [te + ux * w, yBaseScreen + uy * w],
+        [te + ux * w + vx * h, yBaseScreen + uy * w + vy * h],
+        [te + vx * h, yBaseScreen + vy * h],
+      ];
+
+      const xs = esquinas.map((pt) => pt[0]);
+      const ys = esquinas.map((pt) => pt[1]);
+      const minX = Math.min(...xs);
+      const maxX = Math.max(...xs);
+      const minY = Math.min(...ys);
+      const maxY = Math.max(...ys);
+
+      const caja: CajaTexto = {
+        pagina: p,
+        texto: str,
+        x: minX,
+        y: minY,
+        w: maxX - minX,
+        h: maxY - minY,
+        anguloDeg,
+        esquinas,
+      };
+      // Encoger ligeramente el OBB (1.25 pt en ancho, 18% en altura) para evitar falsos positivos de kerning
+      const obbInterno = crearObbEncogido(te, yBaseScreen, w, h, ux, uy, vx, vy, 1.25, h * 0.18);
+      cajas.push({ caja, obbInterno });
 
       if (
-        x < -tolerancia ||
-        x + w > pw + tolerancia ||
-        yTop < -tolerancia ||
-        yTop + h > ph + tolerancia
+        minX < -tolerancia ||
+        maxX > pw + tolerancia ||
+        minY < -tolerancia ||
+        maxY > ph + tolerancia
       ) {
         textosFueraDePagina.push(caja);
       }
@@ -160,17 +260,22 @@ export async function auditarPdf(
 
     textoPorPagina.push(partes.join(" "));
 
-    // Detectar solapes significativos entre cajas de texto distintas en la misma página
+    // Detectar solapes significativos usando SAT sobre OBB (soporta textos horizontales y girados de Postal)
     for (let i = 0; i < cajas.length; i++) {
       for (let j = i + 1; j < cajas.length; j++) {
         const a = cajas[i];
         const b = cajas[j];
-        const ox = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
-        const oy = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
-        // Requerir intersección real (> 2 pt en X y > 35% de la altura menor en Y) para evitar falsos positivos de kerning
-        const minH = Math.min(a.h, b.h);
-        if (ox > 2.5 && oy > minH * 0.35) {
-          solapesTexto.push({ pagina: p, a, b });
+        // Filtro rápido AABB antes de SAT
+        if (
+          a.caja.x + a.caja.w <= b.caja.x ||
+          b.caja.x + b.caja.w <= a.caja.x ||
+          a.caja.y + a.caja.h <= b.caja.y ||
+          b.caja.y + b.caja.h <= a.caja.y
+        ) {
+          continue;
+        }
+        if (obbsSeSolapan(a.obbInterno, b.obbInterno)) {
+          solapesTexto.push({ pagina: p, a: a.caja, b: b.caja });
         }
       }
     }

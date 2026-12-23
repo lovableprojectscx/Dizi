@@ -103,6 +103,12 @@ Comprobadas en `a024172` y en producción.
 
 **Punto del Paso 0 que no procede:** "Kit de spa en casa" de Arco no se encima con nada; se ve en la lámina. Sí son ciertos el "A consultar" apretado en el sticker de Postal y el precio tachado de Bloques pegado al nombre: se corrigen en la Parte 2.
 
+**Agregado tras revisar la Parte 1 (23 dic), vale para los 5 estilos**
+- **Color:** si el blanco llega a 3,5:1 sobre el color de marca, texto blanco y superficie oscurecida lo mínimo hasta 4,6:1; si no, texto `#161211` y superficie intacta. Los adornos nunca acercan el fondo al color del texto. Ver `muestras/colores-antes-y-despues.png`.
+- **Texto:** NFC, todas las letras latinas de la fuente y NFKC para letras decorativas. El mensaje de WhatsApp lleva el nombre original.
+- **Teléfono de un vendedor:** código del país del vendedor, no de la tienda.
+- **Fotos:** el límite de tiempo y la cancelación cubren toda la descarga; pedidos simultáneos de la misma foto comparten una descarga; logo y portada también cuentan como fotos que faltan.
+
 ## 11. Vitrina: casos que faltaban
 Aspecto en `muestras/vitrina-casos-especiales.png`, medidas en `prototipos/ref-vitrina-casos-especiales.cjs`.
 - **Hasta 12 productos:** se alternan página grande y página de tres. Turno impar o último producto → grande; turno par con 3 o más por poner → de tres; con 2 → de dos. Ejemplos: 5 = 1+3+1; 6 = 1+3+1+1; 12 = 1+3+1+3+1+3.
@@ -111,3 +117,31 @@ Aspecto en `muestras/vitrina-casos-especiales.png`, medidas en `prototipos/ref-v
 - **Oferta:** "-25%" u "Oferta" arriba a la izquierda de la foto, según `getOfferBadgeText`.
 - **Cierre con 1 vendedor:** botón grande y QR al centro. **Con 2 a 5:** un botón de 46 pt por vendedor con nombre y número, cada uno abre su WhatsApp; el QR pasa abajo a la izquierda, con el texto al lado. El bloque se centra según cuántos haya. Un nombre largo se corta con "…", el número nunca.
 - **Portada con pocas fotos:** Vitrina usa una sola. Sin logo, el círculo lleva la inicial.
+
+## 12. Revista, Arco, Bloques y Postal: casos que faltaban (23 dic)
+Aspecto en `muestras/4-estilos-casos-especiales.png`; medidas en `prototipos/ref-revista-casos-especiales.cjs` y `prototipos/ref-arco-bloques-postal-casos-especiales.cjs`. Si chocan con los prototipos anteriores, mandan estos.
+
+**Hasta 12 productos.** Se alternan página grande (G) y página de grupo:
+| Estilo | Grupo | Si no alcanza | Ejemplos |
+|---|---|---|---|
+| Revista | 2 en zigzag | grande | 5 = G2G1 · 6 = G2G2 · 12 = G2G2G2G2 |
+| Bloques | 3 en franjas | grande | 5 = G3G · 7 = G3GGG · 12 = G3G3G3 |
+| Arco y Postal | 4, o 3 (fila de 2 y tarjeta ancha) | grande | 4 = G3 · 5 = G4 · 7 = G4GG · 12 = G4G4GG |
+
+Con una sola categoría, la primera página de grupo de Arco y Postal lleva su nombre arriba. Con varias, cada producto lleva el nombre de la suya. Las páginas grandes seguidas alternan lado y fondo.
+
+**Por mayor.** Página grande: "Por mayor: 3+ S/ 68 · 12+ S/ 60", en etiqueta blanca en Arco y Postal, y en texto en Revista y Bloques. Grupo, cuadrícula y tarjeta ancha: una línea de 11 pt bajo el precio (bajo el nombre en Bloques y Postal). La fila mide 15 pt más si una de sus tarjetas lo tiene.
+
+**Oferta.** Arco: etiqueta blanca con borde, centrada en la base del arco. Bloques: recuadro amarillo en la esquina de la foto. Postal: cinta amarilla girada en la esquina contraria al precio. Revista: recuadro del color de la marca.
+
+**"A consultar".** Postal: cinta alargada, no el sticker redondo, porque no cabe. Bloques: dentro del bloque de precio.
+
+**Precio anterior en Bloques:** dentro del bloque de precio, a la derecha del actual. Nunca debajo.
+
+**Confeti de Postal:** nunca detrás de un texto.
+
+**Portada de Postal:** 3 fotos o más, tres polaroids; 2 fotos, dos; 1 foto, una grande; ninguna, una polaroid con la inicial. Las fotos son de productos distintos, empezando por la portada elegida. Arco, Bloques y Revista sin foto: la misma forma en un tono suave de la marca con la inicial.
+
+**Cierre con 2 a 5 vendedores:** como en Vitrina, con la forma, las letras y el título de cada estilo. "Catálogo hecho con Dizi" va en los 5 cuando corresponde, aunque en algunas láminas no se vea.
+
+**Categoría larga:** se corta con "…" dentro de su columna; nunca pisa la foto.

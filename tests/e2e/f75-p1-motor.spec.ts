@@ -19,6 +19,7 @@ import {
 
 const DEMOS_DIR = path.resolve(process.cwd(), "public/images/demos");
 const EXPORT_DIR = process.env.F75_EXPORT_DIR || "";
+const COMPARE_DIR = process.env.F75_COMPARE_DIR || "";
 
 function listarFotosDemo(): string[] {
   const out: string[] = [];
@@ -738,7 +739,7 @@ test.describe("F75 Parte 1 · Motor PDF y estilo Vitrina (Playwright)", () => {
   test("Láminas p1-v2 · 18 casos con fotos distintas + 30 colores + Bella Moda + vendedor Chile", async ({
     page,
   }) => {
-    test.skip(!EXPORT_DIR, "Solo se ejecuta cuando F75_EXPORT_DIR está definido");
+    test.skip(!EXPORT_DIR && !COMPARE_DIR, "Solo se ejecuta cuando F75_EXPORT_DIR o F75_COMPARE_DIR está definido");
     test.setTimeout(240_000);
     await montarHarness(page);
 
@@ -908,7 +909,10 @@ test.describe("F75 Parte 1 · Motor PDF y estilo Vitrina (Playwright)", () => {
     ];
 
     for (const caso of casos) {
-      const r = await page.evaluate((st) => (window as any).__generarPdf(st), caso.store);
+      const r = await page.evaluate(
+        (st) => (window as any).__generarPdf(st, { estilo: "vitrina" }),
+        caso.store,
+      );
       const pdfBytes = Uint8Array.from(Buffer.from(r.b64, "base64"));
       const rep = await auditarPdf(pdfBytes);
       expect(rep.colores8Cifras, `${caso.nombre} 8-hex`).toEqual([]);
@@ -923,7 +927,22 @@ test.describe("F75 Parte 1 · Motor PDF y estilo Vitrina (Playwright)", () => {
           ])
         : Array.from({ length: rep.paginas }, (_, i) => i + 1);
       const pngs = await renderizarPdfConPdfium(pdfBytes, { paginas: paginasAExportar, scale: 1.5 });
-      await exportarCasoSiAplica(caso.nombre, pdfBytes, pngs, 5);
+      if (EXPORT_DIR) {
+        await exportarCasoSiAplica(caso.nombre, pdfBytes, pngs, 5);
+      }
+      if (COMPARE_DIR) {
+        const basePdfPath = path.join(COMPARE_DIR, `${caso.nombre}.pdf`);
+        expect(fs.existsSync(basePdfPath), `Baseline existe: ${basePdfPath}`).toBe(true);
+        const baseBytes = new Uint8Array(fs.readFileSync(basePdfPath));
+        const basePngs = await renderizarPdfConPdfium(baseBytes, { paginas: paginasAExportar, scale: 1.5 });
+        expect(pngs.length, `${caso.nombre} páginas`).toBe(basePngs.length);
+        for (let i = 0; i < basePngs.length; i++) {
+          const diff = await compararImagenesPng(basePngs[i], pngs[i]);
+          expect(diff.diffPixelsPct, `Vitrina ${caso.nombre} pág ${i + 1} diffPixelsPct`).toBe(0);
+          expect(diff.maePct, `Vitrina ${caso.nombre} pág ${i + 1} maePct`).toBe(0);
+        }
+        console.log(`[Vitrina vs 926b224] ${caso.nombre}: ${pngs.length} págs · diff=0.00%`);
+      }
     }
 
     // Lámina extra: portada y cierre con los 30 colores reales en una sola lámina (60 miniaturas, 10 cols × 6 filas)
@@ -936,7 +955,7 @@ test.describe("F75 Parte 1 · Motor PDF y estilo Vitrina (Playwright)", () => {
     const pngs30: Buffer[] = [];
     for (const c of colores30) {
       const r = await page.evaluate(
-        (st) => (window as any).__generarPdf(st, {}, { usarCacheCompartida: true }),
+        (st) => (window as any).__generarPdf(st, { estilo: "vitrina" }, { usarCacheCompartida: true }),
         crearTiendaBase({ brandColor: c }),
       );
       const pdfBytes = Uint8Array.from(Buffer.from(r.b64, "base64"));
@@ -947,6 +966,15 @@ test.describe("F75 Parte 1 · Motor PDF y estilo Vitrina (Playwright)", () => {
       pngs30.push(pPortada, pCierre);
     }
     const lamina30 = await crearLaminaContacto(pngs30, 10, 216, 384, 10);
-    fs.writeFileSync(path.join(EXPORT_DIR, "19-30-colores-portada-y-cierre.png"), lamina30);
+    if (EXPORT_DIR) {
+      fs.writeFileSync(path.join(EXPORT_DIR, "19-30-colores-portada-y-cierre.png"), lamina30);
+    }
+    if (COMPARE_DIR) {
+      const base30 = fs.readFileSync(path.join(COMPARE_DIR, "19-30-colores-portada-y-cierre.png"));
+      const diff30 = await compararImagenesPng(base30, lamina30);
+      expect(diff30.diffPixelsPct, "Vitrina 19-30-colores diffPixelsPct").toBe(0);
+      expect(diff30.maePct, "Vitrina 19-30-colores maePct").toBe(0);
+      console.log(`[Vitrina vs 926b224] 19-30-colores-portada-y-cierre: 60 miniaturas · diff=0.00%`);
+    }
   });
 });
