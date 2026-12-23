@@ -1,9 +1,13 @@
-import React, { Suspense, lazy, useEffect, useRef, useState } from "react";
+import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { CheckCircle2, Copy, ExternalLink, ImagePlus, Share2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { withUtmSource } from "@/lib/category-link";
+import {
+  resolveFirstSessionPreviewStore,
+  type LocalPreviewEntry,
+} from "@/lib/first-session-preview";
 import { useApp } from "@/lib/store";
 import { supabase } from "@/lib/supabase";
 import { claimTrialRewards } from "@/lib/trial-rewards";
@@ -17,6 +21,7 @@ export interface FirstSessionProgressProps {
   store: Store;
   publishedCount: number;
   targetCount?: number;
+  localPreviews?: Record<string, LocalPreviewEntry>;
   onAddMore: () => void;
   onEditLastProduct?: () => void;
   onGoToDashboard: () => void;
@@ -36,10 +41,15 @@ export function FirstSessionProgress({
   store,
   publishedCount,
   targetCount = 5,
+  localPreviews,
   onAddMore,
   onEditLastProduct,
   onGoToDashboard,
 }: FirstSessionProgressProps) {
+  const previewStore = useMemo(
+    () => (localPreviews ? resolveFirstSessionPreviewStore(store, localPreviews) : store),
+    [store, localPreviews],
+  );
   const overlayRef = useRef<HTMLDivElement | null>(null);
   const previewFrameRef = useRef<HTMLDivElement | null>(null);
   const previewScrollRef = useRef<HTMLDivElement | null>(null);
@@ -347,7 +357,7 @@ export function FirstSessionProgress({
                     </div>
                   }
                 >
-                  <LazyPublicCatalog store={store} mode="catalog" isMockup={true} />
+                  <LazyPublicCatalog store={previewStore} mode="catalog" isMockup={true} />
                 </Suspense>
               </div>
 

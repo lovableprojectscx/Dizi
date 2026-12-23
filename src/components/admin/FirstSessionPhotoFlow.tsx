@@ -32,6 +32,7 @@ export interface FirstSessionQueueItem {
   id: string;
   file: File;
   previewUrl: string;
+  localReadable: boolean;
   name: string;
   price: string;
   isConsultOnly: boolean;
@@ -47,6 +48,8 @@ export interface FirstSessionPhotoFlowProps {
     file: File;
     name: string;
     price: number | null;
+    previewUrl: string;
+    localReadable: boolean;
   }) => Promise<void>;
   onSwitchToSingleForm: () => void;
   onFinish: (savedCount: number) => void;
@@ -241,6 +244,7 @@ export function FirstSessionPhotoFlow({
       id: crypto.randomUUID(),
       file,
       previewUrl: URL.createObjectURL(file),
+      localReadable: true,
       name: "", // RF-73.4: siempre vacío, nunca tomado del archivo
       price: "",
       isConsultOnly: false, // F56: sin marcar por defecto
@@ -261,9 +265,14 @@ export function FirstSessionPhotoFlow({
     );
   };
 
-  const removeCurrentAndAdvance = (savedCountOverride?: number) => {
+  const removeCurrentAndAdvance = (
+    savedCountOverride?: number,
+    options?: { keepPreviewUrl?: boolean },
+  ) => {
     if (!currentItem) return;
-    URL.revokeObjectURL(currentItem.previewUrl);
+    if (!options?.keepPreviewUrl) {
+      URL.revokeObjectURL(currentItem.previewUrl);
+    }
     const nextQueue = queue.filter((_, idx) => idx !== currentIndex);
     setQueue(nextQueue);
     setSessionCompleted((c) => c + 1);
@@ -321,8 +330,13 @@ export function FirstSessionPhotoFlow({
         file: currentItem.file,
         name: cleanName,
         price: finalPrice,
+        previewUrl: currentItem.previewUrl,
+        localReadable: currentItem.localReadable,
       });
-      removeCurrentAndAdvance(savedCountInSession + 1);
+      // A1/A5: tras guardar con éxito, la propiedad y revocación del blob pasan al padre (una sola revocación)
+      removeCurrentAndAdvance(savedCountInSession + 1, {
+        keepPreviewUrl: true,
+      });
     } catch (err: unknown) {
       // Punto 10: usar siempre classifySaveError, nunca err.message
       const classified = classifySaveError(err, { context: "product" });
@@ -472,6 +486,16 @@ export function FirstSessionPhotoFlow({
                   src={currentItem.previewUrl}
                   alt="Vista previa de producto"
                   className="w-full h-full object-contain"
+                  onLoad={(e) => {
+                    if (e.currentTarget.naturalWidth === 0 && currentItem.localReadable) {
+                      updateCurrent({ localReadable: false });
+                    }
+                  }}
+                  onError={() => {
+                    if (currentItem.localReadable) {
+                      updateCurrent({ localReadable: false });
+                    }
+                  }}
                 />
               </div>
 
