@@ -37,6 +37,8 @@ import {
   getImageSpec,
 } from "@/lib/types";
 import { WholesaleEditor } from "@/components/admin/WholesaleEditor";
+import { PriceField } from "@/components/admin/PriceField";
+import { parsePriceInput, resolvePriceValue } from "@/lib/price-input";
 import { validateTiers } from "@/lib/wholesale";
 import { isProductIncomplete, isPlaceholderOrFilename } from "@/lib/products";
 import {
@@ -602,8 +604,19 @@ function SingleProductDialog({
   const [variations, setVariations] = useState<ProductVariation[]>(product.variations || []);
   const [wholesaleTiers, setWholesaleTiers] = useState<WholesaleTier[]>(product.wholesaleTiers || []);
   const [priceInput, setPriceInput] = useState("");
+  const [priceTouched, setPriceTouched] = useState(false);
   const [isConsultOnly, setIsConsultOnly] = useState(false);
   const [originalPriceInput, setOriginalPriceInput] = useState("");
+  const [originalPriceTouched, setOriginalPriceTouched] = useState(false);
+  const [varPriceTexts, setVarPriceTexts] = useState<Record<string, string>>({});
+  const [varPriceTouched, setVarPriceTouched] = useState<Record<string, boolean>>({});
+  const varPriceInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
+  const originalPriceInputRef = useRef<HTMLInputElement>(null);
+  const wholesalePriceErrorRef = useRef<{
+    hasError: boolean;
+    message: string | null;
+    focusFirst: () => void;
+  }>({ hasError: false, message: null, focusFirst: () => {} });
   const [isFeatured, setIsFeatured] = useState(false);
   const [moreOptionsOpen, setMoreOptionsOpen] = useState(false);
   const [showConsultConfirm, setShowConsultConfirm] = useState(false);
@@ -630,12 +643,24 @@ function SingleProductDialog({
         ...product,
         description: cleanDesc,
       });
-      setVariations(product.variations || []);
+      const initialVars = (product.variations || []).map((v, i) => ({
+        ...v,
+        id: v.id || `var_init_${i}_${Math.random().toString(36).slice(2, 6)}`,
+      }));
+      setVariations(initialVars);
+      const nextVarTexts: Record<string, string> = {};
+      initialVars.forEach((v) => {
+        nextVarTexts[v.id] = v.price !== null && v.price !== undefined ? v.price.toString() : "";
+      });
+      setVarPriceTexts(nextVarTexts);
+      setVarPriceTouched({});
       setWholesaleTiers(product.wholesaleTiers || []);
       const priceState = initialPriceState(product, isNewProduct);
       setPriceInput(priceState.priceInput);
+      setPriceTouched(false);
       setIsConsultOnly(priceState.isConsultOnly);
       setOriginalPriceInput(product.originalPrice ? product.originalPrice.toString() : "");
+      setOriginalPriceTouched(false);
       setIsFeatured(
         product.description?.includes("#destacado") || product.name?.includes("#destacado") || false
       );
@@ -665,9 +690,24 @@ function SingleProductDialog({
       image: null,
     };
     setVariations((prev) => [...prev, newVar]);
+    setVarPriceTexts((prev) => ({ ...prev, [newVar.id]: "" }));
   };
 
   const handleRemoveVariation = (index: number) => {
+    const removed = variations[index];
+    if (removed?.id) {
+      setVarPriceTexts((prev) => {
+        const next = { ...prev };
+        delete next[removed.id];
+        return next;
+      });
+      setVarPriceTouched((prev) => {
+        const next = { ...prev };
+        delete next[removed.id];
+        return next;
+      });
+      delete varPriceInputRefs.current[removed.id];
+    }
     setVariations((prev) => prev.filter((_, i) => i !== index));
   };
 
@@ -728,17 +768,55 @@ function SingleProductDialog({
   };
 
   const handleSave = async (forceConsult = false) => {
-    const cleanPrice = forceConsult || isConsultOnly ? "" : priceInput.replace(",", ".");
-    const cleanOriginalPrice = originalPriceInput.replace(",", ".");
+    let parsedPrice: number | null = null;
+    if (!forceConsult && !isConsultOnly) {
+      const priceRes = resolvePriceValue(
+        priceInput,
+        priceTouched,
+        isNewProduct ? null : baseSnapshot.price,
+      );
+      if (!priceRes.ok) {
+        toast.error(priceRes.error);
+        priceInputRef.current?.focus();
+        return;
+      }
+      parsedPrice = priceRes.value;
+    }
 
-    const parsedPrice = cleanPrice === "" ? null : parseFloat(cleanPrice);
-    const parsedOriginalPrice = cleanOriginalPrice === "" ? null : parseFloat(cleanOriginalPrice);
+    let parsedOriginalPrice: number | null = null;
+    if (editing.isOnSale) {
+      const origRes = resolvePriceValue(
+        originalPriceInput,
+        originalPriceTouched,
+        isNewProduct ? null : baseSnapshot.originalPrice,
+      );
+      if (!origRes.ok) {
+        setMoreOptionsOpen(true);
+        toast.error(origRes.error);
+        setTimeout(() => originalPriceInputRef.current?.focus(), 0);
+        return;
+      }
+      parsedOriginalPrice = origRes.value;
+    }
 
-    if (
-      (parsedPrice !== null && isNaN(parsedPrice)) ||
-      (editing.isOnSale && parsedOriginalPrice !== null && isNaN(parsedOriginalPrice))
-    ) {
-      toast.error("Por favor ingresa un precio válido");
+    // Validar precios de variaciones antes de guardar (RF-56.1.7)
+    for (const v of variations) {
+      const rawVar = varPriceTexts[v.id] ?? "";
+      const touchedVar = Boolean(varPriceTouched[v.id]);
+      const varRes = resolvePriceValue(rawVar, touchedVar, v.price);
+      if (!varRes.ok) {
+        setMoreOptionsOpen(true);
+        toast.error(varRes.error);
+        setTimeout(() => varPriceInputRefs.current[v.id]?.focus(), 0);
+        return;
+      }
+    }
+
+    // Validar texto inválido o vacío en niveles por mayor (RF-56.1.5, RF-56.1.7)
+    if (store?.wholesaleEnabled && wholesaleTiers.length > 0 && wholesalePriceErrorRef.current.hasError) {
+      setMoreOptionsOpen(true);
+      toast.error(wholesalePriceErrorRef.current.message || "Corrige los niveles de precio por mayor");
+      wholesalePriceErrorRef.current.focusFirst();
       return;
     }
 
@@ -758,7 +836,16 @@ function SingleProductDialog({
     }
 
     const cleanVariations = variations
-      .map((v) => ({ ...v, name: v.name.trim() }))
+      .map((v) => {
+        const rawVar = varPriceTexts[v.id] ?? "";
+        const touchedVar = Boolean(varPriceTouched[v.id]);
+        const varRes = resolvePriceValue(rawVar, touchedVar, v.price);
+        return {
+          ...v,
+          name: v.name.trim(),
+          price: varRes.ok ? varRes.value : v.price,
+        };
+      })
       .filter((v) => v.name.length > 0);
 
     // Si la tienda tiene precios por mayor activos y hay niveles configurados:
@@ -826,12 +913,24 @@ function SingleProductDialog({
             ...fresh,
             description: cleanDesc,
           });
-          setVariations(fresh.variations || []);
+          const freshVars: ProductVariation[] = (fresh.variations || []).map((v: ProductVariation, i: number) => ({
+            ...v,
+            id: v.id || `var_fresh_${i}_${Math.random().toString(36).slice(2, 6)}`,
+          }));
+          setVariations(freshVars);
+          const freshVarTexts: Record<string, string> = {};
+          freshVars.forEach((v: ProductVariation) => {
+            freshVarTexts[v.id] = v.price !== null && v.price !== undefined ? v.price.toString() : "";
+          });
+          setVarPriceTexts(freshVarTexts);
+          setVarPriceTouched({});
           setWholesaleTiers(fresh.wholesaleTiers || []);
           const freshPriceState = initialPriceState(fresh, false);
           setPriceInput(freshPriceState.priceInput);
+          setPriceTouched(false);
           setIsConsultOnly(freshPriceState.isConsultOnly);
           setOriginalPriceInput(fresh.originalPrice ? fresh.originalPrice.toString() : "");
+          setOriginalPriceTouched(false);
           setIsFeatured(
             fresh.description?.includes("#destacado") || fresh.name?.includes("#destacado") || false
           );
@@ -1031,31 +1130,19 @@ function SingleProductDialog({
                   </div>
                 ) : (
                   <>
-                    <div className="relative flex items-center">
-                      <span className="absolute left-3.5 text-base text-muted-foreground font-semibold select-none">
-                        S/
-                      </span>
-                      <Input
-                        id="f56-product-price"
-                        ref={priceInputRef}
-                        type="text"
-                        inputMode="decimal"
-                        placeholder="0.00"
-                        className="pl-10 h-[52px] min-h-[52px] rounded-xl border-slate-200 dark:border-slate-800 focus-visible:ring-primary text-base"
-                        value={priceInput}
-                        onChange={(e) => {
-                          let val = e.target.value.replace(",", ".");
-                          val = val.replace(/[^0-9.]/g, "");
-                          const parts = val.split(".");
-                          if (parts.length > 2) return;
-                          setPriceInput(val);
-                          if (showConsultConfirm) setShowConsultConfirm(false);
-                        }}
-                        onKeyDown={(e) => {
-                          if (e.key === " ") e.stopPropagation();
-                        }}
-                      />
-                    </div>
+                    <PriceField
+                      id="f56-product-price"
+                      ref={priceInputRef}
+                      placeholder="0.00"
+                      className="border-slate-200 dark:border-slate-800 focus-visible:ring-primary"
+                      value={priceInput}
+                      showLiveError={priceTouched}
+                      onValueChange={(raw) => {
+                        setPriceInput(raw);
+                        setPriceTouched(true);
+                        if (showConsultConfirm) setShowConsultConfirm(false);
+                      }}
+                    />
                     <button
                       type="button"
                       className="min-h-[44px] inline-flex items-center text-sm font-medium text-dizi-indigo hover:underline cursor-pointer"
@@ -1167,34 +1254,33 @@ function SingleProductDialog({
                             <Label className="text-[15px] font-semibold text-foreground">
                               Precio antes (tachado)
                             </Label>
-                            <div className="relative flex items-center">
-                              <span className="absolute left-3.5 text-base text-muted-foreground font-semibold select-none">
-                                S/
-                              </span>
-                              <Input
-                                type="text"
-                                inputMode="decimal"
-                                placeholder="0.00"
-                                className="pl-10 h-[52px] min-h-[52px] rounded-xl border-slate-200 dark:border-slate-800 focus-visible:ring-primary text-base"
-                                value={originalPriceInput}
-                                onChange={(e) => {
-                                  let val = e.target.value.replace(",", ".");
-                                  val = val.replace(/[^0-9.]/g, "");
-                                  const parts = val.split(".");
-                                  if (parts.length > 2) return;
-                                  setOriginalPriceInput(val);
-                                }}
-                                onKeyDown={(e) => {
-                                  if (e.key === " ") e.stopPropagation();
-                                }}
-                              />
-                            </div>
+                            <PriceField
+                              ref={originalPriceInputRef}
+                              placeholder="0.00"
+                              className="border-slate-200 dark:border-slate-800 focus-visible:ring-primary"
+                              value={originalPriceInput}
+                              showLiveError={originalPriceTouched}
+                              onValueChange={(raw) => {
+                                setOriginalPriceInput(raw);
+                                setOriginalPriceTouched(true);
+                              }}
+                            />
                           </div>
 
                           {(() => {
-                            const parsedPrice = parseFloat(priceInput);
-                            const parsedOrig = parseFloat(originalPriceInput);
-                            if (!parsedPrice || !parsedOrig || isNaN(parsedPrice) || isNaN(parsedOrig) || parsedOrig <= 0 || parsedPrice <= 0) {
+                            const priceRes = resolvePriceValue(
+                              priceInput,
+                              priceTouched,
+                              isNewProduct ? null : baseSnapshot.price,
+                            );
+                            const origRes = resolvePriceValue(
+                              originalPriceInput,
+                              originalPriceTouched,
+                              isNewProduct ? null : baseSnapshot.originalPrice,
+                            );
+                            const parsedPrice = priceRes.ok ? priceRes.value : null;
+                            const parsedOrig = origRes.ok ? origRes.value : null;
+                            if (!parsedPrice || !parsedOrig || parsedOrig <= 0 || parsedPrice <= 0) {
                               return null;
                             }
                             if (parsedOrig <= parsedPrice) {
@@ -1303,24 +1389,31 @@ function SingleProductDialog({
                                 />
                               </div>
 
-                              <div className="w-24 shrink-0 relative flex items-center">
-                                <span className="absolute left-2.5 text-xs text-muted-foreground/70 font-semibold select-none">
-                                  S/
-                                </span>
-                                <Input
-                                  type="text"
-                                  inputMode="decimal"
+                              <div className="w-28 shrink-0">
+                                <PriceField
+                                  ref={(el) => {
+                                    varPriceInputRefs.current[v.id] = el;
+                                  }}
+                                  compact
                                   placeholder="Precio"
-                                  value={v.price !== null && v.price !== undefined ? v.price.toString() : ""}
-                                  onChange={(e) => {
-                                    const val = e.target.value.replace(",", ".").replace(/[^0-9.]/g, "");
-                                    const num = val === "" ? null : parseFloat(val);
-                                    handleVarChange(index, "price", isNaN(num as any) ? null : num);
+                                  value={
+                                    varPriceTexts[v.id] !== undefined
+                                      ? varPriceTexts[v.id]
+                                      : v.price !== null && v.price !== undefined
+                                        ? v.price.toString()
+                                        : ""
+                                  }
+                                  showLiveError={Boolean(varPriceTouched[v.id])}
+                                  onValueChange={(raw) => {
+                                    setVarPriceTexts((prev) => ({ ...prev, [v.id]: raw }));
+                                    setVarPriceTouched((prev) => ({ ...prev, [v.id]: true }));
+                                    const parsed = parsePriceInput(raw);
+                                    if (parsed.ok) {
+                                      handleVarChange(index, "price", parsed.value);
+                                    }
                                   }}
+                                  prefixClassName="left-2.5 text-xs text-muted-foreground/70"
                                   className="pl-7 h-12 min-h-[48px] text-base rounded-lg border-slate-200 dark:border-slate-700"
-                                  onKeyDown={(e) => {
-                                    if (e.key === " ") e.stopPropagation();
-                                  }}
                                 />
                               </div>
 
@@ -1343,11 +1436,26 @@ function SingleProductDialog({
                     {/* 4.5 Precio por mayor */}
                     {store?.wholesaleEnabled && (
                       <WholesaleEditor
+                        key={`${baseSnapshot.id}-${baseSnapshot.version ?? 0}`}
                         tiers={wholesaleTiers}
                         onChange={setWholesaleTiers}
-                        productPrice={isConsultOnly || priceInput === "" ? null : parseFloat(priceInput.replace(",", "."))}
+                        productPrice={
+                          isConsultOnly
+                            ? null
+                            : (() => {
+                                const res = resolvePriceValue(
+                                  priceInput,
+                                  priceTouched,
+                                  isNewProduct ? null : baseSnapshot.price,
+                                );
+                                return res.ok ? res.value : null;
+                              })()
+                        }
                         variations={variations}
                         disabled={saving}
+                        onPriceErrorChange={(info) => {
+                          wholesalePriceErrorRef.current = info;
+                        }}
                       />
                     )}
 
@@ -1523,17 +1631,33 @@ function CompleteProductsDialog({
         toast.error("Todos los productos deben tener un nombre.");
         return;
       }
+      if (!item.isConsultOnly) {
+        const res = resolvePriceValue(
+          item.price,
+          Boolean((item as any).priceTouched),
+          item.originalProduct.price,
+        );
+        if (!res.ok) {
+          toast.error(`${item.name.trim()}: ${res.error}`);
+          return;
+        }
+      }
     }
 
     setSaving(true);
     try {
       const updatedProducts: Product[] = items.map((item) => {
-        const cleanPrice = item.isConsultOnly ? null : parseFloat(item.price.replace(",", "."));
-        const finalPrice = isNaN(cleanPrice as any) ? null : cleanPrice;
+        const res = item.isConsultOnly
+          ? { ok: true as const, value: null }
+          : resolvePriceValue(
+              item.price,
+              Boolean((item as any).priceTouched),
+              item.originalProduct.price,
+            );
         return {
           ...item.originalProduct,
           name: item.name.trim(),
-          price: finalPrice,
+          price: res.ok ? res.value : item.originalProduct.price,
           isSample: false,
         };
       });
@@ -1609,23 +1733,22 @@ function CompleteProductsDialog({
                     <span>A consultar</span>
                   </label>
                 </div>
-                <div className="relative">
-                  <span className="absolute left-2.5 top-2 text-xs font-semibold text-muted-foreground/60 select-none">
-                    S/
-                  </span>
-                  <Input
-                    type="text"
-                    inputMode="decimal"
-                    disabled={item.isConsultOnly}
-                    value={item.isConsultOnly ? "" : item.price}
-                    onChange={(e) => {
-                      const val = e.target.value.replace(",", ".").replace(/[^0-9.]/g, "");
-                      updateItem(item.id, "price", val);
-                    }}
-                    placeholder={item.isConsultOnly ? "A consultar" : "0.00"}
-                    className="pl-8 h-12 min-h-[48px] text-base rounded-xl disabled:bg-muted/50 disabled:text-muted-foreground"
-                  />
-                </div>
+                <PriceField
+                  compact
+                  disabled={item.isConsultOnly}
+                  value={item.isConsultOnly ? "" : item.price}
+                  showLiveError={Boolean((item as any).priceTouched)}
+                  onValueChange={(raw) => {
+                    setItems((prev) =>
+                      prev.map((it) =>
+                        it.id === item.id ? ({ ...it, price: raw, priceTouched: true } as any) : it,
+                      ),
+                    );
+                  }}
+                  placeholder={item.isConsultOnly ? "A consultar" : "0.00"}
+                  prefixClassName="left-2.5 text-xs font-semibold text-muted-foreground/60"
+                  className="pl-8 h-12 min-h-[48px] text-base rounded-xl disabled:bg-muted/50 disabled:text-muted-foreground"
+                />
               </div>
             </div>
           ))}
@@ -2581,6 +2704,28 @@ function ProductsPage() {
 
   const handleStartImport = async () => {
     if (bulkDrafts.length === 0) return;
+
+    // RF-56.1.7: validar precios de cada borrador y sus variantes antes de subir nada
+    for (const draft of bulkDrafts) {
+      const priceRes = parsePriceInput(draft.price);
+      if (!priceRes.ok) {
+        setSelectedDraftId(draft.id);
+        toast.error(`${draft.name || "Producto"}: ${priceRes.error}`);
+        return;
+      }
+      for (const v of draft.variations || []) {
+        const rawVar = (v as any).priceText;
+        if (typeof rawVar === "string") {
+          const vr = parsePriceInput(rawVar);
+          if (!vr.ok) {
+            setSelectedDraftId(draft.id);
+            toast.error(`${draft.name || "Producto"} (${v.name || "variante"}): ${vr.error}`);
+            return;
+          }
+        }
+      }
+    }
+
     bulkCancelRef.current = false;
     setBulkCancelling(false);
     setBulkResult(null);
@@ -2622,11 +2767,22 @@ function ProductsPage() {
           return;
         }
 
-        const cleanPrice = draft.price.replace(",", ".");
-        const parsedPrice = cleanPrice === "" ? null : parseFloat(cleanPrice);
+        const priceRes = parsePriceInput(draft.price);
+        if (!priceRes.ok) {
+          throw new Error(priceRes.error);
+        }
+        const parsedPrice = priceRes.value;
 
         const cleanVariations = (draft.variations || [])
-          .map((v) => ({ ...v, name: v.name.trim() }))
+          .map((v) => {
+            const rawVar = (v as any).priceText;
+            const { priceText: _ignored, ...rest } = v as any;
+            if (typeof rawVar === "string") {
+              const vr = parsePriceInput(rawVar);
+              return { ...rest, name: v.name.trim(), price: vr.ok ? vr.value : v.price };
+            }
+            return { ...rest, name: v.name.trim() };
+          })
           .filter((v) => v.name.length > 0);
 
         const savedProduct = await upsert(store.id, {
@@ -4388,19 +4544,12 @@ function ProductsPage() {
                               Opcional (A consultar)
                             </span>
                           </Label>
-                          <Input
-                            type="text"
-                            inputMode="decimal"
+                          <PriceField
+                            compact
                             value={activeDraft.price}
-                            onChange={(e) => {
-                              let val = e.target.value.replace(",", ".");
-                              val = val.replace(/[^0-9.]/g, "");
-                              const parts = val.split(".");
-                              if (parts.length > 2) return;
-                              updateActiveDraft({ price: val });
-                            }}
+                            onValueChange={(raw) => updateActiveDraft({ price: raw })}
                             placeholder="Dejar vacío para consultar"
-                            className="h-9 mt-1 text-sm rounded-lg"
+                            className="pl-7 h-10 mt-1 text-base rounded-lg"
                           />
                         </div>
 
@@ -4518,24 +4667,32 @@ function ProductsPage() {
                                   </div>
 
                                   {/* Precio opcional de la variante */}
-                                  <div className="w-20 shrink-0 relative">
-                                    <span className="absolute left-1.5 top-1.5 text-[9px] text-muted-foreground/60 font-semibold select-none">
-                                      S/
-                                    </span>
-                                    <Input
-                                      type="text"
-                                      inputMode="decimal"
+                                  <div className="w-24 shrink-0">
+                                    <PriceField
+                                      compact
                                       placeholder="Precio"
-                                      value={v.price !== null && v.price !== undefined ? v.price.toString() : ""}
-                                      onChange={(e) => {
-                                        const val = e.target.value.replace(",", ".").replace(/[^0-9.]/g, "");
-                                        const num = val === "" ? null : parseFloat(val);
-                                        handleBulkVarChange(vIdx, "price", isNaN(num as any) ? null : num);
+                                      value={
+                                        typeof (v as any).priceText === "string"
+                                          ? (v as any).priceText
+                                          : v.price !== null && v.price !== undefined
+                                            ? v.price.toString()
+                                            : ""
+                                      }
+                                      onValueChange={(raw) => {
+                                        const parsed = parsePriceInput(raw);
+                                        const updatedVars = (activeDraft.variations || []).map((item, idx) =>
+                                          idx === vIdx
+                                            ? {
+                                                ...item,
+                                                price: parsed.ok ? parsed.value : item.price,
+                                                priceText: raw,
+                                              }
+                                            : item,
+                                        );
+                                        updateActiveDraft({ variations: updatedVars });
                                       }}
-                                      className="pl-5 h-7 text-xs rounded-md"
-                                      onKeyDown={(e) => {
-                                        if (e.key === " ") e.stopPropagation();
-                                      }}
+                                      prefixClassName="left-1.5 text-[9px] text-muted-foreground/60"
+                                      className="pl-5 h-8 text-base rounded-md"
                                     />
                                   </div>
 

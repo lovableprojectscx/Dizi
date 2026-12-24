@@ -13,6 +13,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
+import { parsePriceInput, shouldShowPricePreview } from "@/lib/price-input";
+import { formatPrice } from "@/lib/whatsapp";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -57,59 +59,12 @@ export interface FirstSessionPhotoFlowProps {
 }
 
 /**
- * Parsea un precio ingresado por la dueña aceptando:
- * - Enteros: "49" -> 49
- * - Decimales con punto o coma: "49.90" / "1200,50" -> 49.9 / 1200.5
- * - Miles con coma: "1,200" / "1,200.50" -> 1200 / 1200.5
- * Rechaza letras o formatos ambiguos como "12abc", "-5", "1.2.3".
+ * Parsea un precio ingresado por la dueña delegando en `parsePriceInput` (F56.1).
  */
 export function parseFirstSessionPrice(
   raw: string,
 ): { ok: true; value: number | null } | { ok: false; error: string } {
-  const trimmed = raw.trim();
-  if (trimmed === "") return { ok: true, value: null };
-
-  // Rechazar cualquier carácter que no sea dígito, coma o punto
-  if (!/^[0-9.,]+$/.test(trimmed)) {
-    return { ok: false, error: "Escribe un precio válido (ej: 49.90 o 1200,50)." };
-  }
-
-  let normalized = trimmed;
-  if (trimmed.includes(",") && trimmed.includes(".")) {
-    // Formato mixto: coma = miles, punto = decimal (ej. 1,200.50)
-    normalized = trimmed.replace(/,/g, "");
-    const parts = normalized.split(".");
-    if (parts.length > 2 || parts[1].length > 2) {
-      return { ok: false, error: "Escribe un precio válido (máximo 2 decimales)." };
-    }
-  } else if (trimmed.includes(",") || trimmed.includes(".")) {
-    const sep = trimmed.includes(",") ? "," : ".";
-    const parts = trimmed.split(sep);
-    if (parts.length > 2) {
-      return { ok: false, error: "Escribe un precio válido (ej: 49.90 o 1200,50)." };
-    }
-    const [intPart, fracPart] = parts;
-    // Exactamente 3 cifras después de un solo separador:
-    // - Si la parte entera es > 0 (ej. 1,200 o 1.200) -> separador de miles
-    // - Si es "0" (ej. 0.500 o 0,500) -> no es miles, pedir corregir
-    if (fracPart.length === 3) {
-      if (intPart.length > 0 && Number(intPart) > 0) {
-        normalized = `${intPart}${fracPart}`;
-      } else {
-        return { ok: false, error: "Escribe un precio válido (máximo 2 decimales)." };
-      }
-    } else if (fracPart.length > 2) {
-      return { ok: false, error: "Escribe un precio válido (máximo 2 decimales)." };
-    } else {
-      normalized = `${intPart}.${fracPart}`;
-    }
-  }
-
-  const parsed = Number(normalized);
-  if (!Number.isFinite(parsed) || parsed < 0) {
-    return { ok: false, error: "Escribe un precio válido (ej: 49.90 o 1200,50)." };
-  }
-  return { ok: true, value: parsed };
+  return parsePriceInput(raw);
 }
 
 /**
@@ -534,6 +489,17 @@ export function FirstSessionPhotoFlow({
                     placeholder="Ej: 49.90"
                     className="h-11 text-base rounded-xl"
                   />
+                  {!currentItem.isConsultOnly &&
+                    shouldShowPricePreview(currentItem.price) &&
+                    (() => {
+                      const p = parsePriceInput(currentItem.price);
+                      if (!p.ok || p.value === null) return null;
+                      return (
+                        <p className="text-xs font-medium text-dizi-indigo leading-snug">
+                          Se verá {formatPrice(p.value)}
+                        </p>
+                      );
+                    })()}
                 </div>
 
                 <label className="flex items-center gap-2.5 text-sm text-foreground cursor-pointer select-none py-0.5">

@@ -20,6 +20,7 @@ import {
   isLoggedInStoreOwner,
 } from "@/lib/public-supabase";
 import { normalizeSearchTerm, recordStoreEvent } from "@/lib/store-events";
+import { parsePriceInput, shouldShowPricePreview } from "@/lib/price-input";
 import { loadFontOnDemand } from "@/lib/fonts";
 import {
   computePriceBounds,
@@ -10990,7 +10991,8 @@ function LibroReclamacionesModal({
     nombre.trim() &&
     numDoc.trim() &&
     (!esMenor || (!errTutorNombre && !errTutorDoc && tutorNombre.trim() && tutorDoc.trim()));
-  const canStep2 = !errDescripcion && !errPedido && descripcion.trim() && pedido.trim();
+  const parsedBienMonto = parsePriceInput(bienMonto);
+  const canStep2 = !errDescripcion && !errPedido && descripcion.trim() && pedido.trim() && parsedBienMonto.ok;
 
   const handleSubmit = async () => {
     if (!canStep2) return;
@@ -11009,7 +11011,11 @@ function LibroReclamacionesModal({
         p_tutor_nombre: tutorNombre.trim() || null,
         p_tutor_num_doc: tutorDoc.trim() || null,
         p_bien_descripcion: bienDesc.trim() || null,
-        p_bien_monto: bienMonto ? parseFloat(bienMonto) : null,
+        p_bien_monto: (() => {
+          const parsed = parsePriceInput(bienMonto);
+          if (!parsed.ok) return null;
+          return parsed.value;
+        })(),
         p_tipo: tipo,
         p_descripcion: descripcion.trim(),
         p_pedido_consumidor: pedido.trim(),
@@ -11141,7 +11147,12 @@ function LibroReclamacionesModal({
     if (ticket.bienDescripcion || ticket.bienMonto) {
       section("C. BIEN O SERVICIO");
       if (ticket.bienDescripcion) line(ticket.bienDescripcion);
-      if (ticket.bienMonto) line(`Monto: S/ ${parseFloat(ticket.bienMonto).toFixed(2)}`, true);
+      if (ticket.bienMonto) {
+        const parsed = parsePriceInput(ticket.bienMonto);
+        if (parsed.ok && parsed.value !== null) {
+          line(`Monto: ${formatPrice(parsed.value)}`, true);
+        }
+      }
       y += 3;
       hr();
     }
@@ -11328,11 +11339,15 @@ function LibroReclamacionesModal({
                           {ticket.bienDescripcion && (
                             <p className="text-xs">{ticket.bienDescripcion}</p>
                           )}
-                          {ticket.bienMonto && (
-                            <p className="text-xs font-semibold">
-                              Monto: S/ {parseFloat(ticket.bienMonto).toFixed(2)}
-                            </p>
-                          )}
+                          {ticket.bienMonto && (() => {
+                            const parsed = parsePriceInput(ticket.bienMonto);
+                            if (!parsed.ok || parsed.value === null) return null;
+                            return (
+                              <p className="text-xs font-semibold">
+                                Monto: {formatPrice(parsed.value)}
+                              </p>
+                            );
+                          })()}
                         </div>
                       </>
                     )}
@@ -11661,10 +11676,29 @@ function LibroReclamacionesModal({
                 <LRField label="Monto pagado (S/)">
                   <LRInput
                     value={bienMonto}
-                    onChange={(e) => setBienMonto(e.target.value.replace(/[^0-9.]/g, ""))}
+                    onChange={(e) => setBienMonto(e.target.value)}
                     placeholder="0.00"
                     inputMode="decimal"
                   />
+                  {(() => {
+                    if (!bienMonto.trim()) return null;
+                    const parsed = parsePriceInput(bienMonto);
+                    if (!parsed.ok) {
+                      return (
+                        <p role="alert" className="text-xs font-medium text-red-600 mt-1">
+                          {parsed.error}
+                        </p>
+                      );
+                    }
+                    if (shouldShowPricePreview(bienMonto) && parsed.value !== null) {
+                      return (
+                        <p className="text-xs font-medium opacity-80 mt-1">
+                          Se verá {formatPrice(parsed.value)}
+                        </p>
+                      );
+                    }
+                    return null;
+                  })()}
                 </LRField>
 
                 <div className="border-t" style={{ borderColor: "var(--border)" }} />
