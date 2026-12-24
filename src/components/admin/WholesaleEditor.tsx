@@ -1,10 +1,12 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { ChevronDown, ChevronUp, Plus, Trash2, Calculator, AlertTriangle, ShieldAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { PriceField } from "@/components/admin/PriceField";
+import { parsePriceInput } from "@/lib/price-input";
 import { ProductVariation, WholesaleTier } from "@/lib/types";
-import { hasDisparateVariationPrices, validateTiers } from "@/lib/wholesale";
+import { validateTiers } from "@/lib/wholesale";
 import { cn } from "@/lib/utils";
 
 interface WholesaleEditorProps {
@@ -13,14 +15,15 @@ interface WholesaleEditorProps {
   productPrice: number | null | undefined;
   variations?: ProductVariation[];
   disabled?: boolean;
+  /** Reporta el primer error de texto inválido de un nivel y su función de foco (RF-56.1.7) */
+  onPriceErrorChange?: (info: { hasError: boolean; message: string | null; focusFirst: () => void }) => void;
 }
 
 /**
  * WholesaleEditor - Sección de configuración de precios por mayor en el formulario de producto (RF-42.2).
- * Ajustes Jack:
- * - Precios con punto "." (ej: 28.00).
+ * - Conserva el texto exacto que escribe la usuaria (F56.1, RF-56.1.2).
  * - Etiquetas limpias: "Nivel 1", "Nivel 2", "Nivel 3" (sin "(Docena)").
- * - Simulador interactivo en tiempo real.
+ * - Simulador interactivo en tiempo real con el número interpretado.
  * - Deshabilitado con explicación si existen variaciones con precios diferentes (E8).
  */
 export const WholesaleEditor: React.FC<WholesaleEditorProps> = ({
@@ -29,12 +32,85 @@ export const WholesaleEditor: React.FC<WholesaleEditorProps> = ({
   productPrice,
   variations = [],
   disabled = false,
+  onPriceErrorChange,
 }) => {
   const [isOpen, setIsOpen] = useState<boolean>(tiers.length > 0);
   const [simQty, setSimQty] = useState<number>(3);
+  const nextKeyRef = useRef<number>(1);
+  const [tierKeys, setTierKeys] = useState<number[]>(() => tiers.map(() => nextKeyRef.current++));
+  const [priceTexts, setPriceTexts] = useState<Record<number, string>>(() => {
+    const initial: Record<number, string> = {};
+    tiers.forEach((t, i) => {
+      const k = i + 1;
+      initial[k] = t.price !== undefined && t.price !== null ? t.price.toString() : "";
+    });
+    return initial;
+  });
+  const [priceTouched, setPriceTouched] = useState<Record<number, boolean>>({});
+  const inputRefs = useRef<Record<number, HTMLInputElement | null>>({});
+
+  // Sincronizar claves si el padre reemplaza la lista de tiers (ej. al abrir otro producto)
+  useEffect(() => {
+    if (tierKeys.length !== tiers.length) {
+      const newKeys = tiers.map((_, i) => tierKeys[i] ?? nextKeyRef.current++);
+      setTierKeys(newKeys);
+      setPriceTexts((prev) => {
+        const next: Record<number, string> = {};
+        tiers.forEach((t, i) => {
+          const k = newKeys[i];
+          next[k] = prev[k] !== undefined
+            ? prev[k]
+            : t.price !== undefined && t.price !== null
+              ? t.price.toString()
+              : "";
+        });
+        return next;
+      });
+    }
+  }, [tiers.length]);
 
   const basePrice = productPrice !== null && productPrice !== undefined ? Number(productPrice) : null;
   const isInvalidBasePrice = basePrice === null || isNaN(basePrice) || basePrice <= 0;
+
+  // Detectar errores de texto inválido o vacío en niveles tocados (RF-56.1.5, RF-56.1.7)
+  const tierPriceErrors: Record<number, string> = {};
+  let firstInvalidKey: number | null = null;
+  tiers.forEach((_, idx) => {
+    const k = tierKeys[idx];
+    if (k === undefined) return;
+    const raw = priceTexts[k] ?? "";
+    const touched = Boolean(priceTouched[k]);
+    if (!touched) return;
+    const parsed = parsePriceInput(raw);
+    if (!parsed.ok) {
+      tierPriceErrors[k] = parsed.error;
+      if (firstInvalidKey === null) firstInvalidKey = k;
+    } else if (parsed.value === null || parsed.value <= 0) {
+      tierPriceErrors[k] = "Escribe un precio mayor a 0.";
+      if (firstInvalidKey === null) firstInvalidKey = k;
+    }
+  });
+
+  useEffect(() => {
+    if (!onPriceErrorChange) return;
+    if (firstInvalidKey !== null) {
+      const keyToFocus = firstInvalidKey;
+      onPriceErrorChange({
+        hasError: true,
+        message: tierPriceErrors[keyToFocus],
+        focusFirst: () => {
+          setIsOpen(true);
+          setTimeout(() => inputRefs.current[keyToFocus]?.focus(), 0);
+        },
+      });
+    } else {
+      onPriceErrorChange({
+        hasError: false,
+        message: null,
+        focusFirst: () => {},
+      });
+    }
+  }, [firstInvalidKey, firstInvalidKey !== null ? tierPriceErrors[firstInvalidKey] : null]);
 
   // Escenario 8: Variaciones con precios distintos
   const hasDifferentVarPrices = variations.some(
@@ -62,38 +138,54 @@ export const WholesaleEditor: React.FC<WholesaleEditorProps> = ({
         ? Math.max(1, Number((basePrice * 0.85).toFixed(2)))
         : 10;
 
+    const newKey = nextKeyRef.current++;
+    setTierKeys((prev) => [...prev, newKey]);
+    setPriceTexts((prev) => ({ ...prev, [newKey]: nextPrice.toString() }));
     const newTiers = [...tiers, { min_qty: nextQty, price: nextPrice }];
     onChange(newTiers);
   };
 
   const handleRemoveTier = (index: number) => {
+    const keyToRemove = tierKeys[index];
+    setTierKeys((prev) => prev.filter((_, i) => i !== index));
+    if (keyToRemove !== undefined) {
+      setPriceTexts((prev) => {
+        const next = { ...prev };
+        delete next[keyToRemove];
+        return next;
+      });
+      setPriceTouched((prev) => {
+        const next = { ...prev };
+        delete next[keyToRemove];
+        return next;
+      });
+      delete inputRefs.current[keyToRemove];
+    }
     const newTiers = tiers.filter((_, i) => i !== index);
     onChange(newTiers);
   };
 
   const handleTierChange = (index: number, field: "min_qty" | "price", rawValue: string) => {
+    const key = tierKeys[index];
+    if (field === "price" && key !== undefined) {
+      setPriceTexts((prev) => ({ ...prev, [key]: rawValue }));
+      setPriceTouched((prev) => ({ ...prev, [key]: true }));
+      const parsed = parsePriceInput(rawValue);
+      const nextNum = parsed.ok && parsed.value !== null ? parsed.value : 0;
+      const updated = tiers.map((tier, i) =>
+        i === index ? { ...tier, price: nextNum } : tier,
+      );
+      onChange(updated);
+      return;
+    }
+
     const updated = tiers.map((tier, i) => {
       if (i !== index) return tier;
-
-      if (field === "min_qty") {
-        const cleanInt = parseInt(rawValue.replace(/[^0-9]/g, ""), 10);
-        return {
-          ...tier,
-          min_qty: isNaN(cleanInt) ? 0 : cleanInt,
-        };
-      } else {
-        // Precios con punto decimal
-        const cleanPriceStr = rawValue.replace(",", ".").replace(/[^0-9.]/g, "");
-        // Evitar múltiples puntos
-        const parts = cleanPriceStr.split(".");
-        const sanitized = parts.length > 2 ? `${parts[0]}.${parts.slice(1).join("")}` : cleanPriceStr;
-        const num = sanitized === "" ? 0 : parseFloat(sanitized);
-
-        return {
-          ...tier,
-          price: isNaN(num) ? 0 : num,
-        };
-      }
+      const cleanInt = parseInt(rawValue.replace(/[^0-9]/g, ""), 10);
+      return {
+        ...tier,
+        min_qty: isNaN(cleanInt) ? 0 : cleanInt,
+      };
     });
 
     onChange(updated);
@@ -201,13 +293,20 @@ export const WholesaleEditor: React.FC<WholesaleEditorProps> = ({
               ) : (
                 <div className="space-y-2.5">
                   {tiers.map((tier, idx) => {
+                    const tierKey = tierKeys[idx] ?? idx;
+                    const tierText =
+                      priceTexts[tierKey] !== undefined
+                        ? priceTexts[tierKey]
+                        : tier.price !== undefined && tier.price !== null
+                          ? tier.price.toString()
+                          : "";
                     const isTierPriceInvalid = basePrice !== null && basePrice > 0 && tier.price >= basePrice;
                     const savingsPerUnit = basePrice && basePrice > tier.price ? basePrice - tier.price : 0;
                     const savingsPct = basePrice && basePrice > 0 ? Math.round((savingsPerUnit / basePrice) * 100) : 0;
 
                     return (
                       <div
-                        key={idx}
+                        key={tierKey}
                         className={cn(
                           "p-3 rounded-xl border space-y-2 transition-colors",
                           isTierPriceInvalid
@@ -250,21 +349,20 @@ export const WholesaleEditor: React.FC<WholesaleEditorProps> = ({
 
                           <div>
                             <Label className="text-[10px] font-bold text-muted-foreground block mb-1">
-                              Precio c/u (con punto):
+                              Precio c/u:
                             </Label>
-                            <div className="relative">
-                              <span className="absolute left-2.5 top-2 text-xs text-muted-foreground font-bold select-none">
-                                S/
-                              </span>
-                              <Input
-                                type="text"
-                                inputMode="decimal"
-                                value={tier.price !== undefined && tier.price !== null ? tier.price.toString() : ""}
-                                onChange={(e) => handleTierChange(idx, "price", e.target.value)}
-                                placeholder="0.00"
-                                className="pl-7 h-8 text-xs font-bold text-indigo-600 dark:text-indigo-400"
-                              />
-                            </div>
+                            <PriceField
+                              ref={(el) => {
+                                inputRefs.current[tierKey] = el;
+                              }}
+                              compact
+                              value={tierText}
+                              onValueChange={(raw) => handleTierChange(idx, "price", raw)}
+                              error={tierPriceErrors[tierKey] || null}
+                              placeholder="0.00"
+                              prefixClassName="left-2.5 text-xs font-bold"
+                              className="pl-7 h-8 text-base font-bold text-indigo-600 dark:text-indigo-400"
+                            />
                           </div>
                         </div>
 
