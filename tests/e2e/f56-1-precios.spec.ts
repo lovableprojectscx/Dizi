@@ -11,6 +11,11 @@ async function saveShot(page: Page, name: string, fullPage = false) {
   await page.screenshot({ path: path.join(CAPTURAS_DIR, `${PREFIX}-${name}`), fullPage });
 }
 
+const TINY_PNG = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+  "base64",
+);
+
 function makeFakeJwt() {
   const header = Buffer.from(JSON.stringify({ alg: "HS256", typ: "JWT" })).toString("base64url");
   const payload = Buffer.from(
@@ -125,8 +130,12 @@ function buildMockStore() {
   };
 }
 
-async function mountMocks(page: Page) {
+async function mountMocks(
+  page: Page,
+  ajustar?: (s: ReturnType<typeof buildMockStore>) => void,
+) {
   const store = buildMockStore();
+  ajustar?.(store);
   const savedPayloads: any[] = [];
 
   await page.addInitScript(
@@ -498,5 +507,147 @@ test.describe("F56.1 · Precios bien escritos (movil-android)", () => {
     await expect.poll(() => savedPayloads.length).toBe(1);
     const last = Array.isArray(savedPayloads[0]) ? savedPayloads[0][0] : savedPayloads[0];
     expect(last.price).toBe(1200);
+  });
+
+  test("E8 Carga masiva: precio 1,200 y variante 49.90 guardan 1200 y 49.9", async ({ page }) => {
+    const { savedPayloads } = await mountMocks(page);
+    await page.route("**/storage/v1/**", (r) =>
+      r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ Key: "x", path: "x" }) }),
+    );
+    await page.goto("/admin/productos");
+    await page
+      .locator("input[type='file'][multiple]")
+      .first()
+      .setInputFiles([{ name: "polo.png", mimeType: "image/png", buffer: TINY_PNG }]);
+
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.getByText("Carga Masiva por Fotos")).toBeVisible();
+    await dialog.getByPlaceholder("Dejar vacío para consultar").pressSequentially("1,200", { delay: 30 });
+    await expect(dialog.getByText("Se verá S/ 1,200.00")).toBeVisible();
+    await dialog.getByRole("button", { name: "Opción", exact: true }).click();
+    const varPrice = dialog.getByPlaceholder("Precio", { exact: true });
+    await varPrice.pressSequentially("49.90", { delay: 30 });
+    await expect(varPrice).toHaveValue("49.90");
+    const varName = varPrice.locator("xpath=ancestor::div[contains(@class,'rounded-lg')][1]").locator("input").nth(1);
+    await varName.fill("Rojo");
+    await dialog.getByRole("button", { name: /Confirmar Importación/i }).click();
+
+    await expect.poll(() => savedPayloads.length, { timeout: 15000 }).toBeGreaterThan(0);
+    const item = Array.isArray(savedPayloads[0]) ? savedPayloads[0][0] : savedPayloads[0];
+    expect(item.price).toBe(1200);
+    expect(item.variations[0].price).toBe(49.9);
+    expect(item.variations[0]).not.toHaveProperty("priceText");
+  });
+
+  test("E9 Completa tus productos: 1,200 guarda 1200", async ({ page }) => {
+    const { savedPayloads } = await mountMocks(page, (s) => {
+      s.products[2].price = null as any;
+    });
+    await page.goto("/admin/productos");
+    await page.getByRole("button", { name: /Completar/i }).first().click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.getByText("Completa tus productos")).toBeVisible();
+    const consult = dialog.getByRole("checkbox").first();
+    if (await consult.isChecked()) await consult.click();
+    await dialog.getByPlaceholder("0.00").first().pressSequentially("1,200", { delay: 30 });
+    await expect(dialog.getByText("Se verá S/ 1,200.00")).toBeVisible();
+    await dialog.getByRole("button", { name: /Guardar/i }).click();
+    await expect.poll(() => savedPayloads.length).toBeGreaterThan(0);
+    const item = Array.isArray(savedPayloads[0]) ? savedPayloads[0][0] : savedPayloads[0];
+    expect(item.price).toBe(1200);
+  });
+
+  for (const [escrito, esperado] of [
+    ["49,90", 49.9],
+    ["1,200", 1200],
+    ["", null],
+  ] as const) {
+    test(`E16 Libro de Reclamaciones: monto "${escrito}" se envía como ${esperado}`, async ({ page }) => {
+      const enviados: any[] = [];
+      const publica = {
+        id: "store-zz-audit-libro",
+        slug: "zz-audit-libro",
+        name: "Tienda Audit Libro",
+        phone: "51987654321",
+        country_code: "51",
+        country_iso: "PE",
+        brand_color: "#4f46e5",
+        niche: "moda",
+        plan: "pro",
+        model: "grid",
+        active: true,
+        is_published: true,
+        created_at: "2026-01-01T00:00:00Z",
+        libro_reclamaciones_activo: true,
+        categories: [{ id: "cat-1", name: "Polos", product_count: 1 }],
+        products: [
+          { id: "p1", name: "Polo", price: 20, category_id: "cat-1", image: "", description: "", is_on_sale: false, visible: true, is_sample: false, sort_order: 1, variations: [], wholesale_tiers: [] },
+        ],
+        total_products_count: 1,
+      };
+      await page.route("**/rest/v1/rpc/**", (route) => {
+        const url = route.request().url();
+        if (/get_public_store(\?|$)/.test(url)) {
+          return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(publica) });
+        }
+        const body = route.request().postDataJSON() || {};
+        if ("p_bien_monto" in body) enviados.push(body);
+        return route.fulfill({ status: 200, contentType: "application/json", body: "[]" });
+      });
+      await page.goto("/t/zz-audit-libro");
+      await page.getByRole("button", { name: /Libro de Reclamaciones/ }).click();
+      await page.getByPlaceholder("Nombre y apellido completos").fill("Rosa Quispe Huamán");
+      await page.locator("input[inputmode='numeric']").first().fill("45678912");
+      await page.getByRole("button", { name: /Continuar|Siguiente/i }).click();
+      if (escrito) await page.getByPlaceholder("0.00").pressSequentially(escrito, { delay: 30 });
+      await page.locator("textarea").nth(0).fill("El polo llegó con una costura abierta en la manga derecha.");
+      await page.locator("textarea").nth(1).fill("Solicito el cambio del producto.");
+      await page.getByRole("button", { name: /Enviar|Registrar/i }).last().click();
+      await expect.poll(() => enviados.length).toBe(1);
+      expect(enviados[0].p_bien_monto).toBe(esperado);
+    });
+  }
+
+  test("E18 Si otro celular cambió el precio, guardar de nuevo sin tocarlo conserva el precio actual", async ({ page }) => {
+    const parches: any[] = [];
+    await mountMocks(page);
+    await page.route("**/rest/v1/products*", async (route) => {
+      const req = route.request();
+      if (req.method() === "PATCH") {
+        parches.push(req.postDataJSON());
+        const conflicto = parches.length === 1;
+        return route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify(conflicto ? [] : [{ version: 3, updated_at: "2026-12-24T10:00:00Z" }]),
+        });
+      }
+      if (req.method() === "GET" && /id=eq\./.test(req.url())) {
+        const fila = {
+          id: "prod_1200", store_id: "s_zz_audit_f56_1", category_id: "cat_1", name: "Producto 1200",
+          price: parches.length ? 80 : 1200, original_price: null, is_on_sale: false, image: "", description: "", visible: true,
+          is_sample: false, variations: [], wholesale_tiers: [], version: parches.length ? 2 : 1,
+        };
+        const uno = (req.headers()["accept"] || "").includes("pgrst.object");
+        return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(uno ? fila : [fila]) });
+      }
+      return route.fallback();
+    });
+    await page.goto("/admin/productos");
+    await page.locator("button:has(.lucide-pencil):visible").nth(2).click();
+    const dialog = page.getByRole("dialog");
+    const guardar = dialog.getByRole("button", { name: /Guardar cambios/i });
+    await expect(dialog.locator("#f56-product-price")).toHaveValue("1200");
+    await dialog.locator("#f56-product-name").fill("Nombre nuevo");
+    await guardar.click();
+    await expect(dialog.locator("#f56-product-price")).toHaveValue("80");
+    const nombre = dialog.locator("#f56-product-name");
+    await expect(nombre).toHaveValue("Producto 1200");
+    await expect(guardar).toBeEnabled();
+    await nombre.fill("Nombre nuevo 2");
+    await expect(nombre).toHaveValue("Nombre nuevo 2");
+    await guardar.click();
+    await expect.poll(() => parches.length).toBe(2);
+    expect(parches[1]).toEqual({ name: "Nombre nuevo 2" });
   });
 });

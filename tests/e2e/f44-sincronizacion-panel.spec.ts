@@ -288,7 +288,7 @@ test.describe("F44 · Sincronización segura del panel con 2 navegadores reales 
     await saveBtnB.click();
 
     // Verificamos E1: En la base compartida, el precio se actualizó a 99 y las tallas S, M, L, XL se conservaron intactas
-    expect(sharedDb.products[0].price).toBe(99);
+    await expect.poll(() => sharedDb.products[0].price, { timeout: 5000 }).toBe(99);
     expect(sharedDb.products[0].variations).toHaveLength(4);
     expect(sharedDb.products[0].variations.map((v: any) => v.name)).toEqual(["S", "M", "L", "XL"]);
 

@@ -773,7 +773,7 @@ function SingleProductDialog({
       const priceRes = resolvePriceValue(
         priceInput,
         priceTouched,
-        isNewProduct ? null : product.price,
+        isNewProduct ? null : baseSnapshot.price,
       );
       if (!priceRes.ok) {
         toast.error(priceRes.error);
@@ -788,7 +788,7 @@ function SingleProductDialog({
       const origRes = resolvePriceValue(
         originalPriceInput,
         originalPriceTouched,
-        isNewProduct ? null : product.originalPrice,
+        isNewProduct ? null : baseSnapshot.originalPrice,
       );
       if (!origRes.ok) {
         setMoreOptionsOpen(true);
@@ -913,7 +913,6 @@ function SingleProductDialog({
             ...fresh,
             description: cleanDesc,
           });
-          setVariations(fresh.variations || []);
           const freshVars: ProductVariation[] = (fresh.variations || []).map((v: ProductVariation, i: number) => ({
             ...v,
             id: v.id || `var_fresh_${i}_${Math.random().toString(36).slice(2, 6)}`,
@@ -1272,12 +1271,12 @@ function SingleProductDialog({
                             const priceRes = resolvePriceValue(
                               priceInput,
                               priceTouched,
-                              isNewProduct ? null : product.price,
+                              isNewProduct ? null : baseSnapshot.price,
                             );
                             const origRes = resolvePriceValue(
                               originalPriceInput,
                               originalPriceTouched,
-                              isNewProduct ? null : product.originalPrice,
+                              isNewProduct ? null : baseSnapshot.originalPrice,
                             );
                             const parsedPrice = priceRes.ok ? priceRes.value : null;
                             const parsedOrig = origRes.ok ? origRes.value : null;
@@ -1437,6 +1436,7 @@ function SingleProductDialog({
                     {/* 4.5 Precio por mayor */}
                     {store?.wholesaleEnabled && (
                       <WholesaleEditor
+                        key={`${baseSnapshot.id}-${baseSnapshot.version ?? 0}`}
                         tiers={wholesaleTiers}
                         onChange={setWholesaleTiers}
                         productPrice={
@@ -1446,7 +1446,7 @@ function SingleProductDialog({
                                 const res = resolvePriceValue(
                                   priceInput,
                                   priceTouched,
-                                  isNewProduct ? null : product.price,
+                                  isNewProduct ? null : baseSnapshot.price,
                                 );
                                 return res.ok ? res.value : null;
                               })()
