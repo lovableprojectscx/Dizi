@@ -1000,9 +1000,15 @@ export const useApp = create<AppState>()(
             }));
           }
 
+          const previousSlug = currentStore?.slug;
           const updatedStore = get().stores.find((st) => st.id === id);
-          if (updatedStore?.slug) invalidateStorePublicCache(updatedStore.slug);
-          if (updatedPatch.slug) invalidateStorePublicCache(updatedPatch.slug);
+          if (previousSlug) invalidateStorePublicCache(previousSlug);
+          if (updatedStore?.slug && updatedStore.slug !== previousSlug) {
+            invalidateStorePublicCache(updatedStore.slug);
+          }
+          if (updatedPatch.slug && updatedPatch.slug !== previousSlug && updatedPatch.slug !== updatedStore?.slug) {
+            invalidateStorePublicCache(updatedPatch.slug);
+          }
 
           // Evaluar logros de prueba Pro al actualizar marca (RF-55.7)
           if (updatedStore?.subscriptionStatus === "trial") {
