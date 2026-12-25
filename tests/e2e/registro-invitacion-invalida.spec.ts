@@ -23,7 +23,9 @@ test.describe("E2E D6.5: Aviso visible de invitación inválida o vencida en /re
     await page.waitForLoadState("domcontentloaded");
 
     // Verificar que aparece el mensaje explícito en pantalla
-    const banner = page.locator("text=Esta invitación ya no es válida. Puedes crear tu tienda gratis igual.");
+    const banner = page.locator(
+      "text=Esta invitación ya no es válida. Puedes empezar tu prueba de 7 días gratis igual.",
+    );
     await expect(banner.first()).toBeVisible({ timeout: 5000 });
 
     // Verificar que el usuario no queda bloqueado y puede ingresar datos para su tienda gratis
