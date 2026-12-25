@@ -9,6 +9,7 @@ import { renderProfileTagIcon } from "./profile-tag-icons";
 import { getQuickLinkBranding, normalizeQuickLinkHref } from "./quick-link-branding";
 import { WhatsAppIcon } from "@/components/icons/WhatsAppIcon";
 import { executeProfileShare } from "@/lib/category-link";
+import { getAutoContrastCoverStyles, isStoreAutoContrastEnabled } from "@/lib/auto-contrast";
 import { cn } from "@/lib/utils";
 import {
   MapPin,
@@ -38,6 +39,9 @@ export const ProfileHeader: React.FC<ProfileHeaderProps> = ({
   const banners = activeBanners.filter((b): b is string => typeof b === "string" && b.trim().length > 0);
   const hasBanners = banners.length > 0;
   const brandColor = store.brandColor || "#4f46e5";
+  const autoContrastCover = isStoreAutoContrastEnabled(store)
+    ? getAutoContrastCoverStyles(brandColor)
+    : null;
   const initial = (store.name || "D").trim().charAt(0).toUpperCase();
 
   const profileTags = resolveProfileTags(store.profileTags ?? store.profile_tags);
@@ -156,7 +160,9 @@ export const ProfileHeader: React.FC<ProfileHeaderProps> = ({
               data-testid="profile-banner-brand-color"
               className="w-full h-full relative flex items-center justify-end px-8 overflow-hidden"
               style={{
-                background: `linear-gradient(135deg, ${brandColor} 0%, color-mix(in srgb, ${brandColor} 60%, #09090b) 100%)`,
+                background: autoContrastCover
+                  ? autoContrastCover.gradient
+                  : `linear-gradient(135deg, ${brandColor} 0%, color-mix(in srgb, ${brandColor} 60%, #09090b) 100%)`,
               }}
             >
               {/* Brillo geométrico sutil */}
@@ -181,9 +187,11 @@ export const ProfileHeader: React.FC<ProfileHeaderProps> = ({
                   {store.bannerTitle && (
                     <h2
                       className={cn(
-                        "font-extrabold text-white tracking-tight leading-tight",
+                        "font-extrabold tracking-tight leading-tight",
+                        !autoContrastCover && "text-white",
                         isMockup ? "text-base" : "text-base sm:text-2xl",
                       )}
+                      style={autoContrastCover ? { color: autoContrastCover.textColor } : undefined}
                     >
                       {store.bannerTitle}
                     </h2>
@@ -222,8 +230,14 @@ export const ProfileHeader: React.FC<ProfileHeaderProps> = ({
                   />
                 ) : (
                   <div
-                    className="w-full h-full rounded-xl flex items-center justify-center font-black text-2xl sm:text-3xl text-white shadow-inner"
-                    style={{ backgroundColor: brandColor }}
+                    className={cn(
+                      "w-full h-full rounded-xl flex items-center justify-center font-black text-2xl sm:text-3xl shadow-inner",
+                      !autoContrastCover && "text-white",
+                    )}
+                    style={{
+                      backgroundColor: brandColor,
+                      ...(autoContrastCover ? { color: autoContrastCover.textColor } : {}),
+                    }}
                   >
                     {initial}
                   </div>

@@ -174,6 +174,10 @@ import {
   productHasRealImage,
   resolveShortGridMode,
 } from "@/lib/short-catalog";
+import {
+  isStoreAutoContrastEnabled,
+  resolveAutoContrastPalette,
+} from "@/lib/auto-contrast";
 import { cleanDescription } from "@/lib/products";
 import { lazyWithRetry } from "@/lib/lazy-retry";
 const CatalogFilterDrawer = lazyWithRetry(() => import("./CatalogFilterDrawer"));
@@ -1865,10 +1869,23 @@ export function PublicCatalog({
   };
   const modelGradient = customBg ? undefined : MODEL_GRADIENTS[modelId];
 
+  // F77 (Parte 1): Contraste automático solo cuando la tienda tiene `auto_contrast === true`.
+  // Si cumple F77 y también `isShortCatalogEnabled`, manda F77.
+  const autoContrastEnabled = isStoreAutoContrastEnabled(store);
   // F73-B (RF-73.8 / C9): Contraste legible contra el fondo compuesto real, solo si la tienda está habilitada.
-  const shortPaletteEnabled = isShortCatalogEnabled(store);
+  const shortPaletteEnabled = !autoContrastEnabled && isShortCatalogEnabled(store);
   const resolvedPageBg = customBg || (effectiveIsDark ? "#0c0a09" : "#ffffff");
   const resolvedCardBg = effectiveCardBg || (effectiveIsDark ? "#1c1917" : "#ffffff");
+  const autoContrastPalette = autoContrastEnabled
+    ? resolveAutoContrastPalette({
+        brandColor: primaryColor,
+        pageBg: resolvedPageBg,
+        cardBg: resolvedCardBg,
+        textColor: effectiveTextColor,
+        mutedColor: effectiveIsDark ? "#a1a1aa" : "#52525b",
+        isDark: effectiveIsDark,
+      })
+    : null;
   const shortPalette = shortPaletteEnabled
     ? getShortCatalogReadablePalette({
         brandColor:
@@ -1886,25 +1903,50 @@ export function PublicCatalog({
   // All foreground vars recalculated from effectiveIsDark so any model+bg combo stays readable
   const themeVars: React.CSSProperties = {
     ...cfg.vars,
-    "--foreground": shortPalette ? shortPalette.readableText : effectiveTextColor,
-    "--card-foreground": shortPalette ? shortPalette.readableText : effectiveTextColor,
-    "--foreground-muted": effectiveIsDark ? "#a1a1aa" : "#52525b",
-    "--muted-foreground": shortPalette
-      ? shortPalette.readableMuted
+    "--foreground": autoContrastPalette
+      ? autoContrastPalette.textColor
+      : shortPalette
+        ? shortPalette.readableText
+        : effectiveTextColor,
+    "--card-foreground": autoContrastPalette
+      ? autoContrastPalette.textColor
+      : shortPalette
+        ? shortPalette.readableText
+        : effectiveTextColor,
+    "--foreground-muted": autoContrastPalette
+      ? autoContrastPalette.mutedColor
       : effectiveIsDark
         ? "#a1a1aa"
-        : "#71717a",
+        : "#52525b",
+    "--muted-foreground": autoContrastPalette
+      ? autoContrastPalette.mutedColor
+      : shortPalette
+        ? shortPalette.readableMuted
+        : effectiveIsDark
+          ? "#a1a1aa"
+          : "#71717a",
     "--muted": effectiveIsDark ? "#1e293b" : "#f1f5f9",
     "--secondary": effectiveIsDark ? "#1e2535" : "#f8fafc",
     "--border": (store as any).accentColor || (effectiveIsDark ? "#334155" : "#e2e8f0"),
-    ...(store.brandColor ? { "--primary": store.brandColor } : {}),
-    "--primary-foreground": primaryTextColor,
-    ...(shortPalette
+    ...(autoContrastPalette
+      ? { "--primary": autoContrastPalette.primary }
+      : store.brandColor
+        ? { "--primary": store.brandColor }
+        : {}),
+    "--primary-foreground": autoContrastPalette
+      ? autoContrastPalette.primaryForeground
+      : primaryTextColor,
+    ...(autoContrastPalette
       ? {
-          "--price-color": shortPalette.readablePrice,
-          "--wa-outline-color": shortPalette.readableBrandOutline,
+          "--price-color": autoContrastPalette.priceColor,
+          "--wa-outline-color": autoContrastPalette.waOutlineColor,
         }
-      : {}),
+      : shortPalette
+        ? {
+            "--price-color": shortPalette.readablePrice,
+            "--wa-outline-color": shortPalette.readableBrandOutline,
+          }
+        : {}),
     ...(customBg ? { "--background": customBg } : { "--background": effectiveIsDark ? "#0c0a09" : "#ffffff" }),
     ...(effectiveCardBg ? { "--card": effectiveCardBg } : { "--card": effectiveIsDark ? "#1c1917" : "#ffffff" }),
     ...((store as any).borderRadius ? { "--radius": (store as any).borderRadius } : {}),
@@ -5236,7 +5278,7 @@ export function PublicCatalog({
                                       }}
                                       style={
                                         {
-                                          color: "var(--primary)",
+                                          color: autoContrastEnabled ? "var(--price-color, var(--primary))" : "var(--primary)",
                                           "--hover-bg":
                                             "color-mix(in srgb, var(--primary) 10%, transparent)",
                                         } as React.CSSProperties
@@ -5254,7 +5296,7 @@ export function PublicCatalog({
                                     }}
                                     style={
                                       {
-                                        color: "var(--primary)",
+                                        color: autoContrastEnabled ? "var(--price-color, var(--primary))" : "var(--primary)",
                                         "--hover-bg":
                                           "color-mix(in srgb, var(--primary) 10%, transparent)",
                                       } as React.CSSProperties
@@ -5337,7 +5379,12 @@ export function PublicCatalog({
                       </div>
                       <div className="flex items-center justify-between pt-2.5 mt-2 border-t border-border/40 gap-2">
                         <div className="flex flex-col text-left">
-                          <span className="font-extrabold text-sm text-[var(--primary)]">{formatPrice(p.price)}</span>
+                          <span
+                          className="font-extrabold text-sm text-[var(--primary)]"
+                          style={autoContrastEnabled ? { color: "var(--price-color, var(--primary))" } : undefined}
+                        >
+                          {formatPrice(p.price)}
+                        </span>
                           {p.isOnSale &&
                             p.originalPrice &&
                             p.price &&
@@ -5510,7 +5557,10 @@ export function PublicCatalog({
                       <div className="p-2.5 flex flex-col flex-1 gap-1.5" style={{ color: "var(--card-foreground)" }}>
                         <h3 style={{ color: "var(--card-foreground)" }} className="text-xs font-semibold line-clamp-2 flex-1">{p.name}</h3>
                         <div className="flex flex-col gap-0.5">
-                          <span className="text-sm font-black text-primary">
+                          <span
+                            className="text-sm font-black text-primary"
+                            style={autoContrastEnabled ? { color: "var(--price-color, var(--primary))" } : undefined}
+                          >
                             {formatPrice(p.price)}
                           </span>
                           <WholesaleHint product={p} store={store} className="self-start" />
@@ -6562,7 +6612,10 @@ export function PublicCatalog({
                               {/* Buy section */}
                               <div style={{ borderColor: "var(--border)" }} className="flex items-center justify-between pt-3 mt-3 border-t px-1">
                                 <div>
-                                  <span className="text-base font-black text-[var(--primary)]">
+                                  <span
+                                    className="text-base font-black text-[var(--primary)]"
+                                    style={autoContrastEnabled ? { color: "var(--price-color, var(--primary))" } : undefined}
+                                  >
                                     {formatPrice(p.price)}
                                   </span>
                                   {p.isOnSale &&
@@ -7509,7 +7562,10 @@ export function PublicCatalog({
                                     className="flex items-center justify-between pt-3 mt-3 border-t px-1 gap-1"
                                   >
                                     <div className="text-left min-w-0">
-                                      <span className="text-sm font-semibold font-sans text-[var(--primary)] whitespace-nowrap truncate block">
+                                      <span
+                                        className="text-sm font-semibold font-sans text-[var(--primary)] whitespace-nowrap truncate block"
+                                        style={autoContrastEnabled ? { color: "var(--price-color, var(--primary))" } : undefined}
+                                      >
                                         {formatPrice(p.price)}
                                       </span>
                                       {p.isOnSale &&
@@ -8368,7 +8424,7 @@ export function PublicCatalog({
                               >
                                 <div className="flex flex-col text-left mb-2">
                                   <span
-                                    style={{ color: "var(--primary)" }}
+                                    style={{ color: autoContrastEnabled ? "var(--price-color, var(--primary))" : "var(--primary)" }}
                                     className="text-base font-semibold font-sans whitespace-nowrap block"
                                   >
                                     {formatPrice(p.price)}
@@ -8393,11 +8449,19 @@ export function PublicCatalog({
                                     }}
                                     style={{
                                       borderColor:
-                                        store.niche === "floreria" ? undefined : "var(--primary)",
+                                        store.niche === "floreria"
+                                          ? undefined
+                                          : autoContrastEnabled
+                                            ? "var(--wa-outline-color, var(--primary))"
+                                            : "var(--primary)",
                                       backgroundColor:
                                         store.niche === "floreria" ? undefined : "transparent",
                                       color:
-                                        store.niche === "floreria" ? undefined : "var(--primary)",
+                                        store.niche === "floreria"
+                                          ? undefined
+                                          : autoContrastEnabled
+                                            ? "var(--wa-outline-color, var(--primary))"
+                                            : "var(--primary)",
                                     }}
                                     className={cn(
                                       "h-8 w-8 rounded-full transition-all duration-300 flex items-center justify-center shrink-0 shadow-xs active:scale-95 border",
@@ -8418,8 +8482,14 @@ export function PublicCatalog({
                                     }}
                                     style={{
                                       backgroundColor: "var(--primary)",
+                                      ...(autoContrastEnabled
+                                        ? { color: "var(--primary-foreground)" }
+                                        : {}),
                                     }}
-                                    className="flex-1 h-8 px-2.5 sm:px-4 rounded-full text-white hover:opacity-90 transition-all duration-300 flex items-center justify-center gap-0.5 sm:gap-1 text-[9px] sm:text-[10px] font-bold tracking-wider uppercase shadow-sm active:scale-95 font-sans"
+                                    className={cn(
+                                      "flex-1 h-8 px-2.5 sm:px-4 rounded-full hover:opacity-90 transition-all duration-300 flex items-center justify-center gap-0.5 sm:gap-1 text-[9px] sm:text-[10px] font-bold tracking-wider uppercase shadow-sm active:scale-95 font-sans",
+                                      !autoContrastEnabled && "text-white",
+                                    )}
                                   >
                                     <Plus className="h-3 w-3" />
                                     Añadir
@@ -9017,7 +9087,10 @@ export function PublicCatalog({
                         </h3>
                         <div className="flex items-center justify-between mt-1">
                           <div>
-                            <span className="text-sm font-black text-primary">
+                            <span
+                              className="text-sm font-black text-primary"
+                              style={autoContrastEnabled ? { color: "var(--price-color, var(--primary))" } : undefined}
+                            >
                               {formatPrice(p.price)}
                             </span>
                             {p.isOnSale &&
@@ -9179,6 +9252,11 @@ export function PublicCatalog({
                                 "text-xs sm:text-sm font-semibold tracking-tight",
                                 p.isOnSale ? "text-red-600" : "text-[var(--foreground)]",
                               )}
+                              style={
+                                autoContrastEnabled
+                                  ? { color: "var(--price-color, var(--foreground))" }
+                                  : undefined
+                              }
                             >
                               {formatPrice(p.price)}
                             </span>
@@ -9327,7 +9405,7 @@ export function PublicCatalog({
                             <div className="flex items-baseline gap-1.5">
                               <span
                                 className="text-base font-black text-primary"
-                                style={shortCatalogEnabled ? { color: "var(--price-color, var(--primary))" } : undefined}
+                                style={autoContrastEnabled || shortCatalogEnabled ? { color: "var(--price-color, var(--primary))" } : undefined}
                               >
                                 {formatPrice(p.price)}
                               </span>
@@ -9394,6 +9472,8 @@ export function PublicCatalog({
                 storeName={store.name}
                 brandColor={store.brandColor}
                 isDark={effectiveIsDark}
+                autoContrast={autoContrastEnabled}
+                pageBg={resolvedPageBg}
                 className={
                   shortContactStripeActive
                     ? isMockup

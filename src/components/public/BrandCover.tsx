@@ -2,6 +2,7 @@ import React from "react";
 import { Store } from "@/lib/types";
 import { getOptimizedImageUrl } from "@/lib/image-utils";
 import { shouldShowBrandCover, getEffectiveTagline, getBrandCoverStyles } from "@/lib/brand-cover";
+import { getAutoContrastCoverStyles, isStoreAutoContrastEnabled } from "@/lib/auto-contrast";
 import { cn } from "@/lib/utils";
 
 interface BrandCoverProps {
@@ -24,7 +25,9 @@ export const BrandCover: React.FC<BrandCoverProps> = ({
   }
 
   const tagline = getEffectiveTagline(store);
-  const styles = getBrandCoverStyles(store.brandColor, model, isDark);
+  const styles = isStoreAutoContrastEnabled(store)
+    ? getAutoContrastCoverStyles(store.brandColor, model, isDark)
+    : getBrandCoverStyles(store.brandColor, model, isDark);
   const initial = (store.name || "D").trim().charAt(0).toUpperCase();
 
   // Adaptaciones formales según el diseño oficial (RF-45.1)

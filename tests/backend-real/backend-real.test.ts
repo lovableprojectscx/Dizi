@@ -963,4 +963,78 @@ describe("Nivel 1 — Contrato contra Supabase local real (PostgREST + Auth + RP
       ]);
     }
   });
+
+  it("19. F77 auto_contrast: nace en false, RLS permite solo a la dueña, get_public_store la devuelve y pausa no cambia", async () => {
+    const sPaused = "s_zz_f77_pausa";
+    try {
+      // 1. La columna nace en false en tiendas sembradas
+      const initRow = await pg.query(
+        "SELECT auto_contrast FROM public.stores WHERE id = 's_zz_ci_a'",
+      );
+      expect(initRow.rows[0].auto_contrast).toBe(false);
+
+      const pubBefore = await anonClient.rpc("get_public_store", {
+        store_slug: "zz-ci-tienda-a",
+      });
+      expect(pubBefore.error).toBeNull();
+      expect(pubBefore.data.auto_contrast).toBe(false);
+
+      // 2. La dueña A puede activar auto_contrast en su propia tienda
+      const updOwn = await ownerAClient
+        .from("stores")
+        .update({ auto_contrast: true })
+        .eq("id", "s_zz_ci_a")
+        .select("id, auto_contrast");
+      expect(updOwn.error).toBeNull();
+      expect(updOwn.data?.[0]?.auto_contrast).toBe(true);
+
+      // 3. La dueña A NO puede cambiar auto_contrast de la tienda de B (RLS)
+      await ownerAClient
+        .from("stores")
+        .update({ auto_contrast: true })
+        .eq("id", "s_zz_ci_b");
+      const bRow = await pg.query(
+        "SELECT auto_contrast FROM public.stores WHERE id = 's_zz_ci_b'",
+      );
+      expect(bRow.rows[0].auto_contrast).toBe(false);
+
+      // 4. get_public_store devuelve auto_contrast = true para la tienda A
+      const pubAfter = await anonClient.rpc("get_public_store", {
+        store_slug: "zz-ci-tienda-a",
+      });
+      expect(pubAfter.error).toBeNull();
+      expect(pubAfter.data.auto_contrast).toBe(true);
+
+      // 5. Tienda en pausa conserva el payload reducido sin cambios (slug sin prefijo zz- porque store_access_state excluye zz-%)
+      await pg.query(
+        `INSERT INTO public.stores (id, slug, name, phone, country_code, country_iso, plan, subscription_status, plan_expires_at, owner_id, model, active, is_published, auto_contrast)
+         VALUES ($1, 'f77-pausa-ci', 'Tienda Pausa F77', '51999111299', '51', 'PE', 'pro', 'expired', now() - interval '10 days', $2, 'grid', true, true, true)`,
+        [sPaused, ownerAId],
+      );
+      await pg.query(
+        `INSERT INTO public.app_config (key, value) VALUES ('pausa_activa', 'true'::jsonb)
+         ON CONFLICT (key) DO UPDATE SET value = 'true'::jsonb`,
+      );
+      await pg.query(
+        `INSERT INTO public.app_config (key, value) VALUES ('pausa_desde', to_jsonb((now() - interval '30 days')::text))
+         ON CONFLICT (key) DO UPDATE SET value = to_jsonb((now() - interval '30 days')::text)`,
+      );
+
+      const pubPaused = await anonClient.rpc("get_public_store", {
+        store_slug: "f77-pausa-ci",
+      });
+      expect(pubPaused.error).toBeNull();
+      expect(pubPaused.data.paused).toBe(true);
+      expect(pubPaused.data.products).toEqual([]);
+      expect(pubPaused.data.total_products_count).toBe(0);
+      expect(pubPaused.data.auto_contrast).toBeUndefined();
+    } finally {
+      await pg.query("UPDATE public.stores SET auto_contrast = false WHERE id = 's_zz_ci_a'");
+      await pg.query("DELETE FROM public.stores WHERE id = $1", [sPaused]);
+      await pg.query(
+        `INSERT INTO public.app_config (key, value) VALUES ('pausa_activa', 'false'::jsonb)
+         ON CONFLICT (key) DO UPDATE SET value = 'false'::jsonb`,
+      );
+    }
+  });
 });

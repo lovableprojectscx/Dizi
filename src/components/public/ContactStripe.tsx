@@ -2,6 +2,7 @@ import React, { useEffect, useRef } from "react";
 import { WhatsAppIcon } from "@/components/icons/WhatsAppIcon";
 import { cn } from "@/lib/utils";
 import { getContactStripeStyles } from "@/lib/brand-cover";
+import { resolveAutoContrastPalette } from "@/lib/auto-contrast";
 
 interface ContactStripeProps {
   phone?: string | null;
@@ -9,6 +10,8 @@ interface ContactStripeProps {
   storeName?: string;
   brandColor?: string | null;
   isDark?: boolean;
+  autoContrast?: boolean;
+  pageBg?: string | null;
   className?: string;
   onVisibilityChange?: (visible: boolean) => void;
 }
@@ -19,6 +22,8 @@ export const ContactStripe: React.FC<ContactStripeProps> = ({
   storeName = "",
   brandColor,
   isDark = false,
+  autoContrast = false,
+  pageBg,
   className,
   onVisibilityChange,
 }) => {
@@ -57,7 +62,9 @@ export const ContactStripe: React.FC<ContactStripeProps> = ({
   );
   const waUrl = `https://wa.me/${fullPhone}?text=${message}`;
 
-  const styles = getContactStripeStyles(brandColor, isDark);
+  const styles = autoContrast
+    ? resolveAutoContrastPalette({ brandColor, pageBg, isDark }).contactStripe
+    : getContactStripeStyles(brandColor, isDark);
 
   return (
     <div
