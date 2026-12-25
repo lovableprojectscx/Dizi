@@ -66,15 +66,16 @@ export function classifyRegisterError(err: unknown): string {
     return REGISTER_ERROR_MESSAGES.rateLimit;
   }
 
-  if (
-    /stores_slug_key|stores_slug_lower_key|slug_reservado/i.test(raw) ||
-    code === "23505"
-  ) {
+  if (/stores_slug_key|stores_slug_lower_key|slug_reservado/i.test(raw)) {
     return REGISTER_ERROR_MESSAGES.slugTaken;
   }
 
   if (/categories_pkey/i.test(raw)) {
     return REGISTER_ERROR_MESSAGES.categoryConflict;
+  }
+
+  if (code === "23505") {
+    return REGISTER_ERROR_MESSAGES.slugTaken;
   }
 
   if (

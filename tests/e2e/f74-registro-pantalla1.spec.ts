@@ -35,11 +35,43 @@ interface MockOptions {
   inviteResult?: any[];
   inviteDelayMs?: number;
   inviteNetworkError?: boolean;
+  inviteActivateFail?: boolean;
   signUpRateLimit?: boolean;
+}
+
+function makeFakeSession() {
+  const header = Buffer.from(JSON.stringify({ alg: "HS256", typ: "JWT" })).toString("base64url");
+  const payload = Buffer.from(
+    JSON.stringify({
+      sub: "00000000-0000-0000-0000-000000000074",
+      email: "audit-f74@testdizi.com",
+      exp: 9999999999,
+      app_metadata: { role: "store_owner" },
+    }),
+  ).toString("base64url");
+  return {
+    access_token: `${header}.${payload}.mock-sig`,
+    token_type: "bearer",
+    expires_in: 3600000,
+    expires_at: 9999999999,
+    refresh_token: "pw-mock-refresh",
+    user: {
+      id: "00000000-0000-0000-0000-000000000074",
+      email: "audit-f74@testdizi.com",
+      aud: "authenticated",
+      role: "authenticated",
+      app_metadata: { role: "store_owner" },
+      user_metadata: { role: "store_owner", full_name: "Boutique F74" },
+    },
+  };
 }
 
 async function setupMocks(page: Page, options: MockOptions = {}) {
   const funnelSteps: string[] = [];
+  let initializeStoreCalls = 0;
+  let activateInviteCalls = 0;
+  const session = makeFakeSession();
+  const storesStore: any[] = [];
 
   await page.route("https://zkqzdwxjthjdjchimmds.supabase.co/**", async (route: Route) => {
     const req = route.request();
@@ -74,6 +106,72 @@ async function setupMocks(page: Page, options: MockOptions = {}) {
       return route.fulfill({ status: 200, contentType: "application/json", body: "true" });
     }
 
+    if (url.includes("/rest/v1/rpc/initialize_store")) {
+      initializeStoreCalls += 1;
+      const body = req.postDataJSON() || {};
+      storesStore.push({
+        id: body.p_id,
+        slug: body.p_slug,
+        name: body.p_name,
+        phone: body.p_phone,
+        country_code: body.p_country_code,
+        country_iso: body.p_country_iso || "PE",
+        plan: "pro",
+        subscription_status: "trial",
+        model: body.p_model,
+        niche: body.p_niche,
+        owner_id: body.p_owner_id,
+        active: true,
+        is_published: true,
+        onboarding_completed: true,
+        created_at: new Date().toISOString(),
+        whatsapp_clicks: 0,
+        views: 0,
+        categories: [{ id: body.p_category_id, store_id: body.p_id, name: "General" }],
+        products: [],
+      });
+      return route.fulfill({ status: 200, contentType: "application/json", body: "null" });
+    }
+
+    if (url.includes("/rest/v1/rpc/activate_subscription_with_invite")) {
+      activateInviteCalls += 1;
+      if (options.inviteActivateFail) {
+        return route.fulfill({
+          status: 400,
+          contentType: "application/json",
+          body: JSON.stringify({
+            code: "P0001",
+            message: "El enlace de invitación no es válido o ya fue utilizado.",
+          }),
+        });
+      }
+      const inv = options.inviteResult?.[0];
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(inv ? [inv] : []),
+      });
+    }
+
+    if (url.includes("/rest/v1/stores")) {
+      if (method === "PATCH") {
+        const body = req.postDataJSON() || {};
+        if (storesStore.length > 0) {
+          Object.assign(storesStore[storesStore.length - 1], body);
+        }
+        return route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify(storesStore),
+        });
+      }
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(storesStore),
+      });
+    }
+
     if (url.includes("/auth/v1/signup")) {
       if (options.signUpRateLimit) {
         return route.fulfill({
@@ -85,12 +183,37 @@ async function setupMocks(page: Page, options: MockOptions = {}) {
           }),
         });
       }
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(session),
+      });
+    }
+
+    if (url.includes("/auth/v1/token")) {
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(session),
+      });
+    }
+
+    if (url.includes("/auth/v1/user")) {
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(session.user),
+      });
     }
 
     return route.fulfill({ status: 200, contentType: "application/json", body: "[]" });
   });
 
-  return { funnelSteps };
+  return {
+    funnelSteps,
+    getInitializeStoreCalls: () => initializeStoreCalls,
+    getActivateInviteCalls: () => activateInviteCalls,
+  };
 }
 
 async function goToStep5(page: Page, name = "Boutique Rosita") {
@@ -515,5 +638,90 @@ test.describe("F74 · Primera pantalla del registro (Escenarios E1 a E15)", () =
       }
       await expect(page.getByTestId("step5-offer-box")).not.toContainText("Plan Semilla");
     }
+  });
+
+  test("E16 Invitación de Semilla → no llama a activate_subscription_with_invite, llega a pantalla 6 y dice 7 días", async ({
+    page,
+  }) => {
+    await mountProductionDomainProxy(page);
+    const tracker = await setupMocks(page, {
+      inviteResult: [
+        {
+          plan: "semilla",
+          duration_months: 1,
+          duration_unit: "months",
+          duration_value: 1,
+          custom_price: null,
+        },
+      ],
+    });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("https://dizi.idenza.site/register?invite=INV-SEMILLA-OLD", {
+      waitUntil: "networkidle",
+    });
+
+    // Pantalla 1: oferta estándar de 7 días, sin banner de invitación Semilla
+    await expect(page.getByTestId("active-invite-banner")).toHaveCount(0);
+    await expect(page.getByTestId("step1-offer-block")).toContainText(
+      "Prueba 7 días gratis, sin tarjeta",
+    );
+
+    await goToStep5(page, "Boutique Semilla");
+    await expect(page.getByTestId("step5-offer-box")).toContainText("7 días de Pro gratis");
+    await expect(page.getByTestId("step5-offer-box")).not.toContainText("Semilla");
+
+    await page.locator("#register-email").fill("semilla@testdizi.com");
+    await page.locator("#register-password").fill("clave123");
+    await page.locator("#acceptTerms").check();
+    await page.getByRole("button", { name: /crear mi catálogo/i }).click();
+
+    // Pantalla 6 alcanzada sin llamar a activate_subscription_with_invite y sin mostrar invitación Semilla
+    await expect(page.getByTestId("register-celebration-slide")).toBeVisible({ timeout: 10000 });
+    expect(tracker.getInitializeStoreCalls()).toBe(1);
+    expect(tracker.getActivateInviteCalls()).toBe(0);
+    await expect(page.getByTestId("celebration-invite-line")).toHaveCount(0);
+    await expect(page.getByTestId("active-invite-banner")).toHaveCount(0);
+  });
+
+  test("E17 Fallo al activar la invitación → llega a pantalla 6 con aviso correcto, sin 'No pudimos crear tu cuenta' y 1 sola tienda", async ({
+    page,
+  }) => {
+    await mountProductionDomainProxy(page);
+    const tracker = await setupMocks(page, {
+      inviteResult: [
+        {
+          plan: "pro",
+          duration_months: 3,
+          duration_unit: "months",
+          duration_value: 3,
+          custom_price: null,
+        },
+      ],
+      inviteActivateFail: true,
+    });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("https://dizi.idenza.site/register?invite=INV-PRO-FAIL", {
+      waitUntil: "networkidle",
+    });
+
+    await expect(page.getByTestId("active-invite-banner")).toContainText("Plan PRO por 3 meses");
+    await goToStep5(page, "Boutique Invite Fail");
+    await page.locator("#register-email").fill("invitefail@testdizi.com");
+    await page.locator("#register-password").fill("clave123");
+    await page.locator("#acceptTerms").check();
+    await page.getByRole("button", { name: /crear mi catálogo/i }).click();
+
+    // Llega a Pantalla 6, avisa correctamente, no dice "No pudimos crear tu cuenta", no muestra invitación activa y crea 1 sola tienda
+    await expect(page.getByTestId("register-celebration-slide")).toBeVisible({ timeout: 10000 });
+    await expect(
+      page.getByText(
+        "Tu tienda ya está creada, pero no pudimos aplicar tu invitación. Escríbenos por WhatsApp y lo arreglamos.",
+      ),
+    ).toBeVisible({ timeout: 5000 });
+    await expect(page.getByText(/No pudimos crear tu cuenta/i)).toHaveCount(0);
+    await expect(page.getByTestId("celebration-invite-line")).toHaveCount(0);
+    await expect(page.getByTestId("active-invite-banner")).toHaveCount(0);
+    expect(tracker.getInitializeStoreCalls()).toBe(1);
+    expect(tracker.getActivateInviteCalls()).toBe(1);
   });
 });

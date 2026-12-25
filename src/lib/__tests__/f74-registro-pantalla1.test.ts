@@ -218,6 +218,16 @@ describe("F74 · Oferta, invitación y clasificación de errores del registro", 
     expect(classifyRegisterError({ message: "categories_pkey" })).toBe(
       REGISTER_ERROR_MESSAGES.categoryConflict,
     );
+    // E18: categories_pkey con código 23505 devuelve su propio mensaje, no el de slug
+    expect(
+      classifyRegisterError({
+        code: "23505",
+        message: 'duplicate key value violates unique constraint "categories_pkey"',
+      }),
+    ).toBe(REGISTER_ERROR_MESSAGES.categoryConflict);
+    expect(classifyRegisterError({ code: "23505", message: "unique_violation" })).toBe(
+      REGISTER_ERROR_MESSAGES.slugTaken,
+    );
     expect(classifyRegisterError(new TypeError("Failed to fetch"))).toBe(
       REGISTER_ERROR_MESSAGES.network,
     );
@@ -240,5 +250,14 @@ describe("F74 · Oferta, invitación y clasificación de errores del registro", 
     expect(classified).toBe(REGISTER_ERROR_MESSAGES.generic);
     expect(classified.toLowerCase()).not.toContain("supabase");
     expect(classified).not.toContain("PostgREST");
+  });
+
+  it("E18 · categories_pkey con código 23505 devuelve su propio mensaje y no el de slug", () => {
+    expect(
+      classifyRegisterError({
+        code: "23505",
+        message: 'duplicate key value violates unique constraint "categories_pkey"',
+      }),
+    ).toBe(REGISTER_ERROR_MESSAGES.categoryConflict);
   });
 });

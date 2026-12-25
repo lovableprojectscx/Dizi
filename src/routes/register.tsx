@@ -244,6 +244,7 @@ function RegisterPage() {
     id: string;
     slug: string;
     plan: PlanId;
+    inviteApplied: boolean;
   } | null>(null);
 
   const rubroRefs = useRef<(HTMLButtonElement | null)[]>([]);
@@ -504,6 +505,7 @@ function RegisterPage() {
           id: "preview-store",
           slug: cleanSlug,
           plan: requestedPlan && requestedPlan !== "semilla" ? requestedPlan : plan,
+          inviteApplied: Boolean(effectiveInvitePlan),
         });
         setStep(6);
         return;
@@ -583,7 +585,7 @@ function RegisterPage() {
         phone: storePhone,
         countryCode: phoneCountryDial,
         countryIso: phoneCountryIso,
-        plan: invitePlan ?? "semilla",
+        plan: (effectiveInvitePlan ?? "semilla") as PlanId,
         requestedPlan: requestedPlan && requestedPlan !== "semilla" ? requestedPlan : undefined,
         termsAcceptedAt: nowIso,
         onboardingCompleted: true,
@@ -652,8 +654,22 @@ function RegisterPage() {
         }
       }
 
-      if (inviteToken && invitePlan) {
-        await markInviteUsed(inviteToken, newStoreId);
+      let inviteApplied = false;
+      if (inviteToken && effectiveInvitePlan) {
+        try {
+          await markInviteUsed(inviteToken, newStoreId);
+          inviteApplied = true;
+        } catch (inviteErr: any) {
+          console.error("Invite activation error after store creation:", {
+            code: inviteErr?.code,
+            status: inviteErr?.status ?? inviteErr?.statusCode,
+            message: inviteErr?.message,
+          });
+          toast.warning(
+            "Tu tienda ya está creada, pero no pudimos aplicar tu invitación. Escríbenos por WhatsApp y lo arreglamos.",
+            { duration: 8000 },
+          );
+        }
       }
 
       trackFunnelStep("creo_cuenta");
@@ -674,6 +690,7 @@ function RegisterPage() {
         id: newStoreId,
         slug: cleanSlug,
         plan: requestedPlan ?? plan,
+        inviteApplied,
       });
       setStep(6);
     } catch (err: any) {
@@ -743,7 +760,9 @@ function RegisterPage() {
       hintText={currentMeta.hint}
       onBack={step > 1 && step < 6 ? handleBack : undefined}
       isPreviewTestMode={previewTestMode}
-      showTrialBanner={isTrial && showTrialBanner}
+      showTrialBanner={
+        isTrial && showTrialBanner && !(step === 6 && !createdStoreData?.inviteApplied)
+      }
       onDismissTrialBanner={() => setShowTrialBanner(false)}
       trialBannerText={
         effectiveInvitePlan
@@ -751,7 +770,9 @@ function RegisterPage() {
           : undefined
       }
       inviteLoading={inviteLoading}
-      inviteBannerText={inviteBannerText}
+      inviteBannerText={
+        step === 6 && !createdStoreData?.inviteApplied ? null : inviteBannerText
+      }
       invalidInviteMessage={offerCopy.invalidInviteMessage}
       networkErrorInviteMessage={offerCopy.networkErrorInviteMessage}
       rightAction={
@@ -1171,8 +1192,8 @@ function RegisterPage() {
           phone={isPhoneValid ? storePhone : ""}
           countryCode={phoneCountryDial}
           countryIso={phoneCountryIso}
-          invitePlan={invitePlan}
-          inviteDurationText={inviteDurationText}
+          invitePlan={createdStoreData.inviteApplied ? effectiveInvitePlan : null}
+          inviteDurationText={createdStoreData.inviteApplied ? inviteDurationText : ""}
           onGoToFirstProduct={() => {
             if (previewTestMode) {
               toast.info("Modo prueba: en producción este botón abre la galería para elegir tus fotos.");

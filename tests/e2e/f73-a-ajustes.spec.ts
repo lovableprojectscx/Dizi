@@ -303,7 +303,11 @@ test.describe("F73-A Ajustes finales", () => {
       await page.goto("/register", { waitUntil: "domcontentloaded" });
       await page.getByLabel(/nombre de tu negocio/i).fill("Florería Test");
       await page.getByRole("button", { name: "Continuar" }).click();
+      await page.getByRole("radio", { name: /florería/i }).click();
       await expect(page.getByTestId("live-preview-compact")).toBeVisible({ timeout: 10000 });
+      await expect(page.locator('[data-testid="live-preview-compact"] .origin-top-left')).toBeVisible({
+        timeout: 10000,
+      });
       await page.waitForTimeout(150);
 
       const gap = await page.getByTestId("live-preview-compact").evaluate((el) => {
