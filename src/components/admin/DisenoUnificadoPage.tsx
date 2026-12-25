@@ -271,6 +271,34 @@ export function DisenoUnificadoPage() {
     store?.promoBarActionType || "none"
   );
   const [promoBarActionValue, setPromoBarActionValue] = useState<string>(store?.promoBarActionValue || "");
+  const [promoProductQuery, setPromoProductQuery] = useState<string>("");
+  const promoCategories = useMemo(
+    () =>
+      (store?.categories ?? []).map((c) => ({
+        id: c.id,
+        label: (c.name || "").split("|")[0].trim() || c.name,
+      })),
+    [store?.categories]
+  );
+  const promoVisibleProducts = useMemo(
+    () => (store?.products ?? []).filter((p) => p.visible !== false && !p.isSample),
+    [store?.products]
+  );
+  const filteredPromoProducts = useMemo(() => {
+    const q = promoProductQuery.trim().toLowerCase();
+    if (!q) return promoVisibleProducts;
+    return promoVisibleProducts.filter((p) => (p.name || "").toLowerCase().includes(q));
+  }, [promoVisibleProducts, promoProductQuery]);
+  const selectedPromoCategoryExists = useMemo(
+    () => !promoBarActionValue || promoCategories.some((c) => c.id === promoBarActionValue),
+    [promoBarActionValue, promoCategories]
+  );
+  const selectedPromoProduct = useMemo(
+    () => promoVisibleProducts.find((p) => p.id === promoBarActionValue) ?? null,
+    [promoBarActionValue, promoVisibleProducts]
+  );
+  const selectedPromoProductMissing =
+    promoBarActionType === "product" && Boolean(promoBarActionValue) && !selectedPromoProduct;
   const [promoBarBgColor, setPromoBarBgColor] = useState<string>(store?.promoBarBgColor || "");
   const [promoBarTextColor, setPromoBarTextColor] = useState<string>(store?.promoBarTextColor || "");
   const [promoBarIsMarquee, setPromoBarIsMarquee] = useState<boolean>(store?.promoBarIsMarquee || false);
@@ -843,7 +871,7 @@ export function DisenoUnificadoPage() {
             <div className="rounded-3xl border border-zinc-200/85 bg-white p-6 shadow-sm space-y-6 animate-in fade-in duration-200">
               <div>
                 <h3 className="font-extrabold text-base text-zinc-900">Catálogo de Estructuras</h3>
-                <p className="text-xs text-zinc-550 mt-0.5">
+                <p className="text-xs text-zinc-500 mt-0.5">
                   Todas las estructuras están disponibles para todos los planes. Selecciona el diseño que mejor organice tus productos.
                 </p>
               </div>
@@ -899,7 +927,7 @@ export function DisenoUnificadoPage() {
                           )}
                         </div>
 
-                        <p className="text-[11px] text-zinc-550 leading-relaxed mb-3">
+                        <p className="text-[11px] text-zinc-500 leading-relaxed mb-3">
                           {struct.description}
                         </p>
                       </div>
@@ -1264,7 +1292,7 @@ export function DisenoUnificadoPage() {
                   </div>
                   <div>
                     <h3 className="font-extrabold text-sm text-zinc-900">Presets de Tema</h3>
-                    <p className="text-[11px] text-zinc-550">
+                    <p className="text-[11px] text-zinc-500">
                       Carga una combinación cromática de arranque. Puedes personalizar cada atributo individualmente.
                     </p>
                   </div>
@@ -1492,7 +1520,7 @@ export function DisenoUnificadoPage() {
             <div className="rounded-3xl border border-zinc-200/85 bg-white p-6 shadow-sm space-y-6 animate-in fade-in duration-200">
               <div>
                 <h3 className="font-extrabold text-base text-zinc-900">Módulos & Funcionalidades del Catálogo</h3>
-                <p className="text-xs text-zinc-550 mt-0.5">
+                <p className="text-xs text-zinc-500 mt-0.5">
                   Haz clic en los botones de acción para gestionar cada función o desbloquear los módulos con un plan superior.
                 </p>
               </div>
@@ -1513,7 +1541,7 @@ export function DisenoUnificadoPage() {
                               Carrusel
                             </Badge>
                           </h4>
-                          <p className="text-[11px] text-zinc-550">
+                          <p className="text-[11px] text-zinc-500">
                             Carrusel con tus productos destacados u ofertas, arriba del catálogo.
                           </p>
                         </div>
@@ -1564,7 +1592,7 @@ export function DisenoUnificadoPage() {
                           {showDiscountPct ? "-20%" : "Oferta"}
                         </span>
                       </h4>
-                      <p className="text-[11px] text-zinc-550">
+                      <p className="text-[11px] text-zinc-500">
                         Cambia la etiqueta "Oferta" por el porcentaje exacto (ej. "-20%") en ofertas con al menos 5% de descuento.
                       </p>
                     </div>
@@ -1597,7 +1625,7 @@ export function DisenoUnificadoPage() {
                           </Badge>
                         )}
                       </h4>
-                      <p className="text-[11px] text-zinc-550">
+                      <p className="text-[11px] text-zinc-500">
                         Permite definir escalas de precios por volumen en tus productos y aplicar descuentos automáticos en el carrito.
                       </p>
                     </div>
@@ -1642,7 +1670,7 @@ export function DisenoUnificadoPage() {
                             </Badge>
                           )}
                         </h4>
-                        <p className="text-[11px] text-zinc-550">
+                        <p className="text-[11px] text-zinc-500">
                           Muestra un anuncio superior en el catálogo (Envío gratis, descuentos, avisos importantes).
                         </p>
                       </div>
@@ -1685,8 +1713,12 @@ export function DisenoUnificadoPage() {
                         <div className="space-y-1">
                           <label className="font-bold text-xs text-zinc-800">Acción al Hacer Clic</label>
                           <select
+                            data-testid="promo-bar-action-type"
                             value={promoBarActionType}
-                            onChange={(e) => setPromoBarActionType(e.target.value as any)}
+                            onChange={(e) => {
+                              setPromoBarActionType(e.target.value as any);
+                              setPromoProductQuery("");
+                            }}
                             className="w-full h-10 rounded-xl border border-input bg-white px-3 text-xs font-semibold"
                           >
                             <option value="none">Sin botón (Solo mensaje)</option>
@@ -1694,19 +1726,134 @@ export function DisenoUnificadoPage() {
                             <option value="url">Abrir Enlace Externo</option>
                             <option value="category">Ir a Categoría</option>
                             <option value="product">Ver Producto</option>
+                            {promoBarActionType === "coupon" && (
+                              <option value="coupon">Copiar Cupón</option>
+                            )}
                           </select>
                         </div>
 
-                        {promoBarActionType !== "none" && promoBarActionType !== "cart" && (
+                        {promoBarActionType === "category" && (
+                          <div className="space-y-1">
+                            <label className="font-bold text-xs text-zinc-800">Categoría de destino</label>
+                            <select
+                              data-testid="promo-bar-category-select"
+                              value={promoBarActionValue}
+                              onChange={(e) => setPromoBarActionValue(e.target.value)}
+                              className="w-full h-10 rounded-xl border border-input bg-white px-3 text-xs font-semibold"
+                            >
+                              <option value="">Elige una categoría…</option>
+                              {!selectedPromoCategoryExists && promoBarActionValue && (
+                                <option value={promoBarActionValue}>
+                                  Categoría guardada (ya no existe)
+                                </option>
+                              )}
+                              {promoCategories.map((cat) => (
+                                <option key={cat.id} value={cat.id}>
+                                  {cat.label}
+                                </option>
+                              ))}
+                            </select>
+                            {!selectedPromoCategoryExists && promoBarActionValue && (
+                              <p
+                                role="alert"
+                                data-testid="promo-bar-missing-notice"
+                                className="text-[11px] font-medium text-amber-700"
+                              >
+                                Esa categoría ya no existe. Elige otra.
+                              </p>
+                            )}
+                          </div>
+                        )}
+
+                        {promoBarActionType === "product" && (
+                          <div className="space-y-1.5 sm:col-span-2">
+                            <label className="font-bold text-xs text-zinc-800">Producto de destino</label>
+                            {selectedPromoProductMissing && (
+                              <p
+                                role="alert"
+                                data-testid="promo-bar-missing-notice"
+                                className="text-[11px] font-medium text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5"
+                              >
+                                Ese producto ya no existe. Elige otro.
+                              </p>
+                            )}
+                            {selectedPromoProduct && (
+                              <div
+                                data-testid="promo-bar-selected-product"
+                                className="flex items-center justify-between gap-2 rounded-xl border border-primary/30 bg-primary/5 px-3 py-2 text-xs"
+                              >
+                                <span className="font-semibold text-zinc-900 truncate">
+                                  Elegido: {selectedPromoProduct.name}
+                                </span>
+                                <Check className="h-3.5 w-3.5 text-primary shrink-0" aria-hidden="true" />
+                              </div>
+                            )}
+                            <div className="relative">
+                              <Search className="h-3.5 w-3.5 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                              <input
+                                type="search"
+                                data-testid="promo-bar-product-search"
+                                value={promoProductQuery}
+                                onChange={(e) => setPromoProductQuery(e.target.value)}
+                                placeholder="Buscar producto por nombre..."
+                                className="w-full h-10 rounded-xl border border-input bg-white pl-8 pr-3 text-xs font-medium"
+                              />
+                            </div>
+                            <div
+                              data-testid="promo-bar-product-list"
+                              className="max-h-48 overflow-y-auto rounded-xl border border-input bg-white divide-y divide-zinc-100"
+                            >
+                              {filteredPromoProducts.length === 0 ? (
+                                <p className="px-3 py-3 text-[11px] text-zinc-500 text-center">
+                                  {promoVisibleProducts.length === 0
+                                    ? "Aún no tienes productos visibles."
+                                    : "No encontramos productos con ese nombre."}
+                                </p>
+                              ) : (
+                                <>
+                                  {filteredPromoProducts.slice(0, 60).map((prod) => {
+                                    const isSelected = prod.id === promoBarActionValue;
+                                    return (
+                                      <button
+                                        key={prod.id}
+                                        type="button"
+                                        data-testid={`promo-bar-product-option-${prod.id}`}
+                                        onClick={() => setPromoBarActionValue(prod.id)}
+                                        className={cn(
+                                          "w-full min-h-[44px] px-3 py-2 text-left text-xs flex items-center justify-between gap-2 transition-colors cursor-pointer",
+                                          isSelected
+                                            ? "bg-primary/10 text-zinc-900 font-bold"
+                                            : "hover:bg-zinc-50 text-zinc-700 font-medium"
+                                        )}
+                                      >
+                                        <span className="truncate">{prod.name}</span>
+                                        {isSelected && (
+                                          <Check className="h-3.5 w-3.5 text-primary shrink-0" aria-hidden="true" />
+                                        )}
+                                      </button>
+                                    );
+                                  })}
+                                  {filteredPromoProducts.length > 60 && (
+                                    <p className="px-3 py-2 text-[11px] text-zinc-500 text-center bg-zinc-50">
+                                      Mostrando 60 de {filteredPromoProducts.length}. Escribe el nombre para filtrar.
+                                    </p>
+                                  )}
+                                </>
+                              )}
+                            </div>
+                          </div>
+                        )}
+
+                        {(promoBarActionType === "url" || promoBarActionType === "coupon") && (
                           <div className="space-y-1">
                             <label className="font-bold text-xs text-zinc-800">
-                              {promoBarActionType === "url" ? "URL del Enlace" : "ID o Valor"}
+                              {promoBarActionType === "url" ? "URL del Enlace" : "Código del Cupón"}
                             </label>
                             <input
                               type="text"
                               value={promoBarActionValue}
                               onChange={(e) => setPromoBarActionValue(e.target.value)}
-                              placeholder={promoBarActionType === "url" ? "https://..." : "Valor"}
+                              placeholder={promoBarActionType === "url" ? "https://..." : "Ej: VERANO10"}
                               className="w-full h-10 rounded-xl border border-input bg-white px-3 text-xs font-semibold"
                             />
                           </div>
@@ -1778,7 +1925,7 @@ export function DisenoUnificadoPage() {
                     </div>
                     <div>
                       <h4 className="font-bold text-xs text-zinc-900">Marca de Agua Dizi</h4>
-                      <p className="text-[11px] text-zinc-550">
+                      <p className="text-[11px] text-zinc-500">
                         {currentPlanLevel === 0
                           ? "Visible al pie en tu plan actual"
                           : (store?.showDiziBranding ?? false)
@@ -1853,7 +2000,7 @@ export function DisenoUnificadoPage() {
                                     : "Carrusel 5 Banners"}
                             </Badge>
                           </h4>
-                          <p className="text-[11px] text-zinc-550">
+                          <p className="text-[11px] text-zinc-500">
                             {maxAllowedBanners === 0
                               ? "Tu plan actual no incluye imágenes personalizadas en portada. Actualiza a Emprendedor (1 banner) o Pro/Ilimitado (hasta 5 en carrusel)."
                               : `Gestiona hasta ${maxAllowedBanners} banner(s) para la portada de tu catálogo. (${bannerList.length}/${maxAllowedBanners} subidos)`}
@@ -1973,7 +2120,7 @@ export function DisenoUnificadoPage() {
                     </div>
                     <div>
                       <h4 className="font-bold text-xs text-zinc-900">Buscador Inteligente</h4>
-                      <p className="text-[11px] text-zinc-550">Filtro en tiempo real para encontrar artículos al instante</p>
+                      <p className="text-[11px] text-zinc-500">Filtro en tiempo real para encontrar artículos al instante</p>
                     </div>
                   </div>
                   <div className="flex items-center gap-2 self-end sm:self-auto">
@@ -1994,7 +2141,7 @@ export function DisenoUnificadoPage() {
                     </div>
                     <div>
                       <h4 className="font-bold text-xs text-zinc-900">Exportar Catálogo en PDF</h4>
-                      <p className="text-[11px] text-zinc-550">Genera un PDF interactivo con enlaces hacia tu WhatsApp</p>
+                      <p className="text-[11px] text-zinc-500">Genera un PDF interactivo con enlaces hacia tu WhatsApp</p>
                     </div>
                   </div>
                   <div className="flex items-center gap-2 self-end sm:self-auto">
@@ -2020,7 +2167,7 @@ export function DisenoUnificadoPage() {
                     </div>
                     <div>
                       <h4 className="font-bold text-xs text-zinc-900">Estadísticas de Visitas</h4>
-                      <p className="text-[11px] text-zinc-550">Métricas de tráfico y clics en tiempo real</p>
+                      <p className="text-[11px] text-zinc-500">Métricas de tráfico y clics en tiempo real</p>
                     </div>
                   </div>
                   <div className="flex items-center gap-2 self-end sm:self-auto">

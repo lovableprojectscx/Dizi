@@ -386,8 +386,10 @@ test.describe("F55 · E2E & Capturas oficiales (Ajustes)", () => {
     await exportFullCanvas(page, "imagen-catalogo-4-prod-1080x1920.png");
     await exportFullCanvas(page, "imagen-catalogo-4-prod.png");
 
-    // Cambiar a Cuadrada (1080×1080)
-    await page.getByText("Cuadrada (1:1)").click();
+    // Cambiar a Cuadrada (1080×1080) abriendo el modal de edición de la tarjeta compacta (F67-3B)
+    await page.getByTestId("catalog-image-card").getByRole("button", { name: "Editar" }).click();
+    await expect(page.getByTestId("catalog-image-dialog")).toBeVisible();
+    await page.getByTestId("catalog-image-dialog").getByRole("button", { name: "Cuadrada" }).click();
     await page.waitForTimeout(1200);
     await exportFullCanvas(page, "imagen-catalogo-4-prod-1080x1080.png");
 
@@ -414,8 +416,10 @@ test.describe("F55 · E2E & Capturas oficiales (Ajustes)", () => {
     await exportFullCanvas(page, "imagen-catalogo-1-prod-1080x1920.png");
     await exportFullCanvas(page, "imagen-catalogo-1-prod.png");
 
-    // Cambiar a Cuadrada (1080×1080)
-    await page.getByText("Cuadrada (1:1)").click();
+    // Cambiar a Cuadrada (1080×1080) abriendo el modal de edición de la tarjeta compacta (F67-3B)
+    await page.getByTestId("catalog-image-card").getByRole("button", { name: "Editar" }).click();
+    await expect(page.getByTestId("catalog-image-dialog")).toBeVisible();
+    await page.getByTestId("catalog-image-dialog").getByRole("button", { name: "Cuadrada" }).click();
     await page.waitForTimeout(1200);
     await exportFullCanvas(page, "imagen-catalogo-1-prod-1080x1080.png");
 
@@ -451,8 +455,10 @@ test.describe("F55 · E2E & Capturas oficiales (Ajustes)", () => {
     await exportFullCanvas(page, "imagen-catalogo-2-prod-1080x1920.png");
     await exportFullCanvas(page, "imagen-catalogo-2-prod.png");
 
-    // Cambiar a Cuadrada (1080×1080)
-    await page.getByText("Cuadrada (1:1)").click();
+    // Cambiar a Cuadrada (1080×1080) abriendo el modal de edición de la tarjeta compacta (F67-3B)
+    await page.getByTestId("catalog-image-card").getByRole("button", { name: "Editar" }).click();
+    await expect(page.getByTestId("catalog-image-dialog")).toBeVisible();
+    await page.getByTestId("catalog-image-dialog").getByRole("button", { name: "Cuadrada" }).click();
     await page.waitForTimeout(1200);
     await exportFullCanvas(page, "imagen-catalogo-2-prod-1080x1080.png");
 
@@ -497,8 +503,10 @@ test.describe("F55 · E2E & Capturas oficiales (Ajustes)", () => {
     await exportFullCanvas(page, "imagen-catalogo-3-prod-1080x1920.png");
     await exportFullCanvas(page, "imagen-catalogo-3-prod.png");
 
-    // Cambiar a Cuadrada (1080×1080)
-    await page.getByText("Cuadrada (1:1)").click();
+    // Cambiar a Cuadrada (1080×1080) abriendo el modal de edición de la tarjeta compacta (F67-3B)
+    await page.getByTestId("catalog-image-card").getByRole("button", { name: "Editar" }).click();
+    await expect(page.getByTestId("catalog-image-dialog")).toBeVisible();
+    await page.getByTestId("catalog-image-dialog").getByRole("button", { name: "Cuadrada" }).click();
     await page.waitForTimeout(1200);
     await exportFullCanvas(page, "imagen-catalogo-3-prod-1080x1080.png");
   });
@@ -522,7 +530,10 @@ test.describe("F55 · E2E & Capturas oficiales (Ajustes)", () => {
     await exportFullCanvas(page, "imagen-catalogo-sin-sello.png");
 
     // Cuadrada sin sello (1080×1080)
-    await page.getByText("Cuadrada (1:1)").click();
+    await page.getByTestId("catalog-image-card").getByRole("button", { name: "Editar" }).click();
+    const editDialogNoSeal = page.getByTestId("catalog-image-dialog");
+    await expect(editDialogNoSeal).toBeVisible();
+    await editDialogNoSeal.getByRole("button", { name: "Cuadrada" }).click();
     await page.waitForTimeout(1200);
     await exportFullCanvas(page, "imagen-catalogo-sin-sello-1080x1080.png");
 
@@ -539,7 +550,10 @@ test.describe("F55 · E2E & Capturas oficiales (Ajustes)", () => {
     await exportFullCanvas(page, "imagen-catalogo-con-sello.png");
 
     // Cuadrada con sello (1080×1080)
-    await page.getByText("Cuadrada (1:1)").click();
+    await page.getByTestId("catalog-image-card").getByRole("button", { name: "Editar" }).click();
+    const editDialogSeal = page.getByTestId("catalog-image-dialog");
+    await expect(editDialogSeal).toBeVisible();
+    await editDialogSeal.getByRole("button", { name: "Cuadrada" }).click();
     await page.waitForTimeout(1200);
     await exportFullCanvas(page, "imagen-catalogo-con-sello-1080x1080.png");
   });
