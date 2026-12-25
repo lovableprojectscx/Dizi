@@ -177,7 +177,10 @@ async function setupAdminMocks(page: Page, opts: MockOpts = {}) {
         ]),
       });
     }
-    if (url.includes("/rest/v1/rpc/check_slug_available")) {
+    if (
+      url.includes("/rest/v1/rpc/check_slug_available") ||
+      url.includes("/rest/v1/rpc/check_store_slug_available")
+    ) {
       if (opts.slugCheckMode === "error") {
         return route.fulfill({
           status: 500,

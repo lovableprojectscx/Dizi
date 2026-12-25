@@ -666,4 +666,301 @@ describe("Nivel 1 — Contrato contra Supabase local real (PostgREST + Auth + RP
     );
     expect(afterDaily.rows[0].visits).toBe(beforeDaily.rows[0].visits + 1);
   });
+
+  // ───────────────────────────────────────────────────────────────────────────
+  // F76 · Cambiar el link de la tienda sin perder clientes
+  // ───────────────────────────────────────────────────────────────────────────
+
+  it("14. F76 E5/E6/E7/E11: historial de enlaces, reserva a otros, volver sin bucle, cadena A→B→C y mayúsculas", async () => {
+    const storeId = "s_zz_ci_f76_chain";
+    const catId = "cat_zz_ci_f76_chain";
+    await pg.query("DELETE FROM public.stores WHERE id = $1", [storeId]);
+    await pg.query(
+      `INSERT INTO public.stores (id, slug, name, phone, country_code, country_iso, plan, owner_id, model, active, is_published)
+       VALUES ($1, 'zz-f76-a', 'Tienda F76 Cadena', '51999111222', '51', 'PE', 'pro', $2, 'grid', true, true)`,
+      [storeId, ownerAId],
+    );
+    await pg.query(
+      `INSERT INTO public.categories (id, store_id, name) VALUES ($1, $2, 'General')`,
+      [catId, storeId],
+    );
+
+    try {
+      // A → B
+      const updAB = await ownerAClient
+        .from("stores")
+        .update({ slug: "zz-f76-b" })
+        .eq("id", storeId);
+      expect(updAB.error).toBeNull();
+
+      // E5: Otra tienda (registro / Owner B) no puede tomar 'zz-f76-a'
+      const availReg = await anonClient.rpc("check_slug_available", { p_slug: "zz-f76-a" });
+      expect(availReg.error).toBeNull();
+      expect(availReg.data).toBe(false);
+
+      const availOther = await ownerBClient.rpc("check_store_slug_available", {
+        p_store_id: "s_zz_ci_b",
+        p_slug: "zz-f76-a",
+      });
+      expect(availOther.error).toBeNull();
+      expect(availOther.data).toBe(false);
+
+      const stealUpd = await ownerBClient
+        .from("stores")
+        .update({ slug: "zz-f76-a" })
+        .eq("id", "s_zz_ci_b");
+      expect(stealUpd.error).toBeTruthy();
+      expect(stealUpd.error?.code).toBe("23505");
+      expect(stealUpd.error?.message).toContain("slug_reservado");
+
+      // E11: Mayúsculas en enlace anterior
+      const availUpper = await anonClient.rpc("check_slug_available", { p_slug: "ZZ-F76-A" });
+      expect(availUpper.data).toBe(false);
+      const resolveUpper = await anonClient.rpc("resolve_store_slug", { p_slug: "ZZ-F76-A" });
+      expect(resolveUpper.error).toBeNull();
+      expect(resolveUpper.data).toBe("zz-f76-b");
+
+      // E7: B → C: A y B abren C
+      const updBC = await ownerAClient
+        .from("stores")
+        .update({ slug: "zz-f76-c" })
+        .eq("id", storeId);
+      expect(updBC.error).toBeNull();
+
+      const resA = await anonClient.rpc("resolve_store_slug", { p_slug: "zz-f76-a" });
+      const resB = await anonClient.rpc("resolve_store_slug", { p_slug: "zz-f76-b" });
+      expect(resA.data).toBe("zz-f76-c");
+      expect(resB.data).toBe("zz-f76-c");
+
+      // E6: Dueña vuelve a 'zz-f76-a' → permitido, sin bucle
+      const availSelf = await ownerAClient.rpc("check_store_slug_available", {
+        p_store_id: storeId,
+        p_slug: "zz-f76-a",
+      });
+      expect(availSelf.error).toBeNull();
+      expect(availSelf.data).toBe(true);
+
+      const updCA = await ownerAClient
+        .from("stores")
+        .update({ slug: "zz-f76-a" })
+        .eq("id", storeId);
+      expect(updCA.error).toBeNull();
+
+      const resAAfter = await anonClient.rpc("resolve_store_slug", { p_slug: "zz-f76-a" });
+      const resCAfter = await anonClient.rpc("resolve_store_slug", { p_slug: "zz-f76-c" });
+      expect(resAAfter.data).toBeNull();
+      expect(resCAfter.data).toBe("zz-f76-a");
+    } finally {
+      await pg.query("DELETE FROM public.stores WHERE id = $1", [storeId]);
+    }
+  });
+
+  it("15. F76 E9: tienda en pausa sigue resolviendo enlace anterior hacia su slug actual", async () => {
+    const storeId = "s_zz_ci_f76_pausa";
+    await pg.query("DELETE FROM public.stores WHERE id = $1", [storeId]);
+    await pg.query(
+      `INSERT INTO public.stores (id, slug, name, phone, country_code, country_iso, plan, subscription_status, plan_expires_at, owner_id, model, active, is_published)
+       VALUES ($1, 'zz-f76-pausa-v', 'Tienda Pausa F76', '51999111223', '51', 'PE', 'pro', 'trial', now() - interval '20 days', $2, 'grid', true, true)`,
+      [storeId, ownerAId],
+    );
+
+    try {
+      const upd = await ownerAClient
+        .from("stores")
+        .update({ slug: "zz-f76-pausa-n" })
+        .eq("id", storeId);
+      expect(upd.error).toBeNull();
+
+      const resolved = await anonClient.rpc("resolve_store_slug", { p_slug: "zz-f76-pausa-v" });
+      expect(resolved.error).toBeNull();
+      expect(resolved.data).toBe("zz-f76-pausa-n");
+    } finally {
+      await pg.query("DELETE FROM public.stores WHERE id = $1", [storeId]);
+    }
+  });
+
+  it("16. F76 permisos, cascada (RF-76.6), freno de 3 cambios/24h y enlace de 2 letras", async () => {
+    const storeId = "s_zz_ci_f76_lim";
+    await pg.query("DELETE FROM public.stores WHERE id = $1", [storeId]);
+    // Insertar directo con slug de 2 letras simulando tienda preexistente en producción
+    await pg.query("ALTER TABLE public.stores DISABLE TRIGGER trg_store_slug_change");
+    try {
+      await pg.query(
+        `INSERT INTO public.stores (id, slug, name, phone, country_code, country_iso, plan, owner_id, model, active, is_published)
+         VALUES ($1, 'na', 'Tienda 2 Letras', '51999111224', '51', 'PE', 'pro', $2, 'grid', true, true)`,
+        [storeId, ownerAId],
+      );
+    } finally {
+      await pg.query("ALTER TABLE public.stores ENABLE TRIGGER trg_store_slug_change");
+    }
+
+    try {
+      // Permisos: ni anon ni authenticated pueden leer/escribir store_slug_history directamente
+      const anonSel = await anonClient.from("store_slug_history").select("*");
+      expect(anonSel.error).toBeTruthy();
+      const ownerSel = await ownerAClient.from("store_slug_history").select("*");
+      expect(ownerSel.error).toBeTruthy();
+
+      // Cambio 1 (desde enlace de 2 letras 'na' -> 'zz-f76-c1') debe funcionar sin error de CHECK
+      const c1 = await ownerAClient.from("stores").update({ slug: "zz-f76-c1" }).eq("id", storeId);
+      expect(c1.error).toBeNull();
+      const res2 = await anonClient.rpc("resolve_store_slug", { p_slug: "na" });
+      expect(res2.data).toBe("zz-f76-c1");
+
+      // Cambios 2 y 3 permitidos
+      const c2 = await ownerAClient.from("stores").update({ slug: "zz-f76-c2" }).eq("id", storeId);
+      expect(c2.error).toBeNull();
+      const c3 = await ownerAClient.from("stores").update({ slug: "zz-f76-c3" }).eq("id", storeId);
+      expect(c3.error).toBeNull();
+
+      // Cambio 4 en 24h bloqueado por slug_demasiados_cambios
+      const c4 = await ownerAClient.from("stores").update({ slug: "zz-f76-c4" }).eq("id", storeId);
+      expect(c4.error).toBeTruthy();
+      expect(c4.error?.code).toBe("P0001");
+      expect(c4.error?.message).toContain("slug_demasiados_cambios");
+
+      // Cascada: al borrar la tienda se borran sus filas en store_slug_history
+      await pg.query("DELETE FROM public.stores WHERE id = $1", [storeId]);
+      const histAfter = await pg.query(
+        "SELECT count(*)::int AS cnt FROM public.store_slug_history WHERE store_id = $1",
+        [storeId],
+      );
+      expect(histAfter.rows[0].cnt).toBe(0);
+    } finally {
+      await pg.query("DELETE FROM public.stores WHERE id = $1", [storeId]);
+    }
+  });
+
+  it("17. F76 concurrencia (dos tiendas a la vez), liberar URL desde super y premio de referido tras cambio", async () => {
+    const superEmail = "zz-ci-super-f76@testdizi.com";
+    let superId = "";
+    const { data: createdSuper, error: createSuperErr } =
+      await adminClient.auth.admin.createUser({
+        email: superEmail,
+        password: pass,
+        email_confirm: true,
+        app_metadata: { role: "super_admin" },
+      });
+    if (!createSuperErr && createdSuper.user) {
+      superId = createdSuper.user.id;
+    } else {
+      const { data: listed } = await adminClient.auth.admin.listUsers();
+      const found = listed?.users.find((u) => u.email === superEmail);
+      if (!found) throw createSuperErr ?? new Error("No se pudo crear super_admin CI");
+      superId = found.id;
+      await adminClient.auth.admin.updateUserById(superId, {
+        app_metadata: { role: "super_admin" },
+      });
+    }
+
+    const superClient = createClient(API_URL, ANON_KEY, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+    const signInSuper = await superClient.auth.signInWithPassword({
+      email: superEmail,
+      password: pass,
+    });
+    expect(signInSuper.error).toBeNull();
+
+    const sRace1 = "s_zz_ci_f76_r1";
+    const sRace2 = "s_zz_ci_f76_r2";
+    const sLib = "s_zz_ci_f76_lib";
+    const sRefSrc = "s_zz_ci_f76_refsrc";
+    const sRefDst1 = "s_zz_ci_f76_refdst1";
+    const sRefDst2 = "s_zz_ci_f76_refdst2";
+
+    await pg.query("DELETE FROM public.stores WHERE id = ANY($1)", [
+      [sRace1, sRace2, sLib, sRefSrc, sRefDst1, sRefDst2],
+    ]);
+
+    await pg.query(
+      `INSERT INTO public.stores (id, slug, name, phone, country_code, country_iso, plan, subscription_status, plan_expires_at, owner_id, model, active, is_published)
+       VALUES
+         ($1, 'zz-f76-r1', 'Race 1', '51999111231', '51', 'PE', 'pro', 'active', now() + interval '10 days', $6, 'grid', true, true),
+         ($2, 'zz-f76-r2', 'Race 2', '51999111232', '51', 'PE', 'pro', 'active', now() + interval '10 days', $7, 'grid', true, true),
+         ($3, 'zz-f76-liberar', 'Liberar URL', '51999111233', '51', 'PE', 'pro', 'active', now() + interval '10 days', $6, 'grid', true, true),
+         ($4, 'zz-f76-referente', 'Referente', '51999111234', '51', 'PE', 'pro', 'active', now() + interval '10 days', $6, 'grid', true, true),
+         ($5, 'zz-f76-referido-1', 'Referido 1', '51999111235', '51', 'PE', 'pro', 'trial', now() + interval '7 days', $7, 'grid', true, true)`,
+      [sRace1, sRace2, sLib, sRefSrc, sRefDst1, ownerAId, ownerBId],
+    );
+
+    try {
+      // (a) Dos tiendas intentando tomar el mismo enlace a la vez: 1 gana y 1 falla con 23505
+      const [r1, r2] = await Promise.all([
+        ownerAClient.from("stores").update({ slug: "zz-f76-carrera" }).eq("id", sRace1),
+        ownerBClient.from("stores").update({ slug: "zz-f76-carrera" }).eq("id", sRace2),
+      ]);
+      const errors = [r1.error, r2.error].filter(Boolean);
+      expect(errors).toHaveLength(1);
+      expect(errors[0]?.code).toBe("23505");
+
+      // (b) Super: "Pausar y liberar URL" (active=false + cambio de slug) deja el enlace libre
+      const libRes = await superClient
+        .from("stores")
+        .update({ active: false, slug: "zz-f76-liberar-inactivo-ab12" })
+        .eq("id", sLib);
+      expect(libRes.error).toBeNull();
+
+      const availAfterLib = await anonClient.rpc("check_slug_available", {
+        p_slug: "zz-f76-liberar",
+      });
+      expect(availAfterLib.data).toBe(true);
+
+      // (c) Premio de referido después de cambiar el enlace
+      await pg.query(
+        "UPDATE public.stores SET referred_by = 'zz-f76-referente' WHERE id = $1",
+        [sRefDst1],
+      );
+
+      // Referente cambia su enlace
+      const updRef = await ownerAClient
+        .from("stores")
+        .update({ slug: "zz-f76-referente-nuevo" })
+        .eq("id", sRefSrc);
+      expect(updRef.error).toBeNull();
+
+      // El referido existente se actualizó al nuevo enlace
+      const dst1Row = await pg.query("SELECT referred_by FROM public.stores WHERE id = $1", [
+        sRefDst1,
+      ]);
+      expect(dst1Row.rows[0].referred_by).toBe("zz-f76-referente-nuevo");
+
+      // Un referido nuevo que llega con ?ref=zz-f76-referente (enlace viejo) se normaliza al nuevo
+      await pg.query(
+        `INSERT INTO public.stores (id, slug, name, phone, country_code, country_iso, plan, referred_by, owner_id, model, active, is_published)
+         VALUES ($1, 'zz-f76-referido-2', 'Referido 2', '51999111236', '51', 'PE', 'pro', 'zz-f76-referente', $2, 'grid', true, true)`,
+        [sRefDst2, ownerBId],
+      );
+      const dst2Row = await pg.query("SELECT referred_by FROM public.stores WHERE id = $1", [
+        sRefDst2,
+      ]);
+      expect(dst2Row.rows[0].referred_by).toBe("zz-f76-referente-nuevo");
+
+      // Ejecutar process_referral_reward y verificar que el referente recibe +30 días
+      const beforeExp = await pg.query(
+        "SELECT plan_expires_at FROM public.stores WHERE id = $1",
+        [sRefSrc],
+      );
+      const rewardRes = await superClient.rpc("process_referral_reward", {
+        p_referred_store_id: sRefDst1,
+        p_referred_plan: "pro",
+        p_referred_price: 39.9,
+      });
+      expect(rewardRes.error).toBeNull();
+
+      const afterExp = await pg.query(
+        "SELECT plan_expires_at FROM public.stores WHERE id = $1",
+        [sRefSrc],
+      );
+      const diffDays =
+        (new Date(afterExp.rows[0].plan_expires_at).getTime() -
+          new Date(beforeExp.rows[0].plan_expires_at).getTime()) /
+        (1000 * 60 * 60 * 24);
+      expect(diffDays).toBeGreaterThanOrEqual(29);
+    } finally {
+      await pg.query("DELETE FROM public.stores WHERE id = ANY($1)", [
+        [sRace1, sRace2, sLib, sRefSrc, sRefDst1, sRefDst2],
+      ]);
+    }
+  });
 });
