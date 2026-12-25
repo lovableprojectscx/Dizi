@@ -3628,7 +3628,11 @@ export function PublicCatalog({
           className="sticky top-0 z-50 w-full flex items-center justify-between px-4 py-2 border-b backdrop-blur-md transition-all duration-300 shadow-sm"
           style={{
             backgroundColor: store.promoBarBgColor || "var(--primary)",
-            color: store.promoBarTextColor || "#ffffff",
+            color:
+              store.promoBarTextColor ||
+              (autoContrastEnabled && !store.promoBarBgColor
+                ? "var(--primary-foreground)"
+                : "#ffffff"),
             borderColor: "rgba(0,0,0,0.08)",
           }}
         >
@@ -3784,8 +3788,13 @@ export function PublicCatalog({
                 <img
                   src={getOptimizedImageUrl(store.logo, 200)}
                   alt={store.name}
-                  className="h-8 w-8 object-cover shrink-0"
-                  style={{ borderRadius: cfg.imgRounded }}
+                  className={cn(
+                    "h-8 w-8 object-cover shrink-0",
+                    autoContrastEnabled && finalIsDark && "bg-white p-0.5 rounded-lg",
+                  )}
+                  style={{
+                    borderRadius: autoContrastEnabled && finalIsDark ? "0.5rem" : cfg.imgRounded,
+                  }}
                 />
               ) : (
                 <div

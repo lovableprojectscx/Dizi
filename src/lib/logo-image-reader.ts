@@ -5,11 +5,38 @@
  * Nunca se importa en el catálogo público.
  *
  * - Acepta únicamente `data:image/...`, URLs de Supabase Storage y URLs de Bunny CDN.
+ * - Para URLs remotas (Bunny CDN / Supabase Storage) usa `fetch(..., { mode: "cors", cache: "no-store" })`
+ *   → Blob → Object URL, evitando que una respuesta cacheada previamente sin CORS contamine el canvas
+ *   (permitido por la CSP `connect-src` e `img-src blob:` en `public/_headers` y `vercel.json`).
  * - Timeout de 5 segundos por defecto.
- * - Cualquier error (red, CORS, timeout, imagen corrupta, sin canvas) devuelve `null`, nunca lanza.
+ * - Devuelve un resultado discriminado explícito (`status: "ok" | "monochrome" | "error"`),
+ *   nunca `null` y nunca lanza excepciones. Así el llamador nunca confunde "no se pudo leer"
+ *   con "logo sin color" y nunca pasa vacío a `buildLogoPalettes` por error.
  */
 
 import type { LogoColorAnalysis } from "./logo-colors";
+
+export type LogoImageReadErrorReason =
+  | "unsupported_env"
+  | "invalid_source"
+  | "fetch_failed"
+  | "timeout"
+  | "decode_failed"
+  | "canvas_unavailable";
+
+export type LogoImageReadResult =
+  | {
+      status: "ok";
+      analysis: LogoColorAnalysis;
+    }
+  | {
+      status: "monochrome";
+      analysis: LogoColorAnalysis;
+    }
+  | {
+      status: "error";
+      reason: LogoImageReadErrorReason;
+    };
 
 const MAX_READ_DIMENSION = 128;
 const DEFAULT_TIMEOUT_MS = 5000;
@@ -47,30 +74,48 @@ export function isAllowedLogoSource(src: string | null | undefined): boolean {
 /**
  * Carga una imagen de logo permitida, extrae sus píxeles a máximo 128×128 px
  * y ejecuta `extractLogoColorsFromPixels` de forma diferida.
- * Ante cualquier fallo devuelve `null` ("sin resultado"), sin lanzar excepciones.
+ * Nunca devuelve `null` ni lanza excepciones: siempre distingue `"ok"`, `"monochrome"` y `"error"`.
  */
 export async function readLogoImageColors(
   src: string | null | undefined,
   options?: { timeoutMs?: number },
-): Promise<LogoColorAnalysis | null> {
+): Promise<LogoImageReadResult> {
   if (typeof window === "undefined" || typeof document === "undefined") {
-    return null;
+    return { status: "error", reason: "unsupported_env" };
   }
   if (!isAllowedLogoSource(src)) {
-    return null;
+    return { status: "error", reason: "invalid_source" };
   }
 
   const trimmed = src!.trim();
   const timeoutMs = options?.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const isDataUrl = trimmed.startsWith("data:");
 
-  try {
-    const img = await loadImageWithTimeout(trimmed, isDataUrl, timeoutMs);
-    if (!img) return null;
+  let objectUrlToRevoke: string | null = null;
 
+  try {
+    let imageSrc = trimmed;
+
+    if (!isDataUrl) {
+      const fetched = await fetchBlobWithTimeout(trimmed, timeoutMs);
+      if (fetched.status === "error") {
+        return fetched;
+      }
+      objectUrlToRevoke = URL.createObjectURL(fetched.blob);
+      imageSrc = objectUrlToRevoke;
+    }
+
+    const imgResult = await loadImageWithTimeout(imageSrc, timeoutMs);
+    if (imgResult.status === "error") {
+      return imgResult;
+    }
+
+    const img = imgResult.img;
     const naturalW = img.naturalWidth || img.width;
     const naturalH = img.naturalHeight || img.height;
-    if (!naturalW || !naturalH) return null;
+    if (!naturalW || !naturalH) {
+      return { status: "error", reason: "decode_failed" };
+    }
 
     const scale =
       Math.max(naturalW, naturalH) > MAX_READ_DIMENSION
@@ -83,7 +128,9 @@ export async function readLogoImageColors(
     canvas.width = w;
     canvas.height = h;
     const ctx = canvas.getContext("2d", { willReadFrequently: true });
-    if (!ctx) return null;
+    if (!ctx) {
+      return { status: "error", reason: "canvas_unavailable" };
+    }
 
     ctx.drawImage(img, 0, 0, w, h);
     const imageData = ctx.getImageData(0, 0, w, h);
@@ -93,22 +140,74 @@ export async function readLogoImageColors(
     canvas.height = 0;
 
     const { extractLogoColorsFromPixels } = await import("./logo-colors");
-    return extractLogoColorsFromPixels(imageData.data, w, h);
+    const analysis = extractLogoColorsFromPixels(imageData.data, w, h);
+
+    if (analysis.isMonochrome || analysis.colors.length === 0) {
+      return { status: "monochrome", analysis };
+    }
+
+    return { status: "ok", analysis };
   } catch {
-    return null;
+    return { status: "error", reason: "decode_failed" };
+  } finally {
+    if (objectUrlToRevoke) {
+      try {
+        URL.revokeObjectURL(objectUrlToRevoke);
+      } catch {
+        // Ignorar
+      }
+    }
+  }
+}
+
+async function fetchBlobWithTimeout(
+  url: string,
+  timeoutMs: number,
+): Promise<{ status: "ok"; blob: Blob } | { status: "error"; reason: "fetch_failed" | "timeout" }> {
+  const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+  let timedOut = false;
+  const timer = window.setTimeout(() => {
+    timedOut = true;
+    controller?.abort();
+  }, timeoutMs);
+
+  try {
+    const res = await fetch(url, {
+      mode: "cors",
+      cache: "no-store",
+      credentials: "omit",
+      signal: controller?.signal,
+    });
+    if (!res.ok) {
+      return { status: "error", reason: "fetch_failed" };
+    }
+    const blob = await res.blob();
+    if (!blob || blob.size === 0) {
+      return { status: "error", reason: "fetch_failed" };
+    }
+    return { status: "ok", blob };
+  } catch {
+    return { status: "error", reason: timedOut ? "timeout" : "fetch_failed" };
+  } finally {
+    window.clearTimeout(timer);
   }
 }
 
 function loadImageWithTimeout(
   src: string,
-  isDataUrl: boolean,
   timeoutMs: number,
-): Promise<HTMLImageElement | null> {
+): Promise<
+  { status: "ok"; img: HTMLImageElement } | { status: "error"; reason: "decode_failed" | "timeout" }
+> {
   return new Promise((resolve) => {
     const img = new Image();
     let settled = false;
 
-    const finish = (result: HTMLImageElement | null) => {
+    const finish = (
+      result:
+        | { status: "ok"; img: HTMLImageElement }
+        | { status: "error"; reason: "decode_failed" | "timeout" },
+    ) => {
       if (settled) return;
       settled = true;
       window.clearTimeout(timer);
@@ -123,15 +222,12 @@ function loadImageWithTimeout(
       } catch {
         // Ignorar
       }
-      finish(null);
+      finish({ status: "error", reason: "timeout" });
     }, timeoutMs);
 
-    if (!isDataUrl) {
-      img.crossOrigin = "anonymous";
-    }
     img.decoding = "async";
-    img.onload = () => finish(img);
-    img.onerror = () => finish(null);
+    img.onload = () => finish({ status: "ok", img });
+    img.onerror = () => finish({ status: "error", reason: "decode_failed" });
     img.src = src;
   });
 }

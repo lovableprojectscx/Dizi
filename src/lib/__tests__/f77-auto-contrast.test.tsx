@@ -216,6 +216,73 @@ describe("F77 Parte 1 — Contraste automático (13 marcas × 3 opciones)", () =
     expect(vars["--price-color"]).toBe(expected.priceColor);
     expect(vars["--primary-foreground"]).toBe(expected.primaryForeground);
   });
+
+  it("Item 5 y 6: placa blanca en logo en Oscuro y texto del cintillo solo cuando auto_contrast === true", () => {
+    // 1) PublicCatalog barra superior + cintillo con auto_contrast: true en Oscuro
+    const storeDarkAuto = makeStoreForDesign("grid", {
+      logo: "/images/sin-foto.svg",
+      brandColor: "#d9a817",
+      bgColor: "#0b0b0e",
+      cardBg: "#17171c",
+      textColor: "#f4f4f5",
+      isDark: true,
+      autoContrast: true,
+      promoBarEnabled: true,
+      promoBarText: "Envío gratis hoy",
+    });
+    const htmlDarkAuto = renderToStaticMarkup(
+      <PublicCatalog store={storeDarkAuto} mode="catalog" isMockup={true} />,
+    );
+    expect(htmlDarkAuto).toContain("bg-white p-0.5 rounded-lg");
+    expect(htmlDarkAuto).toContain("color:var(--primary-foreground)");
+
+    // 2) Misma tienda con auto_contrast: false → sin placa blanca y cintillo mantiene #ffffff
+    const storeDarkLegacy = makeStoreForDesign("grid", {
+      logo: "/images/sin-foto.svg",
+      brandColor: "#d9a817",
+      bgColor: "#0b0b0e",
+      cardBg: "#17171c",
+      textColor: "#f4f4f5",
+      isDark: true,
+      autoContrast: false,
+      promoBarEnabled: true,
+      promoBarText: "Envío gratis hoy",
+    });
+    const htmlDarkLegacy = renderToStaticMarkup(
+      <PublicCatalog store={storeDarkLegacy} mode="catalog" isMockup={true} />,
+    );
+    expect(htmlDarkLegacy).not.toContain("bg-white p-0.5 rounded-lg");
+    expect(htmlDarkLegacy).toContain("color:#ffffff");
+
+    // 3) ProfileHeader con auto_contrast: true en Oscuro → bg-white; false → bg-card
+    const perfilDarkAuto = makeStoreForDesign("perfil", {
+      logo: "/images/sin-foto.svg",
+      brandColor: "#d9a817",
+      bgColor: "#0b0b0e",
+      cardBg: "#17171c",
+      textColor: "#f4f4f5",
+      isDark: true,
+      autoContrast: true,
+    });
+    const htmlPerfilAuto = renderToStaticMarkup(
+      <PublicCatalog store={perfilDarkAuto} mode="catalog" isMockup={true} />,
+    );
+    expect(htmlPerfilAuto).toContain('data-testid="profile-logo"><div class="rounded-2xl p-1 shadow-lg border-2 border-background bg-white');
+
+    const perfilDarkLegacy = makeStoreForDesign("perfil", {
+      logo: "/images/sin-foto.svg",
+      brandColor: "#d9a817",
+      bgColor: "#0b0b0e",
+      cardBg: "#17171c",
+      textColor: "#f4f4f5",
+      isDark: true,
+      autoContrast: false,
+    });
+    const htmlPerfilLegacy = renderToStaticMarkup(
+      <PublicCatalog store={perfilDarkLegacy} mode="catalog" isMockup={true} />,
+    );
+    expect(htmlPerfilLegacy).toContain('data-testid="profile-logo"><div class="rounded-2xl p-1 shadow-lg border-2 border-background bg-card');
+  });
 });
 
 describe("F77 Parte 1 — E5 Nada cambia en los 17 diseños cuando auto_contrast es ausente, null o false", () => {

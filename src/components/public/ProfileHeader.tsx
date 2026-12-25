@@ -39,9 +39,11 @@ export const ProfileHeader: React.FC<ProfileHeaderProps> = ({
   const banners = activeBanners.filter((b): b is string => typeof b === "string" && b.trim().length > 0);
   const hasBanners = banners.length > 0;
   const brandColor = store.brandColor || "#4f46e5";
-  const autoContrastCover = isStoreAutoContrastEnabled(store)
+  const autoContrastEnabled = isStoreAutoContrastEnabled(store);
+  const autoContrastCover = autoContrastEnabled
     ? getAutoContrastCoverStyles(brandColor)
     : null;
+  const showDarkLogoPlate = autoContrastEnabled && Boolean(store.isDark) && Boolean(store.logo);
   const initial = (store.name || "D").trim().charAt(0).toUpperCase();
 
   const profileTags = resolveProfileTags(store.profileTags ?? store.profile_tags);
@@ -216,7 +218,8 @@ export const ProfileHeader: React.FC<ProfileHeaderProps> = ({
             <div className="relative z-20 shrink-0" data-testid="profile-logo">
               <div
                 className={cn(
-                  "rounded-2xl bg-card p-1 shadow-lg border-2 border-background",
+                  "rounded-2xl p-1 shadow-lg border-2 border-background",
+                  showDarkLogoPlate ? "bg-white" : "bg-card",
                   isMockup
                     ? "w-[76px] h-[76px]"
                     : "w-[76px] h-[76px] sm:w-[92px] sm:h-[92px] md:w-[104px] md:h-[104px]",
