@@ -17,6 +17,8 @@ export interface SeoResolveParams {
 export interface SeoEnv {
   supabaseUrl?: string;
   supabaseAnonKey?: string;
+  /** Tiempo máximo (ms) para llamadas de redirección/resolución a Supabase. */
+  resolveTimeoutMs?: number;
 }
 
 export interface SeoMetadata {
@@ -26,8 +28,44 @@ export interface SeoMetadata {
   canonicalUrl: string;
 }
 
+export interface SeoResolveResult {
+  meta: SeoMetadata;
+  redirectSlug?: string;
+}
+
 export const DEFAULT_SUPABASE_URL = "https://zkqzdwxjthjdjchimmds.supabase.co";
 export const SEO_CACHE_CONTROL = "public, max-age=0, s-maxage=60, stale-while-revalidate=600";
+export const DEFAULT_SEO_RESOLVE_TIMEOUT_MS = 2500;
+
+async function fetchWithTimeout(
+  fetchImpl: typeof fetch,
+  input: RequestInfo | URL,
+  init: RequestInit | undefined,
+  timeoutMs: number,
+): Promise<Response> {
+  const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+
+  const timeoutPromise = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => {
+      try {
+        controller?.abort();
+      } catch {
+        // Ignorar errores al abortar
+      }
+      reject(new Error(`Timeout after ${timeoutMs}ms`));
+    }, timeoutMs);
+  });
+
+  try {
+    const fetchPromise = fetchImpl(input, controller ? { ...init, signal: controller.signal } : init);
+    return await Promise.race([fetchPromise, timeoutPromise]);
+  } finally {
+    if (timer !== null) {
+      clearTimeout(timer);
+    }
+  }
+}
 
 export function cleanCategoryName(rawName?: string | null): string {
   if (!rawName) return "";
@@ -115,14 +153,15 @@ export function cleanImageUrl(url?: string | null): string | null {
   return `https://dizi.idenza.site/${first}`;
 }
 
-export async function resolveSeoMetadata(
+export async function resolveSeoResult(
   params: SeoResolveParams,
   env: SeoEnv,
   fetchImpl: typeof fetch = fetch,
-): Promise<SeoMetadata> {
+): Promise<SeoResolveResult> {
   const { slug, type, p, producto, c, categoria } = params;
   const supabaseUrl = env.supabaseUrl || DEFAULT_SUPABASE_URL;
   const supabaseAnonKey = env.supabaseAnonKey || "";
+  const resolveTimeoutMs = env.resolveTimeoutMs ?? DEFAULT_SEO_RESOLVE_TIMEOUT_MS;
 
   const defaultTitle = "Dizi · Catálogos Digitales";
   const defaultDescription = "Crea tu catálogo digital en 2 minutos y vende por WhatsApp.";
@@ -135,15 +174,18 @@ export async function resolveSeoMetadata(
 
   try {
     let storeRes: Response | null = null;
+    const storeQueryUrl = `${supabaseUrl}/rest/v1/stores?slug=ilike.${encodeURIComponent(slug)}&active=eq.true&select=id,slug,name,logo,banner_image,bio_logo,bio_banner,bio_description`;
+    const storeHeaders = {
+      apikey: supabaseAnonKey,
+      "Content-Type": "application/json",
+    };
+
     try {
-      storeRes = await fetchImpl(
-        `${supabaseUrl}/rest/v1/stores?slug=ilike.${encodeURIComponent(slug)}&active=eq.true&select=id,name,logo,banner_image,bio_logo,bio_banner,bio_description`,
-        {
-          headers: {
-            apikey: supabaseAnonKey,
-            "Content-Type": "application/json",
-          },
-        },
+      storeRes = await fetchWithTimeout(
+        fetchImpl,
+        storeQueryUrl,
+        { headers: storeHeaders },
+        resolveTimeoutMs,
       );
 
       if (storeRes && storeRes.status >= 500) {
@@ -151,14 +193,11 @@ export async function resolveSeoMetadata(
           `[SEO Middleware] Supabase respondió 5xx (${storeRes.status}) para ${slug}. Reintentando en 800ms...`,
         );
         await new Promise((r) => setTimeout(r, 800));
-        storeRes = await fetchImpl(
-          `${supabaseUrl}/rest/v1/stores?slug=ilike.${encodeURIComponent(slug)}&active=eq.true&select=id,name,logo,banner_image,bio_logo,bio_banner,bio_description`,
-          {
-            headers: {
-              apikey: supabaseAnonKey,
-              "Content-Type": "application/json",
-            },
-          },
+        storeRes = await fetchWithTimeout(
+          fetchImpl,
+          storeQueryUrl,
+          { headers: storeHeaders },
+          resolveTimeoutMs,
         );
       }
     } catch (fetchErr) {
@@ -167,7 +206,54 @@ export async function resolveSeoMetadata(
 
     if (storeRes && storeRes.ok) {
       const stores = await storeRes.json();
-      const store = stores && stores.length > 0 ? stores[0] : null;
+      const rawStore = Array.isArray(stores) && stores.length > 0 ? stores[0] : null;
+      const hasWildcard = slug.includes("*") || slug.includes("%");
+
+      let store = rawStore;
+      if (rawStore && typeof rawStore.slug === "string" && rawStore.slug.length > 0) {
+        if (slug.toLowerCase() !== rawStore.slug.toLowerCase()) {
+          // Protege contra comodines (* o %) en ilike devolviendo una tienda cualquiera
+          store = null;
+        } else if (slug !== rawStore.slug) {
+          // Mismo enlace con mayúsculas distintas -> 302 a la versión canónica en minúsculas
+          return {
+            meta: { title, description, image, canonicalUrl },
+            redirectSlug: rawStore.slug,
+          };
+        }
+      } else if (hasWildcard) {
+        store = null;
+      }
+
+      if (!rawStore && !hasWildcard) {
+        try {
+          const resolveRes = await fetchWithTimeout(
+            fetchImpl,
+            `${supabaseUrl}/rest/v1/rpc/resolve_store_slug`,
+            {
+              method: "POST",
+              headers: storeHeaders,
+              body: JSON.stringify({ p_slug: slug }),
+            },
+            resolveTimeoutMs,
+          );
+
+          if (resolveRes && resolveRes.ok) {
+            const resolved = await resolveRes.json();
+            if (typeof resolved === "string") {
+              const targetSlug = resolved.trim();
+              if (targetSlug && targetSlug !== slug) {
+                return {
+                  meta: { title, description, image, canonicalUrl },
+                  redirectSlug: targetSlug,
+                };
+              }
+            }
+          }
+        } catch (resolveErr) {
+          console.warn(`[SEO Middleware] Error resolviendo enlace anterior ${slug}:`, resolveErr);
+        }
+      }
 
       if (store) {
         const storeBanner = cleanImageUrl(store.banner_image);
@@ -317,7 +403,16 @@ export async function resolveSeoMetadata(
     console.error("[SEO Middleware] Error inesperado procesando metadatos:", err);
   }
 
-  return { title, description, image, canonicalUrl };
+  return { meta: { title, description, image, canonicalUrl } };
+}
+
+export async function resolveSeoMetadata(
+  params: SeoResolveParams,
+  env: SeoEnv,
+  fetchImpl: typeof fetch = fetch,
+): Promise<SeoMetadata> {
+  const result = await resolveSeoResult(params, env, fetchImpl);
+  return result.meta;
 }
 
 export function injectSeoMetaTags(baseHtml: string, meta: SeoMetadata): string {
