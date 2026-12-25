@@ -1938,6 +1938,8 @@ export function PublicCatalog({
       : primaryTextColor,
     ...(autoContrastPalette
       ? {
+          "--primary-ink": autoContrastPalette.primaryInk,
+          "--f77-on-primary": autoContrastPalette.primaryForeground,
           "--price-color": autoContrastPalette.priceColor,
           "--wa-outline-color": autoContrastPalette.waOutlineColor,
         }
@@ -1952,7 +1954,7 @@ export function PublicCatalog({
     ...((store as any).borderRadius ? { "--radius": (store as any).borderRadius } : {}),
     // Gradient for locked models — sets the actual background-image CSS property
     ...(modelGradient ? { backgroundImage: modelGradient } : { backgroundImage: "none" }),
-  } as React.CSSProperties;
+  } as unknown as React.CSSProperties;
 
   /* ── Bio-Link Customizations (Theme & Buttons) ── */
   const isBioMode = mode === "bio";
@@ -3558,6 +3560,7 @@ export function PublicCatalog({
         "min-h-screen w-full overflow-x-hidden supports-[overflow:clip]:overflow-x-clip transition-colors duration-300 bg-background text-foreground",
         finalTypographyClass,
         finalIsDark ? "dark" : "",
+        autoContrastEnabled && "f77-auto-contrast",
         modelId === "glam" && "theme-glam",
         modelId === "bloom" && "theme-bloom",
         modelId === "vibe" && "theme-vibe",
@@ -3606,6 +3609,15 @@ export function PublicCatalog({
         }
         .animate-marquee {
           animation: marquee 25s linear infinite;
+        }
+        .f77-auto-contrast .text-primary {
+          color: var(--primary-ink) !important;
+        }
+        .f77-auto-contrast .text-\\[var\\(--primary\\)\\] {
+          color: var(--primary-ink) !important;
+        }
+        .f77-auto-contrast .text-red-500 {
+          color: ${finalIsDark ? "#fca5a5" : "#b91c1c"} !important;
         }
       `}</style>
       {/* Cintillo de Anuncios Promocional */}
@@ -4712,7 +4724,10 @@ export function PublicCatalog({
                                       </div>
                                       <button
                                         onClick={(e) => handleAddToCart(p, e)}
-                                        className="h-7 w-7 rounded-full flex items-center justify-center bg-primary text-white hover:opacity-90 transition shrink-0"
+                                        className={cn(
+                                          "h-7 w-7 rounded-full flex items-center justify-center bg-primary hover:opacity-90 transition shrink-0",
+                                          autoContrastEnabled ? "text-primary-foreground" : "text-white",
+                                        )}
                                       >
                                         <Plus className="h-3.5 w-3.5" />
                                       </button>
@@ -4893,7 +4908,7 @@ export function PublicCatalog({
 
                       {store.bannerTagline && (
                         <span
-                          style={{ color: "var(--primary)" }}
+                          style={{ color: autoContrastEnabled ? "#ffffff" : "var(--primary)" }}
                           className="block text-[9px] sm:text-[10px] font-black tracking-[0.3em] uppercase font-sans"
                         >
                           {store.bannerTagline}
@@ -4921,8 +4936,8 @@ export function PublicCatalog({
                             }}
                             style={
                               {
-                                borderColor: "var(--primary)",
-                                color: "var(--primary)",
+                                borderColor: autoContrastEnabled ? "#ffffff" : "var(--primary)",
+                                color: autoContrastEnabled ? "#ffffff" : "var(--primary)",
                                 "--hover-bg": "var(--primary)",
                               } as React.CSSProperties
                             }
@@ -4950,7 +4965,7 @@ export function PublicCatalog({
                   <div className="max-w-md mx-auto px-4 w-full relative pt-4 space-y-4">
                     <div className="relative">
                       <Search
-                        style={{ color: "var(--primary)" }}
+                        style={{ color: "var(--primary-ink, var(--primary))" }}
                         className="absolute left-4 top-1/2 -translate-y-1/2 h-4 w-4 opacity-65"
                       />
                       <input
@@ -5018,7 +5033,7 @@ export function PublicCatalog({
                                 style={
                                   {
                                     color:
-                                      activeCat === "all" ? "var(--primary)" : "var(--foreground)",
+                                      activeCat === "all" ? "var(--primary-ink, var(--primary))" : "var(--foreground)",
                                     backgroundColor:
                                       activeCat === "all"
                                         ? "color-mix(in srgb, var(--primary) 8%, transparent)"
@@ -5043,7 +5058,7 @@ export function PublicCatalog({
                                     }}
                                     style={
                                       {
-                                        color: active ? "var(--primary)" : "var(--foreground)",
+                                        color: active ? "var(--primary-ink, var(--primary))" : "var(--foreground)",
                                         backgroundColor: active
                                           ? "color-mix(in srgb, var(--primary) 8%, transparent)"
                                           : "transparent",
@@ -5137,7 +5152,7 @@ export function PublicCatalog({
                               <div className="flex items-baseline justify-between">
                                 {showCategoryBar && (
                                   <span
-                                    style={{ color: "var(--primary)" }}
+                                    style={{ color: "var(--primary-ink, var(--primary))" }}
                                     className="text-[9px] sm:text-[10px] font-black tracking-[0.2em] uppercase font-sans"
                                   >
                                     {parseCategoryName(
@@ -5405,7 +5420,7 @@ export function PublicCatalog({
                             style={{
                               backgroundColor: "var(--card)",
                               borderColor: "var(--border)",
-                              color: "var(--primary)",
+                              color: "var(--primary-ink, var(--primary))",
                             }}
                             className="h-7.5 w-7.5 rounded-full border hover:bg-[var(--primary)] hover:text-[var(--primary-foreground)] transition-all duration-300 flex items-center justify-center shrink-0 active:scale-95 shadow-xs"
                             title="Consultar por WhatsApp"
@@ -5960,7 +5975,7 @@ export function PublicCatalog({
                             <div className="flex items-center justify-between">
                               <span
                                 className="font-black text-base"
-                                style={{ color: "var(--primary)" }}
+                                style={{ color: "var(--primary-ink, var(--primary))" }}
                               >
                                 {formatPrice(group[0].price)}
                               </span>
@@ -6032,7 +6047,7 @@ export function PublicCatalog({
                                 <div className="flex flex-col">
                                   <span
                                     className="text-xs font-black"
-                                    style={{ color: "var(--primary)" }}
+                                    style={{ color: "var(--primary-ink, var(--primary))" }}
                                   >
                                     {formatPrice(p.price)}
                                   </span>
@@ -6043,10 +6058,11 @@ export function PublicCatalog({
                                   className="h-6 w-6 flex items-center justify-center hover:opacity-90"
                                   style={{
                                     backgroundColor: "var(--primary)",
+                                    color: autoContrastEnabled ? "var(--f77-on-primary)" : undefined,
                                     borderRadius: cfg.cardRounded,
                                   }}
                                 >
-                                  <Plus className="h-3 w-3 text-white" />
+                                  <Plus className={cn("h-3 w-3", !autoContrastEnabled && "text-white")} />
                                 </button>
                               </div>
                             </div>
@@ -6112,7 +6128,7 @@ export function PublicCatalog({
                         {showCategoryBar && (
                           <p
                             className="text-[9px] uppercase tracking-[0.3em] font-bold mb-1"
-                            style={{ color: "var(--primary)" }}
+                            style={{ color: "var(--primary-ink, var(--primary))" }}
                           >
                             {
                               parseCategoryName(
@@ -6640,8 +6656,8 @@ export function PublicCatalog({
                                   }}
                                   style={{
                                     backgroundColor: "var(--card)",
-                                    borderColor: "var(--primary)",
-                                    color: "var(--primary)",
+                                    borderColor: "var(--primary-ink, var(--primary))",
+                                    color: "var(--primary-ink, var(--primary))",
                                   }}
                                   className="border hover:bg-[var(--primary)] hover:text-[var(--primary-foreground)] transition-all duration-300 font-extrabold text-[9px] sm:text-[10px] tracking-wider sm:tracking-widest uppercase rounded-full px-3 py-2 sm:px-5 sm:py-2.5 shadow-xs hover:shadow-[0_0_15px_var(--primary)]/40 flex items-center gap-1"
                                 >
@@ -6699,7 +6715,7 @@ export function PublicCatalog({
                             isMockup ? "flex" : "flex md:hidden",
                           )}
                         >
-                          <SlidersHorizontal className="h-4 w-4" style={{ color: "var(--primary)" }} />
+                          <SlidersHorizontal className="h-4 w-4" style={{ color: "var(--primary-ink, var(--primary))" }} />
                           <span>Filtros</span>
                           {(() => {
                             const cnt = (activeCat !== "all" ? 1 : 0) + (activePriceFilter ? 1 : 0);
@@ -6731,7 +6747,7 @@ export function PublicCatalog({
                         >
                           <LayoutGrid
                             className="h-4 w-4 shrink-0"
-                            style={{ color: activeCat === "all" ? "var(--primary-foreground)" : "var(--primary)" }}
+                            style={{ color: activeCat === "all" ? "var(--primary-foreground)" : "var(--primary-ink, var(--primary))" }}
                           />
                           <span>Ver Todo</span>
                         </button>
@@ -6776,12 +6792,12 @@ export function PublicCatalog({
                                 <CategoryIcon
                                   iconKey={iconKey}
                                   className="h-4 w-4 shrink-0"
-                                  style={{ color: active ? "var(--primary-foreground)" : "var(--primary)" }}
+                                  style={{ color: active ? "var(--primary-foreground)" : "var(--primary-ink, var(--primary))" }}
                                 />
                               ) : (
                                 <Tag
                                   className="h-4 w-4 shrink-0"
-                                  style={{ color: active ? "var(--primary-foreground)" : "var(--primary)" }}
+                                  style={{ color: active ? "var(--primary-foreground)" : "var(--primary-ink, var(--primary))" }}
                                 />
                               )}
                               <span>{label}</span>
@@ -7045,7 +7061,7 @@ export function PublicCatalog({
                     {/* Elegant botanical watermarks in background */}
                     <div
                       className="absolute top-[8%] -left-8 w-24 h-24 opacity-[0.06] pointer-events-none select-none z-0"
-                      style={{ color: "var(--primary)" }}
+                      style={{ color: "var(--primary-ink, var(--primary))" }}
                     >
                       <svg
                         viewBox="0 0 100 100"
@@ -7057,7 +7073,7 @@ export function PublicCatalog({
                     </div>
                     <div
                       className="absolute top-[48%] -right-12 w-32 h-32 opacity-[0.06] pointer-events-none select-none z-0"
-                      style={{ color: "var(--primary)" }}
+                      style={{ color: "var(--primary-ink, var(--primary))" }}
                     >
                       <svg
                         viewBox="0 0 100 100"
@@ -7133,7 +7149,7 @@ export function PublicCatalog({
                                           (prev) => (prev - 1 + banners.length) % banners.length,
                                         );
                                       }}
-                                      style={{ color: "var(--primary)" }}
+                                      style={{ color: "var(--primary-ink, var(--primary))" }}
                                       className="absolute left-4 top-1/2 -translate-y-1/2 h-8 w-8 rounded-full bg-white/80 flex items-center justify-center hover:bg-white transition-all shadow-md z-20 cursor-pointer"
                                     >
                                       <ChevronLeft className="h-5 w-5" />
@@ -7146,7 +7162,7 @@ export function PublicCatalog({
                                           (prev) => (prev + 1) % banners.length,
                                         );
                                       }}
-                                      style={{ color: "var(--primary)" }}
+                                      style={{ color: "var(--primary-ink, var(--primary))" }}
                                       className="absolute right-4 top-1/2 -translate-y-1/2 h-8 w-8 rounded-full bg-white/80 flex items-center justify-center hover:bg-white transition-all shadow-md z-20 cursor-pointer"
                                     >
                                       <ChevronRight className="h-5 w-5" />
@@ -7382,7 +7398,7 @@ export function PublicCatalog({
                               className="text-sm font-serif font-normal tracking-wider flex items-center gap-2 uppercase"
                             >
                               <Flower
-                                style={{ color: "var(--primary)" }}
+                                style={{ color: "var(--primary-ink, var(--primary))" }}
                                 className="h-4 w-4 animate-pulse"
                               />
                               {isSaleOnly
@@ -7586,7 +7602,21 @@ export function PublicCatalog({
                                           e.stopPropagation();
                                           consultProduct(p.name);
                                         }}
-                                        className="h-7 w-7 rounded-full border border-stone-200 bg-stone-50 text-[var(--primary)] hover:bg-[var(--primary)] hover:text-[var(--primary-foreground)] transition-all duration-300 flex items-center justify-center shrink-0 active:scale-95 shadow-sm"
+                                        className={cn(
+                                          "h-7 w-7 rounded-full border transition-all duration-300 flex items-center justify-center shrink-0 active:scale-95 shadow-sm",
+                                          autoContrastEnabled
+                                            ? "hover:bg-[var(--primary)] hover:text-[var(--primary-foreground)]"
+                                            : "border-stone-200 bg-stone-50 text-[var(--primary)] hover:bg-[var(--primary)] hover:text-[var(--primary-foreground)]",
+                                        )}
+                                        style={
+                                          autoContrastEnabled
+                                            ? {
+                                                backgroundColor: "var(--card)",
+                                                borderColor: "var(--border)",
+                                                color: "var(--primary-ink)",
+                                              }
+                                            : undefined
+                                        }
                                         title="Consultar por WhatsApp"
                                       >
                                         <WhatsAppIcon className="h-3.5 w-3.5" />
@@ -7638,7 +7668,7 @@ export function PublicCatalog({
                           <div className="flex gap-4 px-4 w-max min-w-full">
                             <button
                               onClick={() => setActiveCat("all")}
-                              style={{ color: activeCat === "all" ? "var(--primary)" : "var(--muted-foreground)" }}
+                              style={{ color: activeCat === "all" ? "var(--primary-ink, var(--primary))" : "var(--muted-foreground)" }}
                               className={cn(
                                 "flex items-center gap-1.5 px-1 py-2 transition-all duration-300 shrink-0 text-xs font-bold uppercase tracking-wider relative pb-2.5 select-none",
                                 activeCat === "all" && "font-extrabold",
@@ -7654,7 +7684,7 @@ export function PublicCatalog({
                             {hasVisibleSaleProducts && (
                               <button
                                 onClick={() => setActiveCat("sale")}
-                                style={{ color: activeCat === "sale" ? "var(--primary)" : "var(--muted-foreground)" }}
+                                style={{ color: activeCat === "sale" ? "var(--primary-ink, var(--primary))" : "var(--muted-foreground)" }}
                                 className={cn(
                                   "flex items-center gap-1.5 px-1 py-2 transition-all duration-300 shrink-0 text-xs font-bold uppercase tracking-wider relative pb-2.5 select-none",
                                   activeCat === "sale" && "font-extrabold",
@@ -7679,8 +7709,15 @@ export function PublicCatalog({
                                     "flex items-center gap-1.5 px-1 py-2 transition-all duration-300 shrink-0 text-xs font-bold uppercase tracking-wider relative pb-2.5 select-none",
                                     active
                                       ? "text-[var(--primary)] font-extrabold"
-                                      : "text-stone-400 hover:text-stone-700",
+                                      : autoContrastEnabled
+                                        ? "hover:opacity-80"
+                                        : "text-stone-400 hover:text-stone-700",
                                   )}
+                                  style={
+                                    autoContrastEnabled
+                                      ? { color: active ? "var(--primary-ink)" : "var(--muted-foreground)" }
+                                      : undefined
+                                  }
                                 >
                                   {iconKey ? (
                                     <CategoryIcon
@@ -7958,8 +7995,23 @@ export function PublicCatalog({
                                             e.stopPropagation();
                                             consultProduct(p.name);
                                           }}
-                                          className="h-7.5 w-7.5 rounded-full border border-stone-200 bg-stone-50 text-[var(--primary)] hover:bg-[var(--primary)] hover:text-[var(--primary-foreground)] transition-all duration-300 flex items-center justify-center shrink-0 active:scale-95 shadow-sm"
-                                          style={shortCatalogEnabled ? { color: "var(--wa-outline-color, var(--primary))" } : undefined}
+                                          className={cn(
+                                            "h-7.5 w-7.5 rounded-full border transition-all duration-300 flex items-center justify-center shrink-0 active:scale-95 shadow-sm",
+                                            autoContrastEnabled
+                                              ? "hover:bg-[var(--primary)] hover:text-[var(--primary-foreground)]"
+                                              : "border-stone-200 bg-stone-50 text-[var(--primary)] hover:bg-[var(--primary)] hover:text-[var(--primary-foreground)]",
+                                          )}
+                                          style={
+                                            autoContrastEnabled
+                                              ? {
+                                                  backgroundColor: "var(--card)",
+                                                  borderColor: "var(--border)",
+                                                  color: "var(--primary-ink)",
+                                                }
+                                              : shortCatalogEnabled
+                                                ? { color: "var(--wa-outline-color, var(--primary))" }
+                                                : undefined
+                                          }
                                           title="Consultar por WhatsApp"
                                         >
                                           <WhatsAppIcon className="h-3.5 w-3.5" />
@@ -8008,7 +8060,7 @@ export function PublicCatalog({
                     {/* Elegant floating leafy watermarks in background */}
                     <div
                       className="absolute top-[12%] -left-12 w-28 h-28 opacity-[0.04] pointer-events-none select-none z-0 hidden md:block"
-                      style={{ color: "var(--primary)" }}
+                      style={{ color: "var(--primary-ink, var(--primary))" }}
                     >
                       <svg
                         viewBox="0 0 100 100"
@@ -8020,7 +8072,7 @@ export function PublicCatalog({
                     </div>
                     <div
                       className="absolute top-[52%] -right-16 w-36 h-36 opacity-[0.04] pointer-events-none select-none z-0 hidden md:block"
-                      style={{ color: "var(--primary)" }}
+                      style={{ color: "var(--primary-ink, var(--primary))" }}
                     >
                       <svg
                         viewBox="0 0 100 100"
@@ -8240,7 +8292,7 @@ export function PublicCatalog({
                             <>
                               <Flower
                                 className="h-4 w-4 animate-pulse"
-                                style={{ color: "var(--primary)" }}
+                                style={{ color: "var(--primary-ink, var(--primary))" }}
                               />
                               {isSaleOnly
                                 ? "Ofertas Especiales"
@@ -8406,7 +8458,7 @@ export function PublicCatalog({
                                         {cleanDesc.length > 60 && (
                                           <span
                                             className="inline-flex items-center gap-0.5 text-[10px] font-bold uppercase tracking-wider font-sans opacity-80 group-hover:opacity-100 transition-opacity"
-                                            style={{ color: "var(--primary)" }}
+                                            style={{ color: "var(--primary-ink, var(--primary))" }}
                                           >
                                             Ver más
                                             <ChevronRight className="h-3 w-3" />
@@ -8546,7 +8598,7 @@ export function PublicCatalog({
                               color:
                                 activeCat === "all"
                                   ? "var(--primary-foreground)"
-                                  : "var(--primary)",
+                                  : "var(--primary-ink, var(--primary))",
                             }}
                           />
                           <span>Ver Todo</span>
@@ -8608,14 +8660,14 @@ export function PublicCatalog({
                                   iconKey={iconKey}
                                   className="h-4 w-4 shrink-0"
                                   style={{
-                                    color: active ? "var(--primary-foreground)" : "var(--primary)",
+                                    color: active ? "var(--primary-foreground)" : "var(--primary-ink, var(--primary))",
                                   }}
                                 />
                               ) : (
                                 <Tag
                                   className="h-4 w-4 shrink-0"
                                   style={{
-                                    color: active ? "var(--primary-foreground)" : "var(--primary)",
+                                    color: active ? "var(--primary-foreground)" : "var(--primary-ink, var(--primary))",
                                   }}
                                 />
                               )}
@@ -8861,7 +8913,7 @@ export function PublicCatalog({
                                     {cleanDescription(p.description).length > 50 && (
                                       <span
                                         className="inline-flex items-center gap-0.5 text-[10px] font-bold uppercase tracking-wider font-sans opacity-80 group-hover:opacity-100 transition-opacity"
-                                        style={{ color: "var(--primary)" }}
+                                        style={{ color: "var(--primary-ink, var(--primary))" }}
                                       >
                                         Ver más
                                         <ChevronRight className="h-3 w-3" />
@@ -8926,11 +8978,11 @@ export function PublicCatalog({
                                       }}
                                       style={{
                                         backgroundColor: "var(--primary)",
-                                        ...(shortCatalogEnabled ? { color: "var(--primary-foreground)" } : {}),
+                                        ...(autoContrastEnabled || shortCatalogEnabled ? { color: "var(--primary-foreground)" } : {}),
                                       }}
                                       className={cn(
                                         "flex-1 h-8 px-2.5 rounded-full hover:opacity-90 transition-all duration-300 flex items-center justify-center gap-1 text-[10px] font-bold tracking-wider uppercase shadow-xs active:scale-95 font-sans",
-                                        !shortCatalogEnabled && "text-white",
+                                        !(autoContrastEnabled || shortCatalogEnabled) && "text-white",
                                       )}
                                     >
                                       <Plus className="h-3.5 w-3.5" />
@@ -9752,6 +9804,7 @@ export function PublicCatalog({
           side={isMobileCart ? "bottom" : "right"}
           className={cn(
             finalIsDark ? "dark" : "",
+            autoContrastEnabled && "f77-auto-contrast",
             "p-0 flex flex-col border-0",
             isMobileCart
               ? "h-[85vh] rounded-t-3xl"
@@ -9775,7 +9828,7 @@ export function PublicCatalog({
             className="flex items-center gap-3 px-5 pt-5 pb-3 shrink-0 pr-12"
             style={{ borderBottom: `1px solid var(--border)` }}
           >
-            <ShoppingBag className="h-5 w-5 shrink-0" style={{ color: "var(--primary)" }} />
+            <ShoppingBag className="h-5 w-5 shrink-0" style={{ color: "var(--primary-ink, var(--primary))" }} />
             <span
               className={cn(
                 "flex-1 font-bold",
@@ -9875,7 +9928,7 @@ export function PublicCatalog({
                       </div>
                       {!isUnavailable && (
                         <div className="flex items-baseline gap-1.5 mt-1">
-                          <span className="text-xs font-semibold" style={{ color: "var(--primary)" }}>
+                          <span className="text-xs font-semibold" style={{ color: "var(--primary-ink, var(--primary))" }}>
                             {formatPrice(l.effectivePrice)} <span className="text-[10px] font-normal text-muted-foreground">c/u</span>
                           </span>
                           {l.isWholesaleApplied && l.basePrice && (
@@ -10003,7 +10056,7 @@ export function PublicCatalog({
               >
                 Total
               </span>
-              <span className="text-xl font-black" style={{ color: "var(--primary)" }}>
+              <span className="text-xl font-black" style={{ color: "var(--primary-ink, var(--primary))" }}>
                 {formatPrice(total)}
               </span>
             </div>
@@ -10117,7 +10170,11 @@ export function PublicCatalog({
       >
         <SheetContent
           side="bottom"
-          className="h-[92vh] rounded-t-3xl p-0 overflow-hidden flex flex-col border-0 md:top-1/2 md:left-1/2 md:-translate-x-1/2 md:-translate-y-1/2 md:bottom-auto md:right-auto md:h-[70vh] md:max-w-3xl md:w-full md:rounded-3xl md:border md:shadow-2xl"
+          className={cn(
+            finalIsDark ? "dark" : "",
+            autoContrastEnabled && "f77-auto-contrast",
+            "h-[92vh] rounded-t-3xl p-0 overflow-hidden flex flex-col border-0 md:top-1/2 md:left-1/2 md:-translate-x-1/2 md:-translate-y-1/2 md:bottom-auto md:right-auto md:h-[70vh] md:max-w-3xl md:w-full md:rounded-3xl md:border md:shadow-2xl",
+          )}
           style={
             {
               backgroundColor: "var(--background)",
@@ -10258,7 +10315,7 @@ export function PublicCatalog({
                           "font-black text-2xl",
                           cfg.headerStyle === "minimal" ? "font-light tracking-wider" : "",
                         )}
-                        style={{ color: "var(--primary)" }}
+                        style={{ color: "var(--primary-ink, var(--primary))" }}
                       >
                         {formatPrice(displayedPrice)}
                       </span>
@@ -10304,7 +10361,7 @@ export function PublicCatalog({
                               ? "tracking-[0.3em]"
                               : "",
                           )}
-                          style={{ color: "var(--primary)" }}
+                          style={{ color: "var(--primary-ink, var(--primary))" }}
                         >
                           Opciones Disponibles
                         </p>
@@ -10396,7 +10453,7 @@ export function PublicCatalog({
                             ? "tracking-[0.3em] uppercase"
                             : "tracking-widest uppercase",
                         )}
-                        style={{ color: "var(--primary)" }}
+                        style={{ color: "var(--primary-ink, var(--primary))" }}
                       >
                         Descripción
                       </p>
@@ -10417,7 +10474,7 @@ export function PublicCatalog({
                   <div>
                     <p
                       className="text-xs font-bold uppercase tracking-widest mb-1"
-                      style={{ color: "var(--primary)" }}
+                      style={{ color: "var(--primary-ink, var(--primary))" }}
                     >
                       Categoría
                     </p>
@@ -10425,9 +10482,9 @@ export function PublicCatalog({
                       className="inline-flex items-center gap-1.5 px-3 py-1 text-xs font-semibold"
                       style={{
                         backgroundColor: "var(--primary)" + "25",
-                        color: "var(--primary)",
+                        color: "var(--primary-ink, var(--primary))",
                         borderRadius: cfg.cardRounded,
-                        border: `1px solid var(--primary)`,
+                        border: `1px solid var(--primary-ink, var(--primary))`,
                         borderColor: "var(--primary)" + "50",
                       }}
                     >
@@ -10481,8 +10538,8 @@ export function PublicCatalog({
                     className="flex-1 h-12 gap-1.5 sm:gap-2 font-semibold text-xs sm:text-sm flex items-center justify-center border transition hover:opacity-80 cursor-pointer"
                     style={{
                       borderRadius: cfg.cardRounded,
-                      borderColor: "var(--primary)",
-                      color: "var(--primary)",
+                      borderColor: "var(--primary-ink, var(--primary))",
+                      color: "var(--primary-ink, var(--primary))",
                       backgroundColor: "transparent",
                       ...(cfg.headerStyle === "minimal"
                         ? { letterSpacing: "0.15em", textTransform: "uppercase", fontSize: "11px" }
@@ -11294,7 +11351,10 @@ function LibroReclamacionesModal({
         style={{ backgroundColor: "rgba(0,0,0,0.65)", backdropFilter: "blur(4px)" }}
       >
         <div
-          className="w-full sm:max-w-xl rounded-t-3xl sm:rounded-2xl overflow-hidden flex flex-col"
+          className={cn(
+            "w-full sm:max-w-xl rounded-t-3xl sm:rounded-2xl overflow-hidden flex flex-col",
+            Boolean((themeVars as any)?.["--primary-ink"]) && "f77-auto-contrast",
+          )}
           style={{ ...sBase, maxHeight: "95vh" }}
         >
           {/* ── HEADER ── */}
@@ -11303,7 +11363,7 @@ function LibroReclamacionesModal({
             style={{ borderBottom: "1px solid var(--border)" }}
           >
             <div className="flex items-center gap-2.5">
-              <ClipboardList className="h-5 w-5" style={{ color: "var(--primary)" }} />
+              <ClipboardList className="h-5 w-5" style={{ color: "var(--primary-ink, var(--primary))" }} />
               <div>
                 <p className="font-black text-sm leading-none">Libro de Reclamaciones</p>
                 <p className="text-[10px] mt-0.5" style={{ color: "var(--muted-foreground)" }}>
@@ -11343,8 +11403,11 @@ function LibroReclamacionesModal({
                 >
                   {/* Cabecera del ticket */}
                   <div
-                    className="p-4 text-center text-white"
-                    style={{ backgroundColor: "var(--primary)" }}
+                    className="p-4 text-center"
+                    style={{
+                      backgroundColor: "var(--primary)",
+                      color: "var(--f77-on-primary, #ffffff)",
+                    }}
                   >
                     <p className="text-[10px] font-bold uppercase tracking-widest opacity-80">
                       Hoja de Reclamación · {ticket.tipo === "reclamo" ? "RECLAMO" : "QUEJA"}
@@ -11490,7 +11553,7 @@ function LibroReclamacionesModal({
                 <button
                   onClick={handlePrint}
                   className="w-full py-3 rounded-xl font-bold text-sm flex items-center justify-center gap-2 transition hover:opacity-90 active:scale-95"
-                  style={{ backgroundColor: "var(--primary)", color: "#fff" }}
+                  style={{ backgroundColor: "var(--primary)", color: "var(--f77-on-primary, #fff)" }}
                 >
                   ⬇️ Descargar PDF
                 </button>
@@ -11720,7 +11783,7 @@ function LibroReclamacionesModal({
                   onClick={() => setStep(2)}
                   disabled={!canStep1}
                   className="w-full py-3 rounded-xl font-bold text-sm transition disabled:opacity-40"
-                  style={{ backgroundColor: "var(--primary)", color: "white" }}
+                  style={{ backgroundColor: "var(--primary)", color: "var(--f77-on-primary, white)" }}
                 >
                   Continuar →
                 </button>
@@ -11802,7 +11865,7 @@ function LibroReclamacionesModal({
                         style={{
                           borderColor: tipo === t ? "var(--primary)" : "var(--border)",
                           backgroundColor: tipo === t ? "var(--primary)" : "var(--card)",
-                          color: tipo === t ? "white" : "var(--foreground)",
+                          color: tipo === t ? "var(--f77-on-primary, white)" : "var(--foreground)",
                         }}
                       >
                         <p className="font-black capitalize">{t}</p>
@@ -11882,7 +11945,7 @@ function LibroReclamacionesModal({
                   onClick={handleSubmit}
                   disabled={sending || !canStep2}
                   className="w-full py-3 rounded-xl font-bold text-sm flex items-center justify-center gap-2 transition disabled:opacity-40"
-                  style={{ backgroundColor: "var(--primary)", color: "white" }}
+                  style={{ backgroundColor: "var(--primary)", color: "var(--f77-on-primary, white)" }}
                 >
                   {sending ? (
                     <>

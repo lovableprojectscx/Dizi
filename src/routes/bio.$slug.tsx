@@ -171,6 +171,7 @@ async function fetchStoreBySlug(slug: string): Promise<Store | null> {
       model: data.model,
       brandColor: data.brand_color,
       bgColor: data.bg_color,
+      cardBg: data.auto_contrast === true ? (data.card_bg ?? undefined) : undefined,
       textColor: data.text_color,
       bannerImage: data.banner_image,
       bannerTitle: data.banner_title,
