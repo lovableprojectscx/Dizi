@@ -1,5 +1,10 @@
 import { applySecurityHeaders } from "./security-headers";
-import { DEFAULT_SUPABASE_URL, SEO_CACHE_CONTROL, renderSeoHtml } from "../../api/_lib/seo-core";
+import {
+  DEFAULT_SUPABASE_URL,
+  SEO_CACHE_CONTROL,
+  injectSeoMetaTags,
+  resolveSeoResult,
+} from "../../api/_lib/seo-core";
 
 export interface CloudflareSeoEnv {
   ASSETS: {
@@ -9,6 +14,7 @@ export interface CloudflareSeoEnv {
   SUPABASE_URL?: string;
   VITE_SUPABASE_ANON_KEY?: string;
   SUPABASE_ANON_KEY?: string;
+  SEO_RESOLVE_TIMEOUT_MS?: number;
 }
 
 export interface CloudflareSeoContext {
@@ -20,6 +26,19 @@ export interface SeoRouteArgs {
   slug: string;
   type: "catalog" | "bio";
   categoria?: string;
+}
+
+function buildRedirectUrl(url: URL, route: SeoRouteArgs, targetSlug: string): URL {
+  const encodedSlug = encodeURIComponent(targetSlug);
+  let pathname: string;
+  if (route.type === "bio") {
+    pathname = `/bio/${encodedSlug}`;
+  } else if (route.categoria) {
+    pathname = `/t/${encodedSlug}/${encodeURIComponent(route.categoria)}`;
+  } else {
+    pathname = `/t/${encodedSlug}`;
+  }
+  return new URL(`${pathname}${url.search}`, url.origin);
 }
 
 export async function handleCloudflareSeo(
@@ -43,6 +62,28 @@ export async function handleCloudflareSeo(
   const categoria = url.searchParams.get("categoria") || undefined;
 
   try {
+    const seoResult = await resolveSeoResult(
+      { slug, type: route.type, p, producto, c, categoria },
+      {
+        supabaseUrl: env.VITE_SUPABASE_URL || env.SUPABASE_URL || DEFAULT_SUPABASE_URL,
+        supabaseAnonKey: env.VITE_SUPABASE_ANON_KEY || env.SUPABASE_ANON_KEY || "",
+        resolveTimeoutMs: env.SEO_RESOLVE_TIMEOUT_MS,
+      },
+      fetchImpl,
+    );
+
+    if (seoResult.redirectSlug) {
+      const destUrl = buildRedirectUrl(url, route, seoResult.redirectSlug);
+      if (destUrl.toString() !== url.toString()) {
+        const headers = new Headers({
+          Location: destUrl.toString(),
+          "Cache-Control": "no-store",
+        });
+        applySecurityHeaders(headers);
+        return new Response(null, { status: 302, headers });
+      }
+    }
+
     const assetReq = new Request(new URL("/index.html", url.origin).toString(), {
       method: "GET",
     });
@@ -56,15 +97,7 @@ export async function handleCloudflareSeo(
       return Response.redirect(new URL("/", url.origin).toString(), 302);
     }
 
-    const html = await renderSeoHtml(
-      baseHtml,
-      { slug, type: route.type, p, producto, c, categoria },
-      {
-        supabaseUrl: env.VITE_SUPABASE_URL || env.SUPABASE_URL || DEFAULT_SUPABASE_URL,
-        supabaseAnonKey: env.VITE_SUPABASE_ANON_KEY || env.SUPABASE_ANON_KEY || "",
-      },
-      fetchImpl,
-    );
+    const html = injectSeoMetaTags(baseHtml, seoResult.meta);
 
     const headers = new Headers({
       "Content-Type": "text/html; charset=utf-8",

@@ -1,5 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useApp } from "@/lib/store";
+import { useApp, invalidateStorePublicCache } from "@/lib/store";
 import { supabase } from "@/lib/supabase";
 import { Input } from "@/components/ui/input";
 import { getEffectivePlan, getMaxSellers, planAllowsOrderLink } from "@/lib/types";
@@ -37,6 +37,17 @@ import { validateLibroReclamacionesConfig } from "@/lib/libro-reclamaciones";
 import { PanelHero } from "@/components/admin/PanelHero";
 import { MobileSaveBar } from "@/components/admin/MobileSaveBar";
 import { useUnsavedChangesGuard } from "@/hooks/useUnsavedChangesGuard";
+import { sanitizeSlugInput } from "@/lib/slug";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import {
   extractConfigFormSnapshot,
   serializeConfigSnapshot,
@@ -85,6 +96,7 @@ function ConfigPage() {
   const [logo, setLogo] = useState(store?.logo ?? "");
   const [slug, setSlug] = useState(store?.slug || "");
   const [slugStatus, setSlugStatus] = useState<SlugCheckStatus>("idle");
+  const [confirmSlugOpen, setConfirmSlugOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [priceFilter, setPriceFilter] = useState(store?.priceFilterEnabled ?? false);
   const [libroActivo, setLibroActivo] = useState(store?.libroReclamacionesActivo ?? false);
@@ -226,7 +238,8 @@ function ConfigPage() {
     setSlugStatus("checking");
     slugCheckTimerRef.current = setTimeout(async () => {
       try {
-        const { data: isAvailable, error } = await supabase.rpc("check_slug_available", {
+        const { data: isAvailable, error } = await supabase.rpc("check_store_slug_available", {
+          p_store_id: store.id,
           p_slug: cleanSlug,
         });
         if (error) {
@@ -241,10 +254,7 @@ function ConfigPage() {
   };
 
   const handleSlugChange = (value: string) => {
-    const clean = value
-      .toLowerCase()
-      .replace(/\s+/g, "-")
-      .replace(/[^a-z0-9-]/g, "");
+    const clean = sanitizeSlugInput(value);
     setSlug(clean);
     runSlugAvailabilityCheck(clean);
   };
@@ -296,6 +306,66 @@ function ConfigPage() {
     focusable?.focus({ preventScroll: true });
   };
 
+  const executeSave = async () => {
+    const phoneResult = validatePhone(countryIso, phone);
+    const previousSlug = store.slug;
+
+    setLibroValidationShown(false);
+    setSaving(true);
+    try {
+      const normalizedPhone = phoneResult.e164Digits || toWhatsAppDigits(countryIso, phone);
+      await update(store.id, {
+        name: name.trim(),
+        countryCode,
+        countryIso,
+        phone: normalizedPhone,
+        logo: logo || null,
+        slug,
+        priceFilterEnabled: priceFilter,
+        libroReclamacionesActivo: libroActivo,
+        empresaRuc: empresaRuc.trim() || undefined,
+        empresaRazonSocial: empresaRazonSocial.trim() || undefined,
+        empresaDireccion: empresaDireccion.trim() || undefined,
+        showDiziBranding,
+        orderLinkEnabled: canUseOrderLink ? orderLinkEnabled : (store.orderLinkEnabled ?? false),
+      });
+
+      if (previousSlug && previousSlug !== slug) {
+        invalidateStorePublicCache(previousSlug);
+      }
+
+      const updatedStore = useApp.getState().stores.find((st) => st.id === store.id);
+      if (updatedStore) {
+        const nextBaseline = extractConfigFormSnapshot(updatedStore);
+        setLogo(nextBaseline.logo);
+        setPhone(nextBaseline.phone);
+        setSyncedBaseline(nextBaseline);
+      } else {
+        setSyncedBaseline({
+          ...currentSnapshot,
+          name: name.trim(),
+          phone: normalizedPhone,
+          empresaRuc: empresaRuc.trim(),
+          empresaRazonSocial: empresaRazonSocial.trim(),
+          empresaDireccion: empresaDireccion.trim(),
+        });
+      }
+
+      setSlugStatus("idle");
+      setSubmitAttempted(false);
+      toast.success("Configuración guardada correctamente");
+    } catch (err) {
+      const classified = classifySaveError(err, { context: "store" });
+      if (classified.kind === "slug_taken") {
+        setSlugStatus("taken");
+        scrollToField("config-slug-field");
+      }
+      toast.error(classified.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const save = async () => {
     setSubmitAttempted(true);
     if (libroActivo && !libroValidation.ok) {
@@ -322,51 +392,12 @@ function ConfigPage() {
       return;
     }
 
-    setLibroValidationShown(false);
-    setSaving(true);
-    try {
-      const normalizedPhone = phoneResult.e164Digits || toWhatsAppDigits(countryIso, phone);
-      await update(store.id, {
-        name: name.trim(),
-        countryCode,
-        countryIso,
-        phone: normalizedPhone,
-        logo: logo || null,
-        slug,
-        priceFilterEnabled: priceFilter,
-        libroReclamacionesActivo: libroActivo,
-        empresaRuc: empresaRuc.trim() || undefined,
-        empresaRazonSocial: empresaRazonSocial.trim() || undefined,
-        empresaDireccion: empresaDireccion.trim() || undefined,
-        showDiziBranding,
-        orderLinkEnabled: canUseOrderLink ? orderLinkEnabled : (store.orderLinkEnabled ?? false),
-      });
-
-      const updatedStore = useApp.getState().stores.find((st) => st.id === store.id);
-      if (updatedStore) {
-        const nextBaseline = extractConfigFormSnapshot(updatedStore);
-        setLogo(nextBaseline.logo);
-        setPhone(nextBaseline.phone);
-        setSyncedBaseline(nextBaseline);
-      } else {
-        setSyncedBaseline({
-          ...currentSnapshot,
-          name: name.trim(),
-          phone: normalizedPhone,
-          empresaRuc: empresaRuc.trim(),
-          empresaRazonSocial: empresaRazonSocial.trim(),
-          empresaDireccion: empresaDireccion.trim(),
-        });
-      }
-
-      setSlugStatus("idle");
-      setSubmitAttempted(false);
-      toast.success("Configuración guardada correctamente");
-    } catch (err) {
-      toast.error(classifySaveError(err, { context: "store" }).message);
-    } finally {
-      setSaving(false);
+    if (slug !== store.slug) {
+      setConfirmSlugOpen(true);
+      return;
     }
+
+    await executeSave();
   };
 
   const onLogo = async (file?: File) => {
@@ -1016,6 +1047,70 @@ function ConfigPage() {
         saveButtonTestId="mobile-save-config-btn"
         saveButtonClassName="min-h-[44px]"
       />
+
+      <AlertDialog open={confirmSlugOpen} onOpenChange={setConfirmSlugOpen}>
+        <AlertDialogContent data-testid="confirm-slug-change-dialog" className="max-w-md">
+          <AlertDialogHeader>
+            <AlertDialogTitle>¿Cambiar el enlace de tu tienda?</AlertDialogTitle>
+            <AlertDialogDescription asChild>
+              <div className="space-y-3 text-sm text-muted-foreground pt-1">
+                <div className="rounded-xl border border-border/60 bg-muted/30 p-3 space-y-2 text-xs">
+                  <div className="space-y-0.5">
+                    <span className="block text-[11px] font-semibold text-muted-foreground">
+                      Tu enlace actual:
+                    </span>
+                    <span
+                      data-testid="confirm-slug-old"
+                      className="block font-mono font-semibold text-foreground break-all"
+                    >
+                      {linkPrefix}
+                      {store.slug}
+                    </span>
+                  </div>
+                  <div className="space-y-0.5 pt-1 border-t border-border/40">
+                    <span className="block text-[11px] font-semibold text-muted-foreground">
+                      Tu nuevo enlace:
+                    </span>
+                    <span
+                      data-testid="confirm-slug-new"
+                      className="block font-mono font-bold text-primary break-all"
+                    >
+                      {linkPrefix}
+                      {slug}
+                    </span>
+                  </div>
+                </div>
+                <p>
+                  No te preocupes: si alguien abre tu enlace anterior (de WhatsApp, Instagram, un QR
+                  o un PDF), lo llevaremos automáticamente al nuevo. Además, nadie más podrá usar tu
+                  enlace anterior.
+                </p>
+                <p>
+                  Si más adelante quieres volver a tu enlace anterior, podrás hacerlo desde aquí.
+                </p>
+              </div>
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter className="gap-2 sm:gap-2">
+            <AlertDialogCancel
+              data-testid="confirm-slug-cancel-btn"
+              className="min-h-[44px] cursor-pointer"
+            >
+              Cancelar
+            </AlertDialogCancel>
+            <AlertDialogAction
+              data-testid="confirm-slug-accept-btn"
+              className="min-h-[44px] cursor-pointer"
+              onClick={() => {
+                setConfirmSlugOpen(false);
+                void executeSave();
+              }}
+            >
+              Cambiar enlace
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       {unsavedDialog}
     </div>

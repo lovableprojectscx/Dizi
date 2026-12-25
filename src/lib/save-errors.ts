@@ -14,6 +14,8 @@ export type SaveErrorKind =
   | "image_upload"
   | "plan_limit"
   | "conflict"
+  | "slug_taken"
+  | "slug_rate_limit"
   | "unknown";
 
 export interface ClassifiedSaveError {
@@ -209,6 +211,33 @@ export function classifySaveError(
       kind: "conflict",
       message:
         "Este producto se modificó desde otro dispositivo. Te mostramos la versión actual; revisa y vuelve a guardar.",
+      requiresLogin: false,
+    };
+  }
+
+  if (/slug_demasiados_cambios/i.test(msg)) {
+    return {
+      kind: "slug_rate_limit",
+      message: "Ya cambiaste tu enlace 3 veces hoy. Intenta mañana.",
+      requiresLogin: false,
+    };
+  }
+
+  if (
+    /slug_reservado|stores_slug_key|stores_slug_lower_key/i.test(msg) ||
+    (options?.context === "store" && String(e?.code || "") === "23505")
+  ) {
+    return {
+      kind: "slug_taken",
+      message: "Ese enlace ya no está disponible. Prueba con otro.",
+      requiresLogin: false,
+    };
+  }
+
+  if (/slug_invalido/i.test(msg)) {
+    return {
+      kind: "unknown",
+      message: "El enlace de tu tienda debe tener al menos 3 caracteres (letras, números y guiones).",
       requiresLogin: false,
     };
   }
