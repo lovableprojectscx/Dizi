@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { ArrowLeft, Sparkles, X } from "lucide-react";
+import { ArrowLeft, Sparkles, Store, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 function useIsDesktopSplit() {
@@ -37,6 +37,8 @@ export interface SlideShellProps {
   inviteLoading?: boolean;
   inviteBannerText?: string | null;
   invalidInviteBanner?: boolean;
+  invalidInviteMessage?: string | null;
+  networkErrorInviteMessage?: string | null;
   children: React.ReactNode;
 }
 
@@ -61,6 +63,8 @@ export function SlideShell({
   inviteLoading = false,
   inviteBannerText = null,
   invalidInviteBanner = false,
+  invalidInviteMessage = null,
+  networkErrorInviteMessage = null,
   children,
 }: SlideShellProps) {
   const isDesktopSplit = useIsDesktopSplit();
@@ -195,12 +199,23 @@ export function SlideShell({
             </div>
           )}
 
-          {!inviteLoading && invalidInviteBanner && (
+          {!inviteLoading && (invalidInviteMessage || invalidInviteBanner) && (
             <div
               data-testid="invalid-invite-banner"
               className="rounded-xl border border-red-300 bg-red-50 text-red-900 px-4 py-2.5 text-[13px] font-semibold"
             >
-              Esta invitación ya no es válida. Puedes crear tu tienda gratis igual.
+              {invalidInviteMessage ??
+                "Esta invitación ya no es válida. Puedes empezar tu prueba de 7 días gratis igual."}
+            </div>
+          )}
+
+          {!inviteLoading && networkErrorInviteMessage && (
+            <div
+              data-testid="network-error-invite-banner"
+              role="status"
+              className="rounded-xl border border-amber-300 bg-amber-50 text-amber-950 px-4 py-2.5 text-[13px] font-semibold"
+            >
+              {networkErrorInviteMessage}
             </div>
           )}
         </div>
@@ -271,48 +286,95 @@ export function SlideShell({
 }
 
 /**
- * Vista previa ultraligera usada en Pantalla 1 para no montar ni descargar
- * el árbol pesado de `PublicCatalog` mientras la persona escribe el nombre.
+ * Vista previa ultraligera usada en Pantalla 1 (y en Pantalla 2 antes de elegir rubro)
+ * para no montar ni descargar `PublicCatalog` ni mostrar fotos de otro rubro.
  */
-export function PreviewHeaderStub({ storeName }: { storeName: string }) {
-  const display = storeName.trim() || "Tu negocio";
-  const initial = display.charAt(0).toUpperCase() || "T";
+export function PreviewHeaderStub({
+  storeName,
+  showCatalogLabel = false,
+  showNeutralCards = false,
+  testId = "live-preview-stub",
+}: {
+  storeName: string;
+  showCatalogLabel?: boolean;
+  showNeutralCards?: boolean;
+  testId?: string;
+}) {
+  const trimmed = storeName.trim();
+  const display = trimmed || "Tu negocio";
+  const initial = trimmed ? trimmed.charAt(0).toUpperCase() : "";
 
   return (
-    <div
-      data-testid="live-preview-stub"
-      className="w-full lg:h-full flex flex-col bg-white rounded-2xl border border-[#312E81]/15 overflow-hidden shadow-xs"
-    >
-      <div className="bg-[#312E81] px-4 py-3.5 flex items-center gap-3 shrink-0">
-        <div
-          data-testid="preview-store-initial"
-          className="h-11 w-11 rounded-full bg-[#FAF7F2] text-[#312E81] font-heading font-bold text-lg flex items-center justify-center shrink-0"
+    <div className={cn("w-full", !showCatalogLabel && "lg:h-full flex flex-col")}>
+      {showCatalogLabel && (
+        <p
+          data-testid="preview-catalog-label"
+          className="text-[13px] font-medium text-[#312E81] mb-1.5"
         >
-          {initial}
-        </div>
-        <div className="min-w-0">
+          Así se verá tu catálogo
+        </p>
+      )}
+      <div
+        data-testid={testId}
+        className="w-full lg:h-full flex flex-col bg-white rounded-2xl border border-[#312E81]/15 overflow-hidden shadow-xs"
+      >
+        <div className="bg-[#312E81] px-4 py-3.5 flex items-center gap-3 shrink-0">
           <div
-            data-testid="preview-store-name"
-            className="text-base font-heading font-semibold text-[#FAF7F2] truncate"
+            data-testid="preview-store-initial"
+            className="h-11 w-11 rounded-full bg-[#FAF7F2] text-[#312E81] font-heading font-bold text-lg flex items-center justify-center shrink-0"
           >
-            {display}
+            {initial ? (
+              initial
+            ) : (
+              <Store
+                data-testid="preview-store-icon"
+                className="w-5 h-5 text-[#312E81]"
+                aria-hidden="true"
+              />
+            )}
           </div>
-          <div className="text-[12px] text-[#FAF7F2]/80 line-clamp-2 leading-snug">
-            Pide fácil directo por WhatsApp
+          <div className="min-w-0">
+            <div
+              data-testid="preview-store-name"
+              className="text-base font-heading font-semibold text-[#FAF7F2] truncate"
+            >
+              {display}
+            </div>
+            <div className="text-[12px] text-[#FAF7F2]/80 line-clamp-2 leading-snug">
+              Pide fácil directo por WhatsApp
+            </div>
           </div>
         </div>
-      </div>
-      <div className="hidden lg:grid grid-cols-2 gap-3 p-4 bg-[#FAF7F2] flex-1 content-start">
-        {[1, 2, 3, 4].map((idx) => (
+        {showNeutralCards ? (
           <div
-            key={idx}
-            className="rounded-xl border border-[#312E81]/10 bg-white p-2.5 space-y-2"
+            data-testid="preview-neutral-placeholders"
+            className="grid grid-cols-2 gap-3 p-3.5 bg-[#FAF7F2] flex-1 content-start"
           >
-            <div className="aspect-[4/3] rounded-lg bg-[#312E81]/8" />
-            <div className="h-3 w-4/5 rounded bg-[#312E81]/12" />
-            <div className="h-3 w-2/5 rounded bg-[#FF5C39]/35" />
+            {[1, 2].map((idx) => (
+              <div
+                key={idx}
+                className="rounded-xl border border-[#312E81]/12 bg-white p-2.5 space-y-2"
+              >
+                <div className="aspect-[4/3] rounded-lg bg-[#312E81]/8" />
+                <div className="h-3 w-4/5 rounded bg-[#312E81]/12" />
+                <div className="h-3 w-2/5 rounded bg-[#312E81]/10" />
+              </div>
+            ))}
           </div>
-        ))}
+        ) : (
+          <div className="hidden lg:grid grid-cols-2 gap-3 p-4 bg-[#FAF7F2] flex-1 content-start">
+            {[1, 2, 3, 4].map((idx) => (
+              <div
+                key={idx}
+                className="rounded-xl border border-[#312E81]/10 bg-white p-2.5 space-y-2"
+              >
+                <div className="aspect-[4/3] rounded-lg bg-[#312E81]/8" />
+                <div className="h-3 w-4/5 rounded bg-[#312E81]/12" />
+                <div className="h-3 w-2/5 rounded bg-[#FF5C39]/35" />
+              </div>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );

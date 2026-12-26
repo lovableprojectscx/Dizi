@@ -356,10 +356,6 @@ interface AppState {
   startImpersonation: (storeId: string) => void;
   /** Finaliza el modo suplantación y restaura la vista regular */
   stopImpersonation: () => void;
-  /** Incrementa el contador de clics hacia WhatsApp de la tienda */
-  incWhatsappClicks: (storeId: string) => void;
-  /** Incrementa el contador de visitas recibidas en el catálogo */
-  incViews: (storeId: string) => void;
   /** Elimina definitivamente una tienda y sus datos en cascada */
   deleteStore: (storeId: string) => Promise<void>;
   /** Envía las respuestas de la encuesta de calidad (F43) */
@@ -2100,38 +2096,6 @@ export const useApp = create<AppState>()(
         set({ currentStoreId: storeId, impersonatedBy: "superadmin" }),
 
       stopImpersonation: () => set({ impersonatedBy: null }),
-
-      incWhatsappClicks: async (storeId) => {
-        set((s) => ({
-          stores: s.stores.map((st) =>
-            st.id === storeId ? { ...st, whatsappClicks: st.whatsappClicks + 1 } : st,
-          ),
-        }));
-
-        try {
-          const { error } = await supabase.rpc("increment_whatsapp_clicks", {
-            store_id_param: storeId,
-          });
-          if (error) throw error;
-        } catch (error) {
-          console.error("[incWhatsappClicks] Error:", error);
-        }
-      },
-
-      incViews: async (storeId) => {
-        set((s) => ({
-          stores: s.stores.map((st) =>
-            st.id === storeId ? { ...st, views: (st.views || 0) + 1 } : st,
-          ),
-        }));
-
-        try {
-          const { error } = await supabase.rpc("increment_views", { store_id_param: storeId });
-          if (error) throw error;
-        } catch (error) {
-          console.error("[incViews] Error:", error);
-        }
-      },
 
       submitSurvey: async (storeId, version, answers) => {
         const { data, error } = await supabase.rpc("submit_survey", {

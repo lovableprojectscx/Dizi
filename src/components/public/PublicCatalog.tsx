@@ -210,28 +210,45 @@ import { WholesaleProgress } from "./WholesaleProgress";
 import { isStoreWholesaleEnabled, isWholesaleEligible, getUnitPrice } from "@/lib/wholesale";
 import {
   resolveEffectiveBloomBannerStyle,
+  resolveFeaturedGridProducts,
   shouldRemoveMainTopPadding,
 } from "@/lib/catalog-layout-helpers";
+import {
+  computeInitialViewCursor,
+  computeMaxPagesForView,
+  mergeProductsInDbOrder,
+} from "@/lib/catalog-pagination";
 
 const EMPTY_CART: any[] = [];
 const NO_IMAGE_PLACEHOLDER = "/images/sin-foto.svg";
+const CATALOG_LIST_RPC_RETRY = {
+  maxRetries: 1,
+  delays: [1000],
+  timeoutMs: 15000,
+};
 
 function InfiniteScrollSentinel({
   hasMore,
   onLoadMore,
+  onRetry,
   currentCount,
   totalCount,
+  isLoading,
+  hasError,
 }: {
   hasMore: boolean;
   onLoadMore: () => void;
+  onRetry: () => void;
   currentCount: number;
   totalCount: number;
+  isLoading: boolean;
+  hasError: boolean;
 }) {
   const sentinelRef = useRef<HTMLDivElement>(null);
   const isAutoAllowed = currentCount < 24;
 
   useEffect(() => {
-    if (!hasMore || !isAutoAllowed) return;
+    if (!hasMore || !isAutoAllowed || hasError || isLoading) return;
     const observer = new IntersectionObserver(
       (entries) => {
         if (entries[0].isIntersecting) {
@@ -244,9 +261,29 @@ function InfiniteScrollSentinel({
     const el = sentinelRef.current;
     if (el) observer.observe(el);
     return () => observer.disconnect();
-  }, [hasMore, isAutoAllowed, onLoadMore]);
+  }, [hasMore, isAutoAllowed, hasError, isLoading, onLoadMore]);
 
   if (!hasMore) return null;
+
+  if (hasError) {
+    return (
+      <div
+        role="alert"
+        data-testid="catalog-load-more-error"
+        className="col-span-full w-full py-8 flex flex-col items-center justify-center gap-3 select-none text-center px-4"
+      >
+        <button
+          type="button"
+          onClick={onRetry}
+          disabled={isLoading}
+          data-testid="catalog-load-more-retry"
+          className="flex items-center justify-center gap-2 text-xs sm:text-sm font-semibold text-foreground bg-muted/80 hover:bg-muted border border-border transition-all px-5 py-3 min-h-[44px] rounded-full shadow-xs cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+        >
+          <span>No se pudieron cargar más productos. Toca para reintentar.</span>
+        </button>
+      </div>
+    );
+  }
 
   if (!isAutoAllowed) {
     return (
@@ -254,9 +291,18 @@ function InfiniteScrollSentinel({
         <button
           type="button"
           onClick={onLoadMore}
-          className="flex items-center gap-2 text-sm font-bold text-primary-foreground bg-primary hover:bg-primary/90 transition-all px-6 py-3 rounded-full shadow-md hover:scale-105 active:scale-95"
+          disabled={isLoading}
+          data-testid="catalog-load-more-btn"
+          className="flex items-center gap-2 text-sm font-bold text-primary-foreground bg-primary hover:bg-primary/90 transition-all px-6 py-3 rounded-full shadow-md hover:scale-105 active:scale-95 disabled:opacity-70 disabled:cursor-not-allowed disabled:hover:scale-100"
         >
-          <span>Ver más productos ({currentCount} de {totalCount})</span>
+          {isLoading ? (
+            <>
+              <Loader2 className="h-4 w-4 animate-spin" />
+              <span>Cargando…</span>
+            </>
+          ) : (
+            <span>Ver más productos ({currentCount} de {totalCount})</span>
+          )}
         </button>
       </div>
     );
@@ -1492,11 +1538,20 @@ export function PublicCatalog({
   }, [bannersCount]);
 
   const [allProducts, setAllProducts] = useState<Product[]>(store.products || []);
+  const initialStoreProductsRef = useRef<Product[]>(store.products || []);
+  const viewCursorRef = useRef<Map<string, number>>(new Map());
+  const [exhaustedViewKeys, setExhaustedViewKeys] = useState<Record<string, boolean>>({});
+  const [paginationTick, setPaginationTick] = useState(0);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const totalProductsCount = store.totalProductsCount ?? (store.products?.length || 0);
 
   useEffect(() => {
-    setAllProducts(store.products || []);
+    const initialBatch = store.products || [];
+    initialStoreProductsRef.current = initialBatch;
+    viewCursorRef.current = new Map();
+    setExhaustedViewKeys({});
+    setPaginationTick((t) => t + 1);
+    setAllProducts(initialBatch);
   }, [store.products]);
 
   const productsWithImages = allProducts;
@@ -2262,6 +2317,14 @@ export function PublicCatalog({
   const [isCategoryFetching, setIsCategoryFetching] = useState(false);
   const [isPriceFetching, setIsPriceFetching] = useState(false);
   const [isServerSearching, setIsServerSearching] = useState(false);
+  const [loadMoreError, setLoadMoreError] = useState(false);
+  const [categoryFetchError, setCategoryFetchError] = useState(false);
+  const [searchFetchError, setSearchFetchError] = useState(false);
+  const [priceFetchError, setPriceFetchError] = useState(false);
+  const [categoryRetryNonce, setCategoryRetryNonce] = useState(0);
+  const [searchRetryNonce, setSearchRetryNonce] = useState(0);
+  const [priceRetryNonce, setPriceRetryNonce] = useState(0);
+  const loadMoreInFlightRef = useRef<string | null>(null);
   const hasActiveHeroBanner = activeBanners.length > 0;
   const isInitialFilterMountRef = useRef(true);
 
@@ -2385,15 +2448,59 @@ export function PublicCatalog({
 
   const expectedCategoryCount = activeCategoryObj?.productCount;
 
+  const allProductsRef = useRef(allProducts);
+  allProductsRef.current = allProducts;
   const allProductsLengthRef = useRef(allProducts.length);
   allProductsLengthRef.current = allProducts.length;
   const fetchedPriceKeyRef = useRef<string | null>(null);
   const prevPriceBoundsRef = useRef<{ min: number; max: number } | null>({ min: priceMin, max: priceMax });
 
+  const activePriceMin = activePriceFilter ? activePriceFilter[0] : null;
+  const activePriceMax = activePriceFilter ? activePriceFilter[1] : null;
+  const viewKey = `${store.slug}|${activeCat}|${query.trim()}|${activePriceMin ?? ""}|${activePriceMax ?? ""}`;
+  const viewKeyRef = useRef(viewKey);
+  viewKeyRef.current = viewKey;
+  const isViewExhausted = Boolean(exhaustedViewKeys[viewKey]);
+
+  const getViewCursor = useCallback(
+    (
+      key: string,
+      cat: string = activeCat,
+      q: string = query,
+      hasPrice: boolean = Boolean(activePriceFilter),
+    ) => {
+      const stored = viewCursorRef.current.get(key);
+      if (stored !== undefined) return stored;
+      return computeInitialViewCursor({
+        initialStoreProducts: initialStoreProductsRef.current,
+        activeCat: cat,
+        query: q,
+        hasPriceFilter: hasPrice,
+      });
+    },
+    [activeCat, query, activePriceFilter],
+  );
+
+  const markViewExhausted = useCallback((key: string) => {
+    setExhaustedViewKeys((prev) => (prev[key] ? prev : { ...prev, [key]: true }));
+  }, []);
+
+  useEffect(() => {
+    loadMoreInFlightRef.current = null;
+    setIsLoadingMore(false);
+    setLoadMoreError(false);
+    setCategoryFetchError(false);
+    setSearchFetchError(false);
+    setPriceFetchError(false);
+  }, [viewKey]);
+
   useEffect(() => {
     setPriceRange(null);
     fetchedPriceKeyRef.current = null;
     prevPriceBoundsRef.current = null;
+    viewCursorRef.current = new Map();
+    setExhaustedViewKeys({});
+    setPaginationTick((t) => t + 1);
   }, [store.id]);
 
   useEffect(() => {
@@ -2411,12 +2518,22 @@ export function PublicCatalog({
   }, [priceMin, priceMax]);
 
   const hasMoreProducts = useMemo(() => {
+    void paginationTick;
     if (mode === "bio") return false;
     if (visibleLimit < rawFiltered.length) return true;
-    if (isMockup) return false;
+    if (isMockup || isViewExhausted) return false;
+    if (activePriceFilter) return false;
+
+    const trimmedQuery = query.trim();
+    const cursor = getViewCursor(viewKey);
+
+    if (trimmedQuery.length >= 2) {
+      if (!viewCursorRef.current.has(viewKey)) return false;
+      return cursor < totalProductsCount;
+    }
 
     if (activeCat === "all") {
-      return allProducts.length < totalProductsCount && !query && !activePriceFilter;
+      return cursor < totalProductsCount;
     }
 
     if (activeCat === "sale") {
@@ -2424,22 +2541,25 @@ export function PublicCatalog({
     }
 
     // Para una categoría específica
-    if (expectedCategoryCount !== undefined && !activePriceFilter && !query) {
-      return rawFiltered.length < expectedCategoryCount;
+    if (expectedCategoryCount !== undefined) {
+      return cursor < expectedCategoryCount;
     }
 
-    return allProducts.length < totalProductsCount && !activePriceFilter && !query;
+    return cursor < totalProductsCount;
   }, [
+    paginationTick,
     mode,
     visibleLimit,
     rawFiltered.length,
     isMockup,
+    isViewExhausted,
     activeCat,
-    allProducts.length,
     totalProductsCount,
     query,
     activePriceFilter,
     expectedCategoryCount,
+    getViewCursor,
+    viewKey,
   ]);
 
   const loadMoreProducts = useCallback(async () => {
@@ -2450,34 +2570,105 @@ export function PublicCatalog({
       return;
     }
 
+    const reqKey = viewKeyRef.current;
     // 2. Si faltan productos en la base de datos para la vista actual, solicitar el siguiente bloque
-    if (!isLoadingMore && !isMockup && store?.slug) {
-      setIsLoadingMore(true);
-      try {
-        const isFilteringCat = activeCat !== "all" && activeCat !== "sale";
-        const isSearching = Boolean(query.trim());
+    if (loadMoreInFlightRef.current === reqKey || isMockup || !store?.slug) {
+      return;
+    }
 
-        const { data, error } = await invokePublicRpcWithRetry("get_public_store_products", {
-          p_store_slug: store.slug,
-          p_page_offset: isFilteringCat || isSearching ? rawFiltered.length : allProducts.length,
-          p_page_limit: 24,
-          p_category_id: isFilteringCat ? activeCat : null,
-          p_search_query: isSearching ? query.trim() : null,
-        });
+    loadMoreInFlightRef.current = reqKey;
+    setIsLoadingMore(true);
+    setLoadMoreError(false);
 
-        if (!error && Array.isArray(data) && data.length > 0) {
-          const newBatch: Product[] = data.map(mapRpcProduct);
+    try {
+      const isFilteringCat = activeCat !== "all" && activeCat !== "sale";
+      const trimmedQuery = query.trim();
+      const isSearching = Boolean(trimmedQuery);
+      const pageLimit = 24;
+      const viewTotal =
+        isFilteringCat && !isSearching && expectedCategoryCount !== undefined
+          ? expectedCategoryCount
+          : totalProductsCount;
+      const maxPages = computeMaxPagesForView(viewTotal, pageLimit);
 
-          setAllProducts((prev) => {
-            const existingIds = new Set(prev.map((p) => p.id));
-            const uniqueNew = newBatch.filter((p) => !existingIds.has(p.id));
-            return uniqueNew.length > 0 ? [...prev, ...uniqueNew] : prev;
-          });
-          setVisibleLimit((prev) => prev + 12);
+      let cursor = getViewCursor(reqKey);
+      let pagesFetched = 0;
+      let reachedEnd = false;
+      const knownIds = new Set(allProductsRef.current.map((p) => p.id));
+      const accumulatedNew: Product[] = [];
+
+      while (pagesFetched < maxPages) {
+        pagesFetched += 1;
+        const { data, error } = await invokePublicRpcWithRetry(
+          "get_public_store_products",
+          {
+            p_store_slug: store.slug,
+            p_page_offset: cursor,
+            p_page_limit: pageLimit,
+            p_category_id: isFilteringCat ? activeCat : null,
+            p_search_query: isSearching ? trimmedQuery : null,
+          },
+          CATALOG_LIST_RPC_RETRY,
+        );
+
+        if (viewKeyRef.current !== reqKey) return;
+
+        if (error) {
+          setLoadMoreError(true);
+          return;
         }
-      } catch (err) {
-        console.error("[loadMoreProducts] Error cargando siguiente bloque:", err);
-      } finally {
+
+        const batch = Array.isArray(data) ? data : [];
+        if (batch.length === 0) {
+          reachedEnd = true;
+          break;
+        }
+
+        cursor += batch.length;
+        viewCursorRef.current.set(reqKey, cursor);
+
+        const mappedBatch: Product[] = batch.map(mapRpcProduct);
+        for (const prod of mappedBatch) {
+          if (!knownIds.has(prod.id)) {
+            knownIds.add(prod.id);
+            accumulatedNew.push(prod);
+          }
+        }
+
+        const isLastPage =
+          batch.length < pageLimit ||
+          (!isSearching && viewTotal > 0 && cursor >= viewTotal);
+
+        if (isLastPage) {
+          reachedEnd = true;
+          break;
+        }
+
+        if (accumulatedNew.length > 0) {
+          break;
+        }
+        // Página con puros repetidos: pedir la siguiente en la misma acción hasta encontrar nuevos o llegar al final
+      }
+
+      if (reachedEnd || (pagesFetched >= maxPages && accumulatedNew.length === 0)) {
+        markViewExhausted(reqKey);
+      }
+
+      if (accumulatedNew.length > 0) {
+        setAllProducts((prev) => mergeProductsInDbOrder(prev, accumulatedNew));
+        setVisibleLimit((prev) => prev + 12);
+      }
+      setPaginationTick((t) => t + 1);
+    } catch (err) {
+      if (viewKeyRef.current === reqKey) {
+        setLoadMoreError(true);
+      }
+      console.error("[loadMoreProducts] Error cargando siguiente bloque:", err);
+    } finally {
+      if (loadMoreInFlightRef.current === reqKey) {
+        loadMoreInFlightRef.current = null;
+      }
+      if (viewKeyRef.current === reqKey) {
         setIsLoadingMore(false);
       }
     }
@@ -2485,92 +2676,148 @@ export function PublicCatalog({
     mode,
     visibleLimit,
     rawFiltered.length,
-    allProducts.length,
-    totalProductsCount,
-    isLoadingMore,
     isMockup,
     store?.slug,
     activeCat,
     query,
+    expectedCategoryCount,
+    totalProductsCount,
+    getViewCursor,
+    markViewExhausted,
   ]);
 
-  // Carga inmediata de categoría al hacer clic en ella (si aún no hay productos de esa categoría en memoria)
-  useEffect(() => {
-    if (isMockup || !store?.slug || activeCat === "all" || activeCat === "sale") return;
+  const handleRetryLoadMore = useCallback(() => {
+    setLoadMoreError(false);
+    void loadMoreProducts();
+  }, [loadMoreProducts]);
 
-    const currentMatchingCount = allProducts.filter((p) => p.categoryId === activeCat && p.visible && !p.isSample).length;
+  // Carga inmediata de categoría al hacer clic en ella (si su posición de lectura aún está en 0)
+  useEffect(() => {
+    if (isMockup || !store?.slug || activeCat === "all" || activeCat === "sale") {
+      setIsCategoryFetching(false);
+      return;
+    }
+    if (categoryFetchError) return;
+
+    const catViewKey = `${store.slug}|${activeCat}|||`;
+    const initialCatCursor = getViewCursor(catViewKey, activeCat, "", false);
     const expectedCount = expectedCategoryCount ?? 1;
 
-    if (currentMatchingCount === 0 && expectedCount > 0) {
+    if (initialCatCursor === 0 && !viewCursorRef.current.has(catViewKey) && expectedCount > 0) {
       let isMounted = true;
       setIsCategoryFetching(true);
+      setCategoryFetchError(false);
 
-      invokePublicRpcWithRetry("get_public_store_products", {
-        p_store_slug: store.slug,
-        p_page_offset: 0,
-        p_page_limit: 24,
-        p_category_id: activeCat,
-        p_search_query: null,
-      })
+      invokePublicRpcWithRetry(
+        "get_public_store_products",
+        {
+          p_store_slug: store.slug,
+          p_page_offset: 0,
+          p_page_limit: 24,
+          p_category_id: activeCat,
+          p_search_query: null,
+        },
+        CATALOG_LIST_RPC_RETRY,
+      )
         .then(({ data, error }: any) => {
           if (!isMounted) return;
-          if (!error && Array.isArray(data) && data.length > 0) {
-            const newBatch: Product[] = data.map(mapRpcProduct);
-
-            setAllProducts((prev) => {
-              const existingIds = new Set(prev.map((p) => p.id));
-              const uniqueNew = newBatch.filter((p) => !existingIds.has(p.id));
-              return uniqueNew.length > 0 ? [...prev, ...uniqueNew] : prev;
-            });
+          if (error) {
+            setCategoryFetchError(true);
+            return;
           }
+          const batch = Array.isArray(data) ? data : [];
+          viewCursorRef.current.set(catViewKey, batch.length);
+          if (
+            batch.length < 24 ||
+            (expectedCategoryCount !== undefined && batch.length >= expectedCategoryCount)
+          ) {
+            markViewExhausted(catViewKey);
+          }
+          if (batch.length > 0) {
+            const newBatch: Product[] = batch.map(mapRpcProduct);
+            setAllProducts((prev) => mergeProductsInDbOrder(prev, newBatch));
+          }
+          setPaginationTick((t) => t + 1);
         })
-        .catch((err: any) => console.error("[categoryFetch] Error fetching category products:", err))
+        .catch((err: any) => {
+          if (isMounted) setCategoryFetchError(true);
+          console.error("[categoryFetch] Error fetching category products:", err);
+        })
         .finally(() => {
           if (isMounted) setIsCategoryFetching(false);
         });
 
       return () => {
         isMounted = false;
+        setIsCategoryFetching(false);
       };
+    } else {
+      setIsCategoryFetching(false);
     }
-  }, [activeCat, isMockup, store?.slug, expectedCategoryCount, allProducts]);
+  }, [
+    activeCat,
+    isMockup,
+    store?.slug,
+    expectedCategoryCount,
+    categoryRetryNonce,
+    categoryFetchError,
+    getViewCursor,
+    markViewExhausted,
+  ]);
 
   // Búsqueda en servidor al escribir en el buscador con debounce
   useEffect(() => {
-    if (isMockup || !store?.slug || allProducts.length >= totalProductsCount) {
+    if (isMockup || !store?.slug || allProductsLengthRef.current >= totalProductsCount) {
       setIsServerSearching(false);
+      setSearchFetchError(false);
       return;
     }
 
     const trimmedQuery = query.trim();
     if (trimmedQuery.length < 2) {
       setIsServerSearching(false);
+      setSearchFetchError(false);
       return;
     }
 
     let cancelled = false;
     setIsServerSearching(true);
+    setSearchFetchError(false);
 
     const timer = setTimeout(async () => {
       try {
-        const { data, error } = await invokePublicRpcWithRetry("get_public_store_products", {
-          p_store_slug: store.slug,
-          p_page_offset: 0,
-          p_page_limit: 48,
-          p_category_id: activeCat !== "all" && activeCat !== "sale" ? activeCat : null,
-          p_search_query: trimmedQuery,
-        });
+        const { data, error } = await invokePublicRpcWithRetry(
+          "get_public_store_products",
+          {
+            p_store_slug: store.slug,
+            p_page_offset: 0,
+            p_page_limit: 48,
+            p_category_id: activeCat !== "all" && activeCat !== "sale" ? activeCat : null,
+            p_search_query: trimmedQuery,
+          },
+          CATALOG_LIST_RPC_RETRY,
+        );
 
-        if (!cancelled && !error && Array.isArray(data) && data.length > 0) {
-          const newBatch: Product[] = data.map(mapRpcProduct);
+        if (cancelled) return;
 
-          setAllProducts((prev) => {
-            const existingIds = new Set(prev.map((p) => p.id));
-            const uniqueNew = newBatch.filter((p) => !existingIds.has(p.id));
-            return uniqueNew.length > 0 ? [...prev, ...uniqueNew] : prev;
-          });
+        if (error) {
+          setSearchFetchError(true);
+          return;
         }
+
+        const batch = Array.isArray(data) ? data : [];
+        const searchKey = `${store.slug}|${activeCat}|${trimmedQuery}|${activePriceMin ?? ""}|${activePriceMax ?? ""}`;
+        viewCursorRef.current.set(searchKey, batch.length);
+        if (batch.length < 48) {
+          markViewExhausted(searchKey);
+        }
+        if (batch.length > 0) {
+          const newBatch: Product[] = batch.map(mapRpcProduct);
+          setAllProducts((prev) => mergeProductsInDbOrder(prev, newBatch));
+        }
+        setPaginationTick((t) => t + 1);
       } catch (err) {
+        if (!cancelled) setSearchFetchError(true);
         console.error("[serverSearch] Error buscando en servidor:", err);
       } finally {
         if (!cancelled) {
@@ -2582,15 +2829,17 @@ export function PublicCatalog({
     return () => {
       cancelled = true;
       clearTimeout(timer);
+      setIsServerSearching(false);
     };
-  }, [query, activeCat, isMockup, store?.slug, allProducts.length, totalProductsCount]);
+  }, [query, activeCat, isMockup, store?.slug, totalProductsCount, searchRetryNonce]);
 
   // F66 PR 1b: registrar búsqueda normalizada con debounce (~1,2 s) y zero_results
+  // RF-78.1: si la búsqueda en servidor falló, NO se registra como zeroResults.
   const rawFilteredCountRef = useRef(rawFiltered.length);
   rawFilteredCountRef.current = rawFiltered.length;
 
   useEffect(() => {
-    if (mode !== "catalog" || isMockup || !store?.id || isServerSearching) return;
+    if (mode !== "catalog" || isMockup || !store?.id || isServerSearching || searchFetchError) return;
     const normalized = normalizeSearchTerm(query);
     if (!normalized) return;
 
@@ -2607,12 +2856,9 @@ export function PublicCatalog({
     }, 1200);
 
     return () => clearTimeout(timer);
-  }, [query, mode, isMockup, store?.id, isServerSearching]);
+  }, [query, mode, isMockup, store?.id, isServerSearching, searchFetchError]);
 
   // Consulta en servidor por rango de precios para catálogos grandes (>36 productos)
-  const activePriceMin = activePriceFilter ? activePriceFilter[0] : null;
-  const activePriceMax = activePriceFilter ? activePriceFilter[1] : null;
-
   useEffect(() => {
     if (
       mode === "bio" ||
@@ -2624,6 +2870,7 @@ export function PublicCatalog({
     ) {
       if (activePriceMin === null || activePriceMax === null) fetchedPriceKeyRef.current = null;
       setIsPriceFetching(false);
+      setPriceFetchError(false);
       return;
     }
 
@@ -2635,6 +2882,7 @@ export function PublicCatalog({
 
     let cancelled = false;
     setIsPriceFetching(true);
+    setPriceFetchError(false);
 
     const timer = setTimeout(async () => {
       try {
@@ -2643,15 +2891,19 @@ export function PublicCatalog({
         const maxPlanLimit = effectiveProductLimit === Infinity ? 1000 : effectiveProductLimit;
         const serverLimit = Math.min(Math.max(totalProductsCount, 48), maxPlanLimit);
 
-        const { data, error } = await invokePublicRpcWithRetry("get_public_store_products", {
-          p_store_slug: store.slug,
-          p_page_offset: 0,
-          p_page_limit: serverLimit,
-          p_category_id: isFilteringCat ? activeCat : null,
-          p_search_query: isSearching ? query.trim() : null,
-          p_min_price: activePriceMin,
-          p_max_price: activePriceMax,
-        });
+        const { data, error } = await invokePublicRpcWithRetry(
+          "get_public_store_products",
+          {
+            p_store_slug: store.slug,
+            p_page_offset: 0,
+            p_page_limit: serverLimit,
+            p_category_id: isFilteringCat ? activeCat : null,
+            p_search_query: isSearching ? query.trim() : null,
+            p_min_price: activePriceMin,
+            p_max_price: activePriceMax,
+          },
+          CATALOG_LIST_RPC_RETRY,
+        );
 
         if (cancelled) return;
 
@@ -2659,11 +2911,7 @@ export function PublicCatalog({
           fetchedPriceKeyRef.current = reqKey;
           if (data.length > 0) {
             const newBatch: Product[] = data.map(mapRpcProduct);
-            setAllProducts((prev) => {
-              const existingIds = new Set(prev.map((p) => p.id));
-              const uniqueNew = newBatch.filter((p) => !existingIds.has(p.id));
-              return uniqueNew.length > 0 ? [...prev, ...uniqueNew] : prev;
-            });
+            setAllProducts((prev) => mergeProductsInDbOrder(prev, newBatch));
           }
           return;
         }
@@ -2674,6 +2922,7 @@ export function PublicCatalog({
           const batchSize = 48;
           const collected: Product[] = [];
           const maxOffset = Math.min(totalProductsCount, maxPlanLimit);
+          let legacyFailed = false;
 
           while (offset < maxOffset && !cancelled) {
             const { data: legacyData, error: legacyError } = await invokePublicRpcWithRetry(
@@ -2685,25 +2934,36 @@ export function PublicCatalog({
                 p_category_id: null,
                 p_search_query: null,
               },
+              CATALOG_LIST_RPC_RETRY,
             );
-            if (legacyError || !Array.isArray(legacyData) || legacyData.length === 0) break;
+            if (legacyError) {
+              legacyFailed = true;
+              break;
+            }
+            if (!Array.isArray(legacyData) || legacyData.length === 0) break;
             collected.push(...legacyData.map(mapRpcProduct));
             offset += legacyData.length;
             if (legacyData.length < batchSize) break;
           }
 
           if (!cancelled) {
-            fetchedPriceKeyRef.current = reqKey;
+            if (legacyFailed) {
+              setPriceFetchError(true);
+            } else {
+              fetchedPriceKeyRef.current = reqKey;
+            }
             if (collected.length > 0) {
-              setAllProducts((prev) => {
-                const existingIds = new Set(prev.map((p) => p.id));
-                const uniqueNew = collected.filter((p) => !existingIds.has(p.id));
-                return uniqueNew.length > 0 ? [...prev, ...uniqueNew] : prev;
-              });
+              setAllProducts((prev) => mergeProductsInDbOrder(prev, collected));
             }
           }
+          return;
+        }
+
+        if (error) {
+          setPriceFetchError(true);
         }
       } catch (err) {
+        if (!cancelled) setPriceFetchError(true);
         console.error("[priceFilterFetch] Error consultando rango de precios:", err);
       } finally {
         if (!cancelled) setIsPriceFetching(false);
@@ -2713,6 +2973,7 @@ export function PublicCatalog({
     return () => {
       cancelled = true;
       clearTimeout(timer);
+      setIsPriceFetching(false);
     };
   }, [
     mode,
@@ -2724,7 +2985,25 @@ export function PublicCatalog({
     query,
     totalProductsCount,
     effectiveProductLimit,
+    priceRetryNonce,
   ]);
+
+  const activeFilterError = categoryFetchError || searchFetchError || priceFetchError;
+  const handleRetryActiveFilterFetch = useCallback(() => {
+    if (categoryFetchError) {
+      setCategoryFetchError(false);
+      setCategoryRetryNonce((n) => n + 1);
+    }
+    if (searchFetchError) {
+      setSearchFetchError(false);
+      setSearchRetryNonce((n) => n + 1);
+    }
+    if (priceFetchError) {
+      setPriceFetchError(false);
+      fetchedPriceKeyRef.current = null;
+      setPriceRetryNonce((n) => n + 1);
+    }
+  }, [categoryFetchError, searchFetchError, priceFetchError]);
 
   // Hidratación de productos del carrito fuera de los primeros 36 (sin mezclarlos en la grilla del catálogo)
   const [extraCartProducts, setExtraCartProducts] = useState<Record<string, Product>>({});
@@ -3419,6 +3698,26 @@ export function PublicCatalog({
         <div className="p-3 rounded-full bg-muted/50 text-muted-foreground mb-1">
           <Search className="h-6 w-6" />
         </div>
+        {activeFilterError ? (
+          <div
+            role="alert"
+            data-testid="catalog-filter-fetch-error"
+            className="flex flex-col items-center justify-center gap-3"
+          >
+            <p className="text-sm sm:text-base font-bold text-foreground max-w-md">
+              No se pudieron cargar más productos. Toca para reintentar.
+            </p>
+            <Button
+              type="button"
+              onClick={handleRetryActiveFilterFetch}
+              data-testid="catalog-filter-fetch-retry"
+              className="rounded-full px-6 py-2.5 min-h-[44px] text-xs font-bold cursor-pointer"
+            >
+              Reintentar
+            </Button>
+          </div>
+        ) : (
+        <>
         <p className="text-base sm:text-lg font-bold text-foreground max-w-md">
           {searchTerm ? (
             activeCat !== "all" && noResultsCatName ? (
@@ -3473,28 +3772,35 @@ export function PublicCatalog({
             </a>
           )}
         </div>
+        </>
+        )}
       </div>
     );
   };
 
-  /* Auto-abrir producto específico si la URL contiene ?p=ID o ?producto=ID (con carga bajo demanda si está >24) */
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    const urlParams = new URLSearchParams(window.location.search);
-    const targetProductId = urlParams.get("p") || urlParams.get("producto");
-    if (!targetProductId) return;
+  // RF-78.4: Carga compartida de un producto por ID (usada por deep-link ?p= y por el cintillo)
+  const openProductById = useCallback(
+    async (targetProductId: string, isCancelledCheck?: () => boolean) => {
+      if (!targetProductId) return;
 
-    const localFound =
-      allProducts.find((prod) => prod.id === targetProductId) ||
-      store.products?.find((prod) => prod.id === targetProductId);
+      const localFound =
+        allProductsRef.current.find(
+          (prod) => prod.id === targetProductId && prod.visible !== false && !prod.isSample,
+        ) ||
+        store.products?.find(
+          (prod) => prod.id === targetProductId && prod.visible !== false && !prod.isSample,
+        );
 
-    if (localFound) {
-      setViewingProduct(localFound);
-      return;
-    }
+      if (localFound) {
+        setViewingProduct(localFound);
+        return;
+      }
 
-    let isCancelled = false;
-    const fetchTargetProduct = async () => {
+      if (isMockup) {
+        toast("Ese producto ya no está disponible", { icon: "ℹ️" });
+        return;
+      }
+
       try {
         const { data: rows, error } = await publicSelectProducts<any[]>({
           select:
@@ -3506,9 +3812,9 @@ export function PublicCatalog({
         });
         const data = Array.isArray(rows) ? rows[0] ?? null : rows;
 
-        if (isCancelled) return;
+        if (isCancelledCheck?.()) return;
 
-        if (error || !data || data.is_sample) {
+        if (error || !data || data.is_sample || data.visible === false) {
           toast("Ese producto ya no está disponible", { icon: "ℹ️" });
           return;
         }
@@ -3530,24 +3836,31 @@ export function PublicCatalog({
           createdAt: data.created_at,
         };
 
-        setAllProducts((prev) => {
-          if (prev.some((p) => p.id === mappedProduct.id)) return prev;
-          return [mappedProduct, ...prev];
-        });
+        setAllProducts((prev) => mergeProductsInDbOrder(prev, [mappedProduct]));
         setViewingProduct(mappedProduct);
       } catch {
-        if (!isCancelled) {
+        if (!isCancelledCheck?.()) {
           toast("Ese producto ya no está disponible", { icon: "ℹ️" });
         }
       }
-    };
+    },
+    [isMockup, store.id, store.products],
+  );
 
-    fetchTargetProduct();
+  /* Auto-abrir producto específico si la URL contiene ?p=ID o ?producto=ID (con carga bajo demanda si está >36) */
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const urlParams = new URLSearchParams(window.location.search);
+    const targetProductId = urlParams.get("p") || urlParams.get("producto");
+    if (!targetProductId) return;
+
+    let isCancelled = false;
+    void openProductById(targetProductId, () => isCancelled);
 
     return () => {
       isCancelled = true;
     };
-  }, [store.id, store.products]);
+  }, [openProductById]);
 
   /* ── Render ──────────────────────────────────────── */
   if (store.paused) {
@@ -3621,7 +3934,13 @@ export function PublicCatalog({
         }
       `}</style>
       {/* Cintillo de Anuncios Promocional */}
-      {isPromoBarVisible && (
+      {isPromoBarVisible && (() => {
+        const hasPromoBarAction = Boolean(
+          store.promoBarActionType &&
+            store.promoBarActionType !== "none" &&
+            (store.promoBarActionType === "cart" || Boolean(store.promoBarActionValue?.trim())),
+        );
+        return (
         <div
           ref={promoBarRef}
           data-testid="promo-bar"
@@ -3638,18 +3957,28 @@ export function PublicCatalog({
         >
           {/* Contenido / Botón */}
           <div
+            data-testid="promo-bar-content"
+            data-clickable={hasPromoBarAction ? "true" : "false"}
             className={cn(
               "flex-1 flex items-center justify-center gap-3 text-xs font-bold font-sans overflow-hidden",
-              store.promoBarActionType !== "none" && "cursor-pointer select-none"
+              hasPromoBarAction && "cursor-pointer select-none"
             )}
             onClick={() => {
-              if (store.promoBarActionType === "none" || !store.promoBarActionType) return;
-              
+              if (!hasPromoBarAction) return;
+
               if (store.promoBarActionType === "product" && store.promoBarActionValue) {
-                const prod = store.products?.find((p) => p.id === store.promoBarActionValue);
-                if (prod) setViewingProduct(prod);
+                void openProductById(store.promoBarActionValue);
               } else if (store.promoBarActionType === "category" && store.promoBarActionValue) {
-                setActiveCat(store.promoBarActionValue);
+                const targetCat = store.promoBarActionValue;
+                const catExists =
+                  targetCat === "all" ||
+                  targetCat === "sale" ||
+                  Boolean(store.categories?.some((c) => c.id === targetCat));
+                if (!catExists) {
+                  toast("Esa categoría ya no está disponible", { icon: "ℹ️" });
+                  return;
+                }
+                setActiveCat(targetCat);
                 // Scroll suave a productos
                 document.getElementById("catalogo")?.scrollIntoView({ behavior: "smooth" });
               } else if (store.promoBarActionType === "url" && store.promoBarActionValue) {
@@ -3685,7 +4014,7 @@ export function PublicCatalog({
               <span className="text-center truncate">{store.promoBarText}</span>
             )}
 
-            {store.promoBarActionType !== "none" && store.promoBarActionType && (
+            {hasPromoBarAction && (
               <span className="shrink-0 text-[9px] bg-white/20 hover:bg-white/30 px-2 py-0.5 rounded-full uppercase tracking-wider flex items-center gap-0.5 select-none transition">
                 {store.promoBarActionType === "coupon" ? "Copiar" : "Ver"}
                 <ChevronRight className="h-3 w-3" />
@@ -3704,7 +4033,8 @@ export function PublicCatalog({
             <X className="h-3.5 w-3.5" />
           </button>
         </div>
-      )}
+        );
+      })()}
 
       {/* Preview banner */}
       {!store.isPublished && (
@@ -4556,7 +4886,7 @@ export function PublicCatalog({
               cfg.layout !== "bloom" &&
               cfg.layout !== "nature" &&
               cfg.layout !== "lookbook" ? (
-              isCategoryFetching || isPriceFetching || isLoadingMore ? (
+              isCategoryFetching || isPriceFetching || isLoadingMore || isServerSearching ? (
                 <div className="flex flex-col items-center justify-center py-16 text-center space-y-3">
                   <Loader2 className="w-8 h-8 animate-spin text-primary opacity-80" />
                   <p className="text-xs text-muted-foreground font-medium">
@@ -5091,7 +5421,7 @@ export function PublicCatalog({
 
                 {renderResultsBar()}
                 {filtered.length === 0 ? (
-                  isCategoryFetching || isPriceFetching || isLoadingMore ? (
+                  isCategoryFetching || isPriceFetching || isLoadingMore || isServerSearching ? (
                     <div className="flex flex-col items-center justify-center py-16 text-center space-y-3">
                       <Loader2 className="w-8 h-8 animate-spin text-primary opacity-80" />
                       <p className="text-xs text-muted-foreground font-medium">
@@ -6832,18 +7162,12 @@ export function PublicCatalog({
                     </h3>
                   )}
                   {(() => {
-                    const gridProducts =
-                      activeCat === "all"
-                        ? (!isNarrowing && !shortLayout.hideCarouselAll
-                            ? filtered.filter(
-                                (p) =>
-                                  !(
-                                    p.description?.includes("#destacado") ||
-                                    p.name?.includes("#destacado")
-                                  ),
-                              )
-                            : filtered)
-                        : filtered;
+                    const gridProducts = resolveFeaturedGridProducts(filtered, {
+                      activeCat,
+                      isNarrowing,
+                      hideCarouselAll: shortLayout.hideCarouselAll,
+                      showCarousel: store.showFeatured !== false,
+                    });
                     const gridShortMode = resolveShortGridMode({
                       isShortActive: shortLayout.isShortActive,
                       designId: spec.id,
@@ -6860,7 +7184,7 @@ export function PublicCatalog({
                         : "";
 
                     if (gridProducts.length === 0) {
-                      if (isCategoryFetching || isPriceFetching || isLoadingMore) {
+                      if (isCategoryFetching || isPriceFetching || isLoadingMore || isServerSearching) {
                         return (
                           <div className="flex flex-col items-center justify-center py-16 text-center space-y-3">
                             <Loader2 className="w-8 h-8 animate-spin text-primary opacity-80" />
@@ -7765,18 +8089,12 @@ export function PublicCatalog({
                         </h3>
                       )}
                       {(() => {
-                        const gridProducts =
-                          activeCat === "all"
-                            ? (!isNarrowing && !shortLayout.hideCarouselAll
-                                ? filtered.filter(
-                                    (p) =>
-                                      !(
-                                        p.description?.includes("#destacado") ||
-                                        p.name?.includes("#destacado")
-                                      ),
-                                  )
-                                : filtered)
-                            : filtered;
+                        const gridProducts = resolveFeaturedGridProducts(filtered, {
+                          activeCat,
+                          isNarrowing,
+                          hideCarouselAll: shortLayout.hideCarouselAll,
+                          showCarousel: store.showFeatured !== false,
+                        });
                         const gridShortMode = resolveShortGridMode({
                           isShortActive: shortLayout.isShortActive,
                           designId: spec.id,
@@ -7793,7 +8111,7 @@ export function PublicCatalog({
                             : "";
 
                         if (gridProducts.length === 0) {
-                          if (isCategoryFetching || isPriceFetching || isLoadingMore) {
+                          if (isCategoryFetching || isPriceFetching || isLoadingMore || isServerSearching) {
                             return (
                               <div className="flex flex-col items-center justify-center py-16 text-center space-y-3">
                                 <Loader2 className="w-8 h-8 animate-spin text-primary opacity-80" />
@@ -8740,18 +9058,12 @@ export function PublicCatalog({
                     </h3>
                   )}
                   {(() => {
-                    const gridProducts =
-                      activeCat === "all"
-                        ? (!isNarrowing && !shortLayout.hideCarouselAll
-                            ? filtered.filter(
-                                (p) =>
-                                  !(
-                                    p.description?.includes("#destacado") ||
-                                    p.name?.includes("#destacado")
-                                  ),
-                              )
-                            : filtered)
-                        : filtered;
+                    const gridProducts = resolveFeaturedGridProducts(filtered, {
+                      activeCat,
+                      isNarrowing,
+                      hideCarouselAll: shortLayout.hideCarouselAll,
+                      showCarousel: store.showFeatured !== false,
+                    });
                     const gridShortMode = resolveShortGridMode({
                       isShortActive: shortLayout.isShortActive,
                       designId: spec.id,
@@ -8768,7 +9080,7 @@ export function PublicCatalog({
                         : "";
 
                     if (gridProducts.length === 0) {
-                      if (isCategoryFetching || isPriceFetching || isLoadingMore) {
+                      if (isCategoryFetching || isPriceFetching || isLoadingMore || isServerSearching) {
                         return (
                           <div className="flex flex-col items-center justify-center py-16 text-center space-y-3">
                             <Loader2 className="w-8 h-8 animate-spin text-primary opacity-80" />
@@ -9546,13 +9858,34 @@ export function PublicCatalog({
               />
             )}
 
+            {/* Aviso con reintento cuando ya hay resultados en memoria pero falló búsqueda/categoría/precio */}
+            {mode !== "bio" && filtered.length > 0 && activeFilterError && (
+              <div
+                role="alert"
+                data-testid="catalog-filter-fetch-error-inline"
+                className="col-span-full w-full py-6 flex flex-col items-center justify-center gap-3 select-none text-center px-4"
+              >
+                <button
+                  type="button"
+                  onClick={handleRetryActiveFilterFetch}
+                  data-testid="catalog-filter-fetch-retry-inline"
+                  className="flex items-center justify-center gap-2 text-xs sm:text-sm font-semibold text-foreground bg-muted/80 hover:bg-muted border border-border transition-all px-5 py-3 min-h-[44px] rounded-full shadow-xs cursor-pointer"
+                >
+                  <span>No se pudieron cargar más productos. Toca para reintentar.</span>
+                </button>
+              </div>
+            )}
+
             {/* Sentinel de Carga Progresiva (Infinite Scroll) - Exclusivo del catálogo general */}
             {mode !== "bio" && (
               <InfiniteScrollSentinel
                 hasMore={hasMoreProducts}
                 onLoadMore={loadMoreProducts}
+                onRetry={handleRetryLoadMore}
                 currentCount={filtered.length}
                 totalCount={Math.max(rawFiltered.length, totalProductsCount)}
+                isLoading={isLoadingMore}
+                hasError={loadMoreError}
               />
             )}
 
