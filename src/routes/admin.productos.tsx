@@ -1350,15 +1350,27 @@ function SingleProductDialog({
                             >
                               <div className="relative shrink-0">
                                 {v.image ? (
-                                  <div className="relative group w-11 h-11 rounded-lg overflow-hidden border border-slate-300 dark:border-slate-700 bg-white">
-                                    <img src={v.image} alt={v.name} className="w-full h-full object-cover" />
+                                  <div className="relative group w-11 h-11">
+                                    <img src={v.image} alt={v.name} className="w-full h-full object-cover rounded-lg border border-slate-300 dark:border-slate-700 bg-white" />
                                     <button
                                       type="button"
                                       onClick={() => handleRemoveVarImage(index)}
-                                      className="absolute inset-0 bg-black/60 text-white opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity cursor-pointer"
+                                      aria-label={
+                                        v.name?.trim()
+                                          ? `Quitar foto de la variante ${v.name.trim()}`
+                                          : "Quitar foto de la variante"
+                                      }
+                                      data-testid={`remove-var-image-${index}`}
+                                      className="absolute inset-0 w-11 h-11 min-w-[44px] min-h-[44px] rounded-lg flex items-center justify-center transition-opacity cursor-pointer bg-transparent opacity-100 [@media(hover:hover)]:bg-black/60 [@media(hover:hover)]:text-white [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                                       title="Quitar foto"
                                     >
-                                      <Trash2 className="h-3.5 w-3.5" />
+                                      <Trash2 className="hidden [@media(hover:hover)]:block h-3.5 w-3.5" aria-hidden="true" />
+                                      <span
+                                        aria-hidden="true"
+                                        className="[@media(hover:hover)]:hidden absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-zinc-900/90 text-white shadow-sm flex items-center justify-center border border-white/80"
+                                      >
+                                        <Trash2 className="h-3 w-3" />
+                                      </span>
                                     </button>
                                   </div>
                                 ) : (
@@ -4623,15 +4635,29 @@ function ProductsPage() {
                                   {/* Subir foto de variante */}
                                   <div className="relative shrink-0">
                                     {v.image ? (
-                                      <div className="relative group w-7 h-7 rounded-md overflow-hidden border border-zinc-300 dark:border-zinc-700 bg-white">
-                                        <img src={v.image} alt={v.name} className="w-full h-full object-cover" />
+                                      <div className="relative group w-11 h-11 [@media(hover:hover)]:w-7 [@media(hover:hover)]:h-7 flex items-center justify-center">
+                                        <div className="w-7 h-7 rounded-md overflow-hidden border border-zinc-300 dark:border-zinc-700 bg-white pointer-events-none">
+                                          <img src={v.image} alt={v.name} className="w-full h-full object-cover" />
+                                        </div>
                                         <button
                                           type="button"
                                           onClick={() => handleRemoveBulkVarImage(vIdx)}
-                                          className="absolute inset-0 bg-black/60 text-white opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity cursor-pointer"
+                                          aria-label={
+                                            v.name?.trim()
+                                              ? `Quitar foto de la variante ${v.name.trim()}`
+                                              : "Quitar foto de la variante"
+                                          }
+                                          data-testid={`remove-bulk-var-image-${vIdx}`}
+                                          className="absolute inset-0 w-11 h-11 min-w-[44px] min-h-[44px] [@media(hover:hover)]:w-7 [@media(hover:hover)]:h-7 [@media(hover:hover)]:min-w-0 [@media(hover:hover)]:min-h-0 rounded-md flex items-center justify-center transition-opacity cursor-pointer bg-transparent opacity-100 [@media(hover:hover)]:bg-black/60 [@media(hover:hover)]:text-white [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                                           title="Quitar foto"
                                         >
-                                          <Trash2 className="h-3 w-3" />
+                                          <Trash2 className="hidden [@media(hover:hover)]:block h-3 w-3" aria-hidden="true" />
+                                          <span
+                                            aria-hidden="true"
+                                            className="[@media(hover:hover)]:hidden absolute top-0.5 right-0.5 w-4 h-4 rounded-full bg-zinc-900/90 text-white shadow-sm flex items-center justify-center border border-white/80"
+                                          >
+                                            <Trash2 className="h-2.5 w-2.5" />
+                                          </span>
                                         </button>
                                       </div>
                                     ) : (

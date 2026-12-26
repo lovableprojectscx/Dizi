@@ -963,4 +963,61 @@ describe("Nivel 1 — Contrato contra Supabase local real (PostgREST + Auth + RP
       ]);
     }
   });
+
+  it("F78 RF-78.6: share_events acepta style='navidad' y rechaza un estilo inválido", async () => {
+    const okInsert = await ownerAClient.from("share_events").insert({
+      store_id: "s_zz_ci_a",
+      style: "navidad",
+      size: "historia",
+      source: "productos",
+    });
+    expect(okInsert.error).toBeNull();
+
+    const badInsert = await ownerAClient.from("share_events").insert({
+      store_id: "s_zz_ci_a",
+      style: "invalido_f78",
+      size: "historia",
+      source: "productos",
+    });
+    expect(badInsert.error).not.toBeNull();
+    expect(badInsert.error?.code).toBe("23514");
+
+    await pg.query(
+      "DELETE FROM public.share_events WHERE store_id = 's_zz_ci_a' AND style = 'navidad'",
+    );
+  });
+
+  it("F78 RF-78.7: increment_views e increment_whatsapp_clicks sin permiso EXECUTE para PUBLIC, anon ni authenticated", async () => {
+    const privs = await pg.query(`
+      SELECT
+        p.proname,
+        p.oid::regprocedure::text AS sig,
+        has_function_privilege('public', p.oid, 'EXECUTE') AS pub_exec,
+        has_function_privilege('anon', p.oid, 'EXECUTE') AS anon_exec,
+        has_function_privilege('authenticated', p.oid, 'EXECUTE') AS auth_exec
+      FROM pg_proc p
+      JOIN pg_namespace n ON n.oid = p.pronamespace
+      WHERE n.nspname = 'public'
+        AND p.proname IN ('increment_views', 'increment_whatsapp_clicks')
+      ORDER BY p.proname
+    `);
+    expect(privs.rows.length).toBeGreaterThanOrEqual(2);
+    for (const row of privs.rows) {
+      expect(row.pub_exec, `${row.sig} PUBLIC`).toBe(false);
+      expect(row.anon_exec, `${row.sig} anon`).toBe(false);
+      expect(row.auth_exec, `${row.sig} authenticated`).toBe(false);
+    }
+
+    const anonViews = await anonClient.rpc("increment_views", {
+      store_id_param: "s_zz_ci_a",
+    });
+    expect(anonViews.error).not.toBeNull();
+    expect(anonViews.error?.code).toBe("42501");
+
+    const anonClicks = await anonClient.rpc("increment_whatsapp_clicks", {
+      store_id_param: "s_zz_ci_a",
+    });
+    expect(anonClicks.error).not.toBeNull();
+    expect(anonClicks.error?.code).toBe("42501");
+  });
 });

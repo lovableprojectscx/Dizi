@@ -638,8 +638,8 @@ function ConfigPage() {
             </h2>
           </div>
 
-          <div className="grid gap-5 sm:grid-cols-2">
-            <div id="config-name-field" className="space-y-1.5">
+          <div className="grid gap-5 sm:grid-cols-2 min-w-0">
+            <div id="config-name-field" className="space-y-1.5 min-w-0">
               <Label
                 htmlFor="config-name-input"
                 className="text-xs font-bold text-muted-foreground uppercase tracking-wider"
@@ -661,7 +661,7 @@ function ConfigPage() {
               )}
             </div>
 
-            <div id="config-phone-field" className="space-y-1.5">
+            <div id="config-phone-field" className="space-y-1.5 min-w-0">
               <Label className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-1">
                 <Phone className="h-3.5 w-3.5 text-primary" /> WhatsApp de Pedidos
               </Label>

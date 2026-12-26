@@ -188,8 +188,8 @@ export function PhoneInput({
       : `Ingresa un celular válido de ${selectedCountry.name}. Ejemplo: ${selectedCountry.example}`;
 
   return (
-    <div className={cn("space-y-1.5 w-full", className)}>
-      <div className="flex gap-2 items-center">
+    <div className={cn("space-y-1.5 w-full min-w-0", className)}>
+      <div className="flex gap-2 items-center min-w-0 w-full">
         {/* Selector de país desplegable y buscable */}
         <Popover open={open} onOpenChange={setOpen}>
           <PopoverTrigger asChild>

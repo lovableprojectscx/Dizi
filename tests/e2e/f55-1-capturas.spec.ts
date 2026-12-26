@@ -275,10 +275,11 @@ test.describe("F55.1 · Capturas DESPUÉS y Verificaciones", () => {
 
     // 4 botones secundarios presentes con etiquetas cortas
     await expect(page.getByTestId("btn-copy-link")).toBeVisible();
-    await expect(page.getByTestId("btn-copy-link")).toContainText("Link");
+    await expect(page.getByTestId("btn-copy-link")).toContainText("Copiar enlace");
     await expect(page.getByTestId("btn-qr")).toBeVisible();
     await expect(page.getByTestId("btn-qr")).toContainText("QR");
-    await expect(page.getByText("PDF")).toBeVisible();
+    await expect(page.getByTestId("btn-pdf")).toBeVisible();
+    await expect(page.getByTestId("btn-pdf")).toContainText("PDF");
     await expect(page.getByTestId("btn-bio-link")).toBeVisible();
     await expect(page.getByTestId("btn-bio-link")).toContainText("Bio");
 
@@ -338,10 +339,11 @@ test.describe("F55.1 · Capturas DESPUÉS y Verificaciones", () => {
     await expect(mainBtn0).toHaveClass(/border/);
     // 4 botones secundarios presentes con etiquetas cortas
     await expect(page.getByTestId("btn-copy-link")).toBeVisible();
-    await expect(page.getByTestId("btn-copy-link")).toContainText("Link");
+    await expect(page.getByTestId("btn-copy-link")).toContainText("Copiar enlace");
     await expect(page.getByTestId("btn-qr")).toBeVisible();
     await expect(page.getByTestId("btn-qr")).toContainText("QR");
-    await expect(page.getByText("PDF")).toBeVisible();
+    await expect(page.getByTestId("btn-pdf")).toBeVisible();
+    await expect(page.getByTestId("btn-pdf")).toContainText("PDF");
     await expect(page.getByTestId("btn-bio-link")).toBeVisible();
     await expect(page.getByTestId("btn-bio-link")).toContainText("Bio");
 
@@ -373,9 +375,10 @@ test.describe("F55.1 · Capturas DESPUÉS y Verificaciones", () => {
     await expect(page.getByText(/Florería Pétalos & Detalles/i)).toBeVisible({ timeout: 15000 });
 
     // Verificaciones de no truncado a 360 px
-    await expect(page.getByTestId("btn-copy-link")).toContainText("Link");
+    await expect(page.getByTestId("btn-copy-link")).toContainText("Copiar enlace");
     await expect(page.getByTestId("btn-qr")).toContainText("QR");
-    await expect(page.getByText("PDF")).toBeVisible();
+    await expect(page.getByTestId("btn-pdf")).toBeVisible();
+    await expect(page.getByTestId("btn-pdf")).toContainText("PDF");
     await expect(page.getByTestId("btn-bio-link")).toContainText("Bio");
 
     await page.waitForTimeout(1000);
@@ -391,7 +394,7 @@ test.describe("F55.1 · Capturas DESPUÉS y Verificaciones", () => {
     const mainBtn0 = page.getByTestId("main-share-button");
     await expect(mainBtn0).toBeVisible();
     await expect(mainBtn0).not.toHaveClass(/bg-primary/);
-    await expect(page.getByTestId("btn-copy-link")).toContainText("Link");
+    await expect(page.getByTestId("btn-copy-link")).toContainText("Copiar enlace");
     await expect(page.getByTestId("btn-bio-link")).toContainText("Bio");
 
     await page.waitForTimeout(1000);
@@ -414,8 +417,8 @@ test.describe("F55.1 · Capturas DESPUÉS y Verificaciones", () => {
     await expect(qrDialog).toBeVisible();
     await expect(page.getByTestId("btn-download-qr")).toBeVisible();
 
-    // Cerrar diálogo desde el botón X o Cerrar del diálogo
-    await qrDialog.getByLabel("Cerrar").click();
+    // Cerrar diálogo desde el botón Cerrar del diálogo
+    await qrDialog.getByRole("button", { name: "Cerrar" }).click();
     await expect(qrDialog).not.toBeVisible();
   });
 });

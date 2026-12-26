@@ -44,3 +44,36 @@ export function shouldRemoveMainTopPadding(params: {
   if (params.activeBannersCount <= 0) return false;
   return params.effectiveBannerStyle === "direct";
 }
+
+/**
+ * F78 (RF-78.3): Resuelve qué productos van en la grilla principal en Bloom, Nature y Bite.
+ * - Si hay categoría/filtro activo, si el carrusel está oculto por catálogo corto (`hideCarouselAll`)
+ *   o si la dueña apagó los destacados (`showCarousel === false`), la grilla muestra todos.
+ * - Si el carrusel está visible y al excluir los `#destacado` todavía quedan productos,
+ *   la grilla muestra solo los no destacados (evitando repetir los del carrusel).
+ * - Si TODOS los productos son `#destacado`, la grilla los muestra todos en vez de quedar vacía.
+ */
+export function resolveFeaturedGridProducts<
+  T extends { name?: string; description?: string },
+>(
+  filtered: T[],
+  opts: {
+    activeCat: string;
+    isNarrowing: boolean;
+    hideCarouselAll: boolean;
+    showCarousel?: boolean;
+  },
+): T[] {
+  if (
+    opts.activeCat !== "all" ||
+    opts.isNarrowing ||
+    opts.hideCarouselAll ||
+    opts.showCarousel === false
+  ) {
+    return filtered;
+  }
+  const nonFeatured = filtered.filter(
+    (p) => !(p.description?.includes("#destacado") || p.name?.includes("#destacado")),
+  );
+  return nonFeatured.length > 0 ? nonFeatured : filtered;
+}

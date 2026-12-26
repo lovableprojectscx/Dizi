@@ -41,13 +41,13 @@ describe("F61 — Diseño parte 2 (lógica pura y migración)", () => {
       cardStyle: "curved" as const,
     };
 
-    // En diseño con estiloFijo (bite / nature): solo cambia colores; no cambia tipografía, tarjeta ni oscuro
+    // En diseño con estiloFijo (bite / nature): aplica colores + isDark del preset (F78), sin cambiar tipografía ni tarjeta
     const resBite = applyThemePresetToDesignState(current, preset, DESIGN_SPECS.bite);
     expect(resBite.brandColor).toBe("#be185d");
     expect(resBite.bgColor).toBe("#fff5f7");
     expect(resBite.typography).toBe("sans");
     expect(resBite.cardStyle).toBe("standard");
-    expect(resBite.isDark).toBe(false);
+    expect(resBite.isDark).toBe(true);
 
     // En diseño sin estiloFijo pero sin "tarjeta" en temaEditable (grid): cambia tipografía/oscuro, no tarjeta
     const resGrid = applyThemePresetToDesignState(current, preset, DESIGN_SPECS.grid);

@@ -30,7 +30,7 @@ const BASE_STORE = {
   model: "grid",
   plan: "pro",
   subscription_status: "trial",
-  plan_expires_at: "2026-12-20T00:00:00Z",
+  plan_expires_at: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
   active: true,
   is_published: true,
   show_dizi_branding: true,
