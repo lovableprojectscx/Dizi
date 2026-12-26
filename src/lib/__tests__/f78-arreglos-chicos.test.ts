@@ -2,6 +2,19 @@ import { describe, it, expect } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
 import { resolveFeaturedGridProducts } from "../catalog-layout-helpers";
+import {
+  compareProductsDbOrder,
+  computeInitialViewCursor,
+  computeMaxPagesForView,
+  mergeProductsInDbOrder,
+} from "../catalog-pagination";
+import { DESIGN_STRUCTURES } from "../design-catalog";
+import { THEME_PRESETS } from "../theme-presets";
+import {
+  applyThemePresetToDesignState,
+  isDarkBackgroundByContrast,
+} from "../design-panel-state";
+import type { Product } from "../types";
 
 function walkSrcFiles(dir: string, acc: string[] = []): string[] {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -114,5 +127,120 @@ describe("F78 · Arreglos chicos (lógica pura y reglas estáticas)", () => {
       }
     }
     expect(offenders).toEqual([]);
+  });
+
+  it("Remate #1: catalog-pagination mantiene cursor por vista y orden sort_order ASC, created_at DESC", () => {
+    const makeP = (id: string, sortOrder: number, categoryId = "cA", createdAt = "2026-10-01T00:00:00Z"): Product => ({
+      id,
+      name: `Prod ${id}`,
+      price: 10,
+      categoryId,
+      image: "",
+      visible: true,
+      isSample: false,
+      sortOrder,
+      createdAt,
+    });
+
+    const initial36 = Array.from({ length: 36 }, (_, i) => makeP(`p${i + 1}`, i + 1, "cA"));
+    const catDos = Array.from({ length: 18 }, (_, i) => makeP(`p${79 + i}`, 79 + i, "cB"));
+    const midBatch = Array.from({ length: 24 }, (_, i) => makeP(`p${37 + i}`, 37 + i, "cA"));
+
+    expect(
+      computeInitialViewCursor({
+        initialStoreProducts: initial36,
+        activeCat: "all",
+        query: "",
+        hasPriceFilter: false,
+      }),
+    ).toBe(36);
+    expect(
+      computeInitialViewCursor({
+        initialStoreProducts: initial36,
+        activeCat: "cB",
+        query: "",
+        hasPriceFilter: false,
+      }),
+    ).toBe(0);
+    expect(
+      computeInitialViewCursor({
+        initialStoreProducts: initial36,
+        activeCat: "cA",
+        query: "",
+        hasPriceFilter: false,
+      }),
+    ).toBe(36);
+
+    const afterCatDos = mergeProductsInDbOrder(initial36, catDos);
+    const afterMid = mergeProductsInDbOrder(afterCatDos, midBatch);
+    expect(afterMid.map((p) => p.sortOrder)).toEqual([
+      ...Array.from({ length: 60 }, (_, i) => i + 1),
+      ...Array.from({ length: 18 }, (_, i) => 79 + i),
+    ]);
+
+    // Empate en sortOrder desempata por created_at DESC
+    const older = makeP("a", 0, "cA", "2026-10-01T00:00:00Z");
+    const newer = makeP("b", 0, "cA", "2026-10-05T00:00:00Z");
+    expect(compareProductsDbOrder(newer, older)).toBeLessThan(0);
+
+    expect(computeMaxPagesForView(96, 24)).toBe(5);
+    expect(computeMaxPagesForView(251, 24)).toBe(12);
+  });
+
+  it("Agregado 25 dic #1: applyThemePresetToDesignState aplica isDark con colores en 7 presets × 17 diseños sin agregar oscuro a temaEditable", () => {
+    for (const id of ["nature", "bite", "lookbook", "bloom_floral"] as const) {
+      const struct = DESIGN_STRUCTURES.find((s) => s.id === id);
+      expect(struct).toBeDefined();
+      expect(struct!.spec.temaEditable).not.toContain("oscuro");
+    }
+
+    expect(THEME_PRESETS).toHaveLength(7);
+    expect(DESIGN_STRUCTURES).toHaveLength(17);
+
+    const baseCurrent = {
+      brandColor: "#4f46e5",
+      bgColor: "#ffffff",
+      textColor: "#18181b",
+      cardBg: "#ffffff",
+      accentColor: "#e2e8f0",
+      borderRadius: "12px",
+      imgShape: "rounded" as const,
+      isDark: false,
+      typography: "sans" as const,
+      cardStyle: "standard" as const,
+    };
+
+    for (const struct of DESIGN_STRUCTURES) {
+      for (const preset of THEME_PRESETS) {
+        const res = applyThemePresetToDesignState(baseCurrent, preset.values, struct.spec);
+        if (struct.spec.temaEditable.includes("colores")) {
+          expect(res.isDark).toBe(preset.values.isDark);
+          expect(res.bgColor).toBe(preset.values.bgColor);
+          expect(res.textColor).toBe(preset.values.textColor);
+          expect(res.cardBg).toBe(preset.values.cardBg);
+        }
+      }
+    }
+  });
+
+  it("Agregado 25 dic #2: #526f69 pasa a oscuro y los 11 fondos de BG_COLORS conservan su resultado", () => {
+    expect(isDarkBackgroundByContrast("#526f69")).toBe(true);
+
+    const expected11: Array<[string, boolean]> = [
+      ["#ffffff", false],
+      ["#fdfaf5", false],
+      ["#fff5f7", false],
+      ["#f0fefb", false],
+      ["#eff6ff", false],
+      ["#faf5eb", false],
+      ["#f8fafc", false],
+      ["#0d1f0f", true],
+      ["#1e293b", true],
+      ["#0f172a", true],
+      ["#09090b", true],
+    ];
+    for (const [hex, expectedDark] of expected11) {
+      expect(isDarkBackgroundByContrast(hex), `Fondo ${hex}`).toBe(expectedDark);
+    }
   });
 });

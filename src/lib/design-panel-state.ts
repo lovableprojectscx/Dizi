@@ -16,6 +16,7 @@ import {
   type DesignSpec,
   type PhotoFormat,
 } from "./design-catalog";
+import { getContrastRatio, hexToRgb } from "./brand-cover";
 import { resolveProfileTags, type ProfileTagItem } from "./profile-tags";
 import type { Store } from "./types";
 
@@ -228,10 +229,25 @@ export function applyThemePresetToDesignState(
     accentColor: allowColors ? presetValues.accentColor : current.accentColor,
     borderRadius: allowRadius ? presetValues.borderRadius : current.borderRadius,
     imgShape: allowImgShape ? presetValues.imgShape : current.imgShape,
-    isDark: allowDark ? presetValues.isDark : current.isDark,
+    isDark: allowDark || allowColors ? presetValues.isDark : current.isDark,
     typography: allowTypography ? presetValues.typography : current.typography,
     cardStyle: allowCardStyle ? presetValues.cardStyle : current.cardStyle,
   };
+}
+
+const LIGHT_TEXT_RGB = { r: 244, g: 244, b: 245 }; // #f4f4f5
+const DARK_TEXT_RGB = { r: 24, g: 24, b: 27 }; // #18181b
+
+/**
+ * F78 (Agregado 25 dic): Decide si un fondo elegido manualmente debe ir en modo oscuro
+ * comparando el contraste WCAG contra letra clara (#f4f4f5) vs letra oscura (#18181b).
+ */
+export function isDarkBackgroundByContrast(bgHex: string): boolean {
+  const rgb = hexToRgb(bgHex);
+  if (!rgb) return false;
+  const contrastWithLight = getContrastRatio(rgb, LIGHT_TEXT_RGB);
+  const contrastWithDark = getContrastRatio(rgb, DARK_TEXT_RGB);
+  return contrastWithLight > contrastWithDark;
 }
 
 /**

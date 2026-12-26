@@ -361,39 +361,79 @@ test.describe("F78 · Arreglos chicos (RF-78.1 a RF-78.5)", () => {
     await expect(page.getByTestId("catalog-load-more-error")).not.toBeVisible();
   });
 
-  test("11 (RF-78.1): respuesta con puros repetidos con 12 de 30 → 1 sola petición y sin repetidos en pantalla", async ({
+  test("22 (ex-11, RF-78.1): repetidos en una página y nuevos en la siguiente → los carga; con repetidos siempre se detiene en el tope", async ({
     page,
   }) => {
-    test.setTimeout(30000);
-    const initial12 = Array.from({ length: 12 }, (_, i) => makeProduct(i + 1));
+    test.setTimeout(40000);
+    // Caso A: página 1 devuelve 24 repetidos y página 2 devuelve 6 nuevos → los carga en la misma acción
+    const initial24 = Array.from({ length: 24 }, (_, i) => makeProduct(i + 1));
+    const next6 = Array.from({ length: 6 }, (_, i) => makeProduct(25 + i));
 
     await setupPublicBaseRoutes(
       page,
-      makePublicStorePayload({ products: initial12, total_products_count: 30 }),
+      makePublicStorePayload({ products: initial24, total_products_count: 54 }),
     );
 
-    let calls = 0;
+    let callsA = 0;
     await page.route("**/rest/v1/rpc/get_public_store_products", async (route) => {
-      calls++;
-      // Devuelve exactamente los mismos productos ya cargados
-      await route.fulfill({
+      callsA++;
+      if (callsA === 1) {
+        return route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify(initial24),
+        });
+      }
+      return route.fulfill({
         status: 200,
         contentType: "application/json",
-        body: JSON.stringify(initial12.slice(0, 6)),
+        body: JSON.stringify(next6),
       });
     });
 
     await page.setViewportSize({ width: 375, height: 812 });
     await page.goto("/t/zz-audit-f78", { waitUntil: "networkidle" });
+    await page.getByText("Producto F78 001").first().waitFor({ state: "visible" });
 
+    for (let i = 0; i < 4; i++) {
+      await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+      await page.waitForTimeout(250);
+      if (await page.getByTestId("catalog-load-more-btn").isVisible().catch(() => false)) break;
+    }
+    await page.getByTestId("catalog-load-more-btn").click();
+    await expect.poll(() => callsA, { timeout: 8000 }).toBe(2);
+    await expect(page.getByText("Producto F78 025").first()).toBeVisible({ timeout: 8000 });
+    await expect(page.getByText("Producto F78 001")).toHaveCount(1);
+
+    // Caso B: repetidos siempre → se detiene en el tope según total y no hace bucle
+    await page.unroute("**/rest/v1/rpc/get_public_store*");
+    const initial12 = Array.from({ length: 12 }, (_, i) => makeProduct(i + 1));
+    await setupPublicBaseRoutes(
+      page,
+      makePublicStorePayload({ slug: "zz-audit-f78-dupes", products: initial12, total_products_count: 60 }),
+    );
+
+    let callsB = 0;
+    await page.route("**/rest/v1/rpc/get_public_store_products", async (route) => {
+      callsB++;
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify([...initial12, ...initial12]),
+      });
+    });
+
+    await page.goto("/t/zz-audit-f78-dupes", { waitUntil: "networkidle" });
+    await page.getByText("Producto F78 001").first().waitFor({ state: "visible" });
     for (let i = 0; i < 3; i++) {
       await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
       await page.waitForTimeout(300);
     }
-    await expect.poll(() => calls, { timeout: 5000 }).toBe(1);
-    await page.waitForTimeout(2500);
-    expect(calls).toBe(1);
-    await expect(page.getByText("Producto F78 001")).toHaveCount(1);
+    await expect.poll(() => callsB, { timeout: 8000 }).toBeGreaterThanOrEqual(2);
+    const snapshotCalls = callsB;
+    await page.waitForTimeout(1500);
+    expect(callsB).toBe(snapshotCalls);
+    expect(callsB).toBeLessThanOrEqual(4);
     await expect(page.getByTestId("catalog-load-more-btn")).not.toBeVisible();
   });
 

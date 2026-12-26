@@ -48,10 +48,11 @@ import {
   applyThemePresetToDesignState,
   normalizePhotoFormatForDesign,
   shouldShowFeaturedNoOffersNotice,
+  isDarkBackgroundByContrast,
   type DesignFormSnapshot,
 } from "@/lib/design-panel-state";
 import { Button } from "@/components/ui/button";
-import { cn, hexLuminance } from "@/lib/utils";
+import { cn } from "@/lib/utils";
 import { markDesignConfirmed } from "@/components/admin/CompletaTuTienda";
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -237,6 +238,7 @@ export function DisenoUnificadoPage() {
   const initialThemeColors = getInitialThemeColorsForStore(store, currentStoreStructureId);
   const [selectedPresetId, setSelectedPresetId] = useState<string>("");
   const [brandColor, setBrandColor] = useState<string>(store?.brandColor || "#4f46e5");
+  const [brandColorTouched, setBrandColorTouched] = useState<boolean>(() => Boolean(store?.brandColor));
   const [bgColor, setBgColor] = useState<string>(initialThemeColors.bgColor);
   const [textColor, setTextColor] = useState<string>(initialThemeColors.textColor);
   const [cardBg, setCardBg] = useState<string>(initialThemeColors.cardBg);
@@ -428,6 +430,7 @@ export function DisenoUnificadoPage() {
       setPhotoFormat(incoming.photoFormat);
       setProfileTags(incoming.profileTags);
       setBrandColor(incoming.brandColor);
+      setBrandColorTouched(Boolean(store.brandColor));
       setBgColor(incoming.bgColor);
       setTextColor(incoming.textColor);
       setCardBg(incoming.cardBg);
@@ -504,6 +507,7 @@ export function DisenoUnificadoPage() {
     setCardStyle(next.cardStyle);
     if (currentSpec.temaEditable.includes("colores")) {
       setHasCustomBgColor(true);
+      setBrandColorTouched(true);
     }
     toast.success(`✨ Tema "${preset.name}" aplicado como punto de partida`);
   };
@@ -511,7 +515,7 @@ export function DisenoUnificadoPage() {
   const handleBgColorSelect = (newBg: string) => {
     setHasCustomBgColor(true);
     setBgColor(newBg);
-    const dark = hexLuminance(newBg) < 0.35;
+    const dark = isDarkBackgroundByContrast(newBg);
     setIsDark(dark);
     if (dark) {
       setCardBg("#18181b");
@@ -645,7 +649,6 @@ export function DisenoUnificadoPage() {
       const patch: Record<string, any> = {
         model: selectedStructure as any,
         photoFormat: normalizedPhotoFormat,
-        brandColor: brandColor || null,
         borderRadius: borderRadius || null,
         imgShape: imgShape || "rounded",
         catalogTypography: typography || null,
@@ -666,6 +669,10 @@ export function DisenoUnificadoPage() {
         showDiscountPct,
         wholesaleEnabled,
       };
+
+      if (brandColorTouched || Boolean(store?.brandColor)) {
+        patch.brandColor = brandColor || null;
+      }
 
       if (shouldPersistThemeColors) {
         patch.bgColor = effectiveTheme.bgColor || null;
@@ -733,7 +740,7 @@ export function DisenoUnificadoPage() {
     photo_format: effectivePhotoFormat,
     profileTags: resolveProfileTags(profileTags),
     profile_tags: resolveProfileTags(profileTags),
-    brandColor: brandColor,
+    brandColor: brandColorTouched || store?.brandColor ? brandColor : store?.brandColor ?? undefined,
     bgColor: shouldPersistThemeColors ? effectiveTheme.bgColor : ((store as any)?.bgColor ?? null),
     textColor: shouldPersistThemeColors ? effectiveTheme.textColor : (store?.textColor ?? null),
     cardBg: shouldPersistThemeColors ? effectiveTheme.cardBg : ((store as any)?.cardBg ?? null),
@@ -1337,7 +1344,14 @@ export function DisenoUnificadoPage() {
                     <label className="font-bold text-xs text-zinc-800">Color Primario (Marca)</label>
                     <span className="font-mono text-[10px] text-zinc-400 uppercase">{brandColor}</span>
                   </div>
-                  <ColorSwatch colors={BRAND_COLORS} selected={brandColor} onSelect={setBrandColor} />
+                  <ColorSwatch
+                    colors={BRAND_COLORS}
+                    selected={brandColor}
+                    onSelect={(hex) => {
+                      setBrandColor(hex);
+                      setBrandColorTouched(true);
+                    }}
+                  />
                 </div>
 
                 {/* Color de Fondo */}
@@ -1716,8 +1730,22 @@ export function DisenoUnificadoPage() {
                             data-testid="promo-bar-action-type"
                             value={promoBarActionType}
                             onChange={(e) => {
-                              setPromoBarActionType(e.target.value as any);
+                              const nextType = e.target.value as
+                                | "none"
+                                | "product"
+                                | "category"
+                                | "url"
+                                | "coupon"
+                                | "cart";
+                              setPromoBarActionType(nextType);
                               setPromoProductQuery("");
+                              const savedType = store?.promoBarActionType || "none";
+                              const savedValue = store?.promoBarActionValue || "";
+                              if (nextType === savedType) {
+                                setPromoBarActionValue(savedValue);
+                              } else {
+                                setPromoBarActionValue("");
+                              }
                             }}
                             className="w-full h-10 rounded-xl border border-input bg-white px-3 text-xs font-semibold"
                           >
