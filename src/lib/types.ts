@@ -360,6 +360,10 @@ export interface Store {
   showDiziBranding?: boolean;
   /** Conserva el estilo anterior (legado N3a) en lugar de aplicar estiloFijo/BrandCover (F61) */
   estiloAnterior?: boolean;
+  /** F77: true cuando la dueña eligió los colores de su logo. Activa contraste automático en catálogo */
+  autoContrast?: boolean;
+  /** Compatibilidad snake_case directo desde RPC/BD (F77) */
+  auto_contrast?: boolean;
   /** Tienda interna de demos o pruebas de Jack (F62): nunca pausa, no entra a sunset y se excluye de cifras Super */
   esInterna?: boolean;
   /** Código o slug de la tienda que refirió a este comercio */

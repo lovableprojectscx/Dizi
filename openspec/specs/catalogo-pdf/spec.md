@@ -1,85 +1,57 @@
-# Spec: Catálogo en PDF
+# Spec: Catálogo en PDF (F75)
 
 ## Propósito
-Permitir a los clientes y administradores descargar el catálogo de productos completo en formato PDF con diseño profesional, respetando el tema visual seleccionado y optimizando la velocidad y seguridad de carga de las imágenes. Además, incluye interactividad avanzada mediante índice de categorías, botones de pedido a WhatsApp, desglose de vendedores activos, ofertas con porcentaje de descuento y escalas de precios por mayor. Cubre RF-21, RF-39, RF-40 y RF-42.8.
+Permitir a las tiendas en planes de pago (Emprendedor, Catálogo Pro e Ilimitado) crear y compartir un catálogo digital en PDF pensado para verse y leerse en celular (`360×640 pt`), con 5 estilos modernos (**Revista, Arco, Bloques, Postal y Vitrina**), el color de marca de la tienda con contraste WCAG AA (≥ 4,5:1), fotos reales sin recortes forzados ni estiramientos, índice interactivo con fotos, enlaces directos a WhatsApp y manejo transparente de fotos que fallan al cargar. Reemplaza los 5 temas A4 anteriores y cubre RF-21, F19, F39/F39b, F40, RF-42.8 y F75.
 
 ## Requisitos
 
-### Requisito: Descarga con Diseños/Temas Premium
-El sistema DEBE permitir descargar el catálogo en PDF aplicando uno de los 5 temas visuales disponibles: Elegante, Premium Dark, Cálido Rústico, Nórdico Orgánico o Moderno.
+### Requisito: Formato celular y 5 estilos (RF-75.1 a RF-75.3)
+El sistema DEBE generar un PDF vertical de `360×640 pt` (letra mínima `10,5 pt`, `11 pt` en elementos tocables) eligiendo entre 5 estilos: **Revista**, **Arco**, **Bloques**, **Postal** y **Vitrina**. El diálogo DEBE sugerir un estilo según el rubro de la tienda (incluyendo rubros históricos `tecnologia`, `cosmetica`, `accesorios`, `hamburgueseria`), permitiendo elegir cualquiera de los 5.
 
-#### Escenario: Renderizado del Logo circular
-- **Dado** que el tema seleccionado es "Cálido Rústico" o "Premium Dark"
-- **Cuando** se inicia la generación del PDF
-- **Entonces** el logo del comercio se recorta circularmente en el Canvas y se dibuja con bordes transparentes para evitar esquinas cuadradas toscas.
+#### Escenario: Estilo sugerido por rubro
+- **Dado** una tienda con rubro `ropa`, `tech`, `floreria`, `pasteleria` o `comida`
+- **Cuando** abre el diálogo de Catálogo en PDF (`PdfCatalogoDialog`)
+- **Entonces** se preselecciona el estilo sugerido correspondiente (`Revista`, `Bloques`, `Arco`, `Postal` o `Vitrina`) y la dueña puede cambiarlo libremente.
 
-#### Escenario: Renderizado de tarjetas de producto con recorte
-- **Dado** un producto con imagen rectangular u original
-- **Cuando** se dibuja en el PDF según las dimensiones del tema (vertical/horizontal)
-- **Entonces** la imagen se recorta proporcionalmente al centro (`object-fit: cover`) para evitar cualquier distorsión o estiramiento.
+### Requisito: Color de marca y contraste accesible (RF-75.4)
+El PDF DEBE usar `store.brandColor` (o el color elegido en el diálogo; respaldo `#4f46e5` si falta o es inválido) siempre en formato hexadecimal de 6 cifras (`#rrggbb`, nunca hex de 8 cifras). Todo texto DEBE alcanzar contraste ≥ 4,5:1 contra su fondo usando `src/lib/pdf-catalogo/color.ts`.
 
-### Requisito: Descargas de Imágenes Seguras y Robustas (CORS y Sesión)
-La descarga de recursos para el PDF DEBE ser robusta frente a restricciones de CORS de CDNs externas y debe admitir autenticación automática para buckets privados.
+#### Escenario: Color extremo mantiene legibilidad
+- **Dado** un color de marca blanco, negro, amarillo claro o rojo puro
+- **Cuando** se genera el PDF en cualquiera de los 5 estilos
+- **Entonces** todos los textos, precios y botones alcanzan ≥ 4,5:1 de contraste sin instrucciones PDF inválidas.
 
-#### Escenario: Descarga de imágenes de Supabase como Soporte/Super-admin
-- **Dado** que el súper-administrador está actuando como soporte de la tienda
-- **Cuando** descarga el PDF del catálogo
-- **Entonces** las peticiones de imágenes del bucket se realizan mediante el SDK de Supabase, adjuntando las cabeceras de autorización de la sesión activa de soporte.
+### Requisito: Portada, composición adaptable e índice interactivo (RF-75.5 a RF-75.11, RF-75.25)
+- La portada usa la foto del primer producto destacado con foto (o el primer producto con foto si no hay destacados o `showFeatured === false`), limpiando `#destacado` y los íconos de categoría (`Nombre|icono`). Sin fotos, genera portada de color con logo o inicial.
+- **Hasta 12 productos:** páginas grandes alternadas sin índice ni páginas vacías.
+- **Más de 12 productos:** cuadrícula de 2 columnas; si queda un único producto en la última página de cuadrícula, se dibuja en página grande. Con 3 o más categorías, genera índice con fotos cuyos enlaces llevan a cada categoría y pie `"Ver categorías"` de regreso al índice.
+- Solo incluye productos visibles y sin muestra (`visible === true && !isSample`), respetando el orden del catálogo público y el tope del plan efectivo (`getEffectiveProductLimit`).
 
-#### Escenario: Descarga de imágenes externas (ej. Unsplash) con CORS
-- **Dado** una imagen externa que rechaza peticiones de tipo `fetch` directo
-- **Cuando** falla la descarga por HTTP
-- **Entonces** el sistema realiza un fallback a carga nativa de imagen con `crossOrigin = "anonymous"` para procesarla a través del Canvas.
+#### Escenario: Catálogo corto vs catálogo amplio
+- **Dado** una tienda con 5 productos en 1 categoría frente a otra con 15 productos en 3 categorías
+- **Cuando** se crea el PDF en cada caso
+- **Entonces** la de 5 productos produce portada, páginas grandes y cierre sin índice; la de 15 productos incluye índice con enlaces y cuadrícula de 2 columnas.
 
-### Requisito: Interactividad en el PDF (Índice y Pedidos)
-El PDF generado DEBE ser interactivo y actuar como un folleto digital dinámico.
+### Requisito: Precios, ofertas, por mayor y vendedores (RF-75.13 a RF-75.18)
+- Usa `formatPrice` sin `.00` cuando no hay céntimos, `"A consultar"` si falta o es 0, precio tachado y etiqueta de oferta con `%` cuando `showDiscountPct` está activo, y escalas por mayor si el plan efectivo lo permite.
+- Cada producto enlaza a WhatsApp con el vendedor activo resuelto por `sellers.ts` (nunca al número principal si está apagado). El cierre muestra QR verificable, link, vendedores activos (hasta 5 según plan) y respeta `showDiziBranding`.
+- Conserva tildes, eñes y signos del español; elimina emojis sin soporte de fuente sin dejar cuadros ni huecos.
 
-#### Escenario: Índice de categorías
-- **Dado** un catálogo con múltiples categorías
-- **Cuando** se descarga el PDF
-- **Entonces** la página 2 contiene un índice con guías de puntos que asocian cada categoría con su número de página, y al hacer clic sobre cualquier categoría se navega automáticamente a su página.
+### Requisito: Fotos con respaldo CDN/Supabase y aviso de faltantes (RF-75.12, RF-75.22, RF-75.23)
+- Las fotos nunca se estiran y respetan `photoFormat` (`square`, `portrait`, `contain` o sugerido por rubro). Se cargan desde CDN con respaldo en Supabase (`_c900` → original).
+- Muestra progreso real (`"X de N fotos"`) y permite cancelar en cualquier momento (cerrar la ventana cancela).
+- Si alguna foto falla por red, DEBE avisar antes de entregar con el conteo exacto y ofrecer **"Reintentar"** (solo las faltantes) o **"Crear igual"**.
 
-#### Escenario: Botones de pedido directo a WhatsApp
-- **Dado** que el comercio tiene un teléfono configurado
-- **Cuando** se visualiza un producto en el PDF
-- **Entonces** se dibuja un botón verde "PEDIR" al lado del precio con un hipervínculo que abre WhatsApp con el número del comercio y un mensaje pre-redactado consultando por dicho producto.
+### Requisito: Personalización local, compartir en celular y carga diferida (RF-75.19 a RF-75.24, RNF-75.5)
+- Permite personalizar estilo, color, foto de portada, frase y texto de campaña con vista previa; guarda preferencias en `localStorage` por tienda sin modificar la tienda ni el catálogo público.
+- Al terminar ofrece **"Compartir"** (Web Share API con archivo `catalogo-<slug>-<AAAA-MM>.pdf` cuando el navegador lo soporta) y **"Descargar"**.
+- `jsPDF`, las fuentes y el motor del PDF se cargan de forma diferida solo al crear el PDF; el catálogo público y el inicio del panel no cargan este código.
 
-### Requisito: Listado de Vendedores Activos en PDF (F39, F39b)
-Cuando la tienda cuente con vendedores adicionales configurados y activos (`stores.sellers`), el PDF generado DEBE listar en su sección de contacto inicial a todos los asesores activos con sus respectivos números de WhatsApp.
-
-#### Escenario: Asesores listados en portada o contacto
-- **Dado** una tienda con vendedor principal y 2 vendedores secundarios activos
-- **Cuando** se genera el PDF del catálogo
-- **Entonces** la página de información lista a los 3 vendedores con sus nombres y enlaces directos de WhatsApp.
-
-### Requisito: Precios de Oferta y Descuento en PDF (F40)
-Cuando un producto se encuentre en oferta (`is_on_sale = true`), el PDF DEBE dibujar el precio regular tachado y el precio de oferta destacado. Si la tienda tiene encendido `show_discount_pct = true`, DEBE incluir la insignia con el porcentaje de ahorro (ej. `-20%`).
-
-#### Escenario: Producto en oferta con porcentaje en PDF
-- **Dado** un producto con precio oferta S/ 80 y precio original S/ 100 en tienda con % de descuento activo
-- **Cuando** se imprime en el catálogo PDF
-- **Entonces** se visualiza el precio "S/ 80.00", el precio tachado "S/ 100.00" y la insignia "-20%".
-
-### Requisito: Escalas de Precios por Mayor en PDF (RF-42.8)
-Cuando la tienda tenga habilitado el módulo de precios por mayor y un producto cuente con escalas configuradas válidas, el PDF DEBE dibujar las escalas debajo del precio del producto con el formato `Mayor: 3+ S/ 28.00 · 12+ S/ 24.00`.
-
-#### Escenario: Niveles mayoristas impresos bajo el producto
-- **Dado** un producto con escalas mayoristas activas
-- **Cuando** se descarga el PDF del catálogo
-- **Entonces** debajo del precio unitario se imprime la línea compacta de escalas por volumen.
-
-### Requisito: Restricción por Plan de Suscripción
-La función de Exportación de Catálogo en PDF DEBE estar desbloqueada y disponible para todos los comercios en planes de paga (`emprendedor`, `pro`, `ilimitado`). En el plan `semilla` (Gratuito), la función DEBE mostrarse bloqueada con una invitación a actualizar al Plan Emprendedor (S/ 19.90/mes) o superior.
-
-#### Escenario: Acceso desde plan de paga (Emprendedor, Pro, Ilimitado)
-- **Dado** que la tienda se encuentra en plan `emprendedor`, `pro` o `ilimitado`
-- **Cuando** el usuario hace clic en "Descargar PDF" o "Exportar Catálogo en PDF"
-- **Entonces** se despliega el selector de 5 temas visuales y se permite generar y descargar el archivo PDF sin restricciones.
-
-#### Escenario: Intento de acceso desde Plan Semilla
-- **Dado** que la tienda se encuentra en plan `semilla`
-- **Cuando** el usuario intenta acceder a la exportación en PDF
-- **Entonces** se despliega el modal informativo indicando "Función Exclusiva para Planes de Paga" con enlace directo al módulo de actualización de plan (`/admin/plan`).
+### Requisito: Restricción por plan y estado vacío
+- Disponible en planes efectivos `emprendedor`, `pro` e `ilimitado`. En `semilla` (o plan vencido fuera de los 3 días de gracia) muestra el aviso de plan de pago.
+- Con 0 productos visibles el botón queda desactivado con aviso tanto en Inicio como en Diseño.
 
 ## Trazabilidad
-Casos de prueba: `src/components/public/__tests__/CatalogPdfExport.test.ts` · Código: `src/components/public/CatalogPdfExport.tsx`, `src/routes/admin.diseno.tsx`, `src/routes/admin.plan.tsx`.
+- Motor y estilos: `src/lib/pdf-catalogo/tipos.ts`, `color.ts`, `datos.ts`, `fotos.ts`, `fuentes.ts`, `lienzo-pdf.ts`, `paginacion.ts`, `generar.ts`, `preferencias.ts`, `estilos/*`
+- Interfaz: `src/components/admin/PdfCatalogoDialog.tsx`, `src/components/public/CatalogPdfExport.tsx`, `src/routes/admin.dashboard.tsx`, `src/components/admin/DisenoUnificadoPage.tsx`
+- Pruebas: `src/lib/pdf-catalogo/__tests__/*`, `tests/e2e/f75-*.spec.ts`
