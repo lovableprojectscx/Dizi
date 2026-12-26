@@ -41,6 +41,14 @@ import { PreviewHeaderStub, SlideShell } from "@/components/register/SlideShell"
 import { CIUDADES } from "@/lib/ciudades";
 import { trackCompleteRegistration, trackLead } from "@/lib/meta-pixel";
 import { isPreviewTestMode } from "@/lib/register-preview";
+import { classifyRegisterError } from "@/lib/register-errors";
+import {
+  INVALID_INVITE_MESSAGE,
+  formatInviteDuration,
+  getRegisterOfferCopy,
+  type RegisterInviteState,
+} from "@/lib/register-offer";
+import { isNetworkError } from "@/lib/save-errors";
 import { RUBROS, getRubroDefaults } from "@/lib/rubros";
 import { logFunnelStep, rememberFunnelSource, type FunnelStep } from "@/lib/signup-funnel";
 import {
@@ -201,21 +209,6 @@ function RegisterPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
 
-  // Invite state
-  const [invitePlan, setInvitePlan] = useState<PlanId | null>(null);
-  const [inviteDurationMonths, setInviteDurationMonths] = useState<number>(1);
-  const [inviteDurationValue, setInviteDurationValue] = useState<number | null>(null);
-  const [inviteDurationUnit, setInviteDurationUnit] = useState<"days" | "months" | null>(null);
-  const [inviteCustomPrice, setInviteCustomPrice] = useState<number | null>(null);
-  const [inviteLoading, setInviteLoading] = useState(false);
-
-  // Form states
-  const [storeName, setStoreName] = useState("");
-  const [storePhone, setStorePhone] = useState("");
-  const [phoneCountryIso, setPhoneCountryIso] = useState("PE");
-  const [phoneCountryDial, setPhoneCountryDial] = useState("51");
-  const [isPhoneValid, setIsPhoneValid] = useState(false);
-
   // Leer parámetros URL (?invite=, ?ref=, ?plan=, ?origen= / utm_source=)
   const searchStr = typeof window !== "undefined" ? window.location.search : "";
   const urlParams = new URLSearchParams(searchStr);
@@ -226,11 +219,32 @@ function RegisterPage() {
   const [requestedPlan] = useState<PlanId | null>(
     requestedPlanParam && requestedPlanParam in PLANS ? requestedPlanParam : null,
   );
+
+  // Invite state: si viene ?invite=, arranca en "loading" desde el primer render (sin parpadeo)
+  const [inviteState, setInviteState] = useState<RegisterInviteState>(() =>
+    inviteToken ? { status: "loading" } : { status: "none" },
+  );
+  const [invitePlan, setInvitePlan] = useState<PlanId | null>(null);
+  const [inviteDurationMonths, setInviteDurationMonths] = useState<number>(1);
+  const [inviteDurationValue, setInviteDurationValue] = useState<number | null>(null);
+  const [inviteDurationUnit, setInviteDurationUnit] = useState<"days" | "months" | null>(null);
+  const [inviteCustomPrice, setInviteCustomPrice] = useState<number | null>(null);
+
+  // Form states
+  const [storeName, setStoreName] = useState("");
+  const [step1Error, setStep1Error] = useState<string | null>(null);
+  const storeNameInputRef = useRef<HTMLInputElement | null>(null);
+  const [storePhone, setStorePhone] = useState("");
+  const [phoneCountryIso, setPhoneCountryIso] = useState("PE");
+  const [phoneCountryDial, setPhoneCountryDial] = useState("51");
+  const [isPhoneValid, setIsPhoneValid] = useState(false);
+
   const [acceptedTerms, setAcceptedTerms] = useState(false);
   const [createdStoreData, setCreatedStoreData] = useState<{
     id: string;
     slug: string;
     plan: PlanId;
+    inviteApplied: boolean;
   } | null>(null);
 
   const rubroRefs = useRef<(HTMLButtonElement | null)[]>([]);
@@ -278,53 +292,87 @@ function RegisterPage() {
   // Validar invite contra Supabase al montar
   useEffect(() => {
     if (!inviteToken) return;
-    setInviteLoading(true);
-    supabase.rpc("check_invite", { p_token: inviteToken }).then(({ data, error }) => {
-      const inviteArray = data as any[];
-      if (error || !inviteArray || inviteArray.length === 0) {
-        console.warn("[register] Invite no encontrado, expirado o ya usado:", error?.message);
-        toast.warning("Esta invitación ya no es válida. Puedes empezar tu prueba de 7 días gratis igual.", {
-          duration: 6000,
-        });
-      } else {
+    let cancelled = false;
+    setInviteState({ status: "loading" });
+
+    void (async () => {
+      try {
+        const { data, error } = await supabase.rpc("check_invite", { p_token: inviteToken });
+        if (cancelled) return;
+        if (error) {
+          console.warn("[register] Error verificando invite:", error.message);
+          const statusCode = Number((error as any)?.status ?? (error as any)?.statusCode ?? 0);
+          if (isNetworkError(error) || statusCode >= 500 || !error.code) {
+            setInviteState({ status: "network_error" });
+            return;
+          }
+          setInviteState({ status: "invalid" });
+          toast.warning(INVALID_INVITE_MESSAGE, { duration: 6000 });
+          return;
+        }
+        const inviteArray = data as any[];
+        if (!inviteArray || inviteArray.length === 0) {
+          console.warn("[register] Invite no encontrado, expirado o ya usado");
+          setInviteState({ status: "invalid" });
+          toast.warning(INVALID_INVITE_MESSAGE, { duration: 6000 });
+          return;
+        }
         const invite = inviteArray[0];
-        setInvitePlan(invite.plan as PlanId);
-        setInviteDurationMonths(invite.duration_months ?? 1);
-        setInviteDurationValue(invite.duration_value ?? null);
-        setInviteDurationUnit((invite.duration_unit as "days" | "months") ?? null);
-        setInviteCustomPrice(
+        const resolvedPlan = invite.plan as PlanId;
+        const resolvedDurationMonths = invite.duration_months ?? 1;
+        const resolvedDurationValue = invite.duration_value ?? null;
+        const resolvedDurationUnit = (invite.duration_unit as "days" | "months") ?? null;
+        const resolvedCustomPrice =
           invite.custom_price !== null && invite.custom_price !== undefined
             ? Number(invite.custom_price)
-            : null,
+            : null;
+        const resolvedIsTrial =
+          resolvedDurationMonths === 0 || resolvedDurationUnit === "days";
+        const resolvedDurationText = formatInviteDuration(
+          resolvedDurationUnit,
+          resolvedDurationValue,
+          resolvedDurationMonths,
         );
+
+        setInvitePlan(resolvedPlan);
+        setInviteDurationMonths(resolvedDurationMonths);
+        setInviteDurationValue(resolvedDurationValue);
+        setInviteDurationUnit(resolvedDurationUnit);
+        setInviteCustomPrice(resolvedCustomPrice);
+        setInviteState({
+          status: "valid",
+          plan: resolvedPlan,
+          isTrial: resolvedIsTrial,
+          durationText: resolvedDurationText,
+          customPrice: resolvedCustomPrice,
+        });
+      } catch (err: any) {
+        if (cancelled) return;
+        console.warn("[register] Error de red verificando invite:", err?.message);
+        setInviteState({ status: "network_error" });
       }
-      setInviteLoading(false);
-    });
+    })();
+
+    return () => {
+      cancelled = true;
+    };
   }, [inviteToken]);
 
-  const plan: PlanId = invitePlan ?? "semilla";
+  const inviteLoading = inviteState.status === "loading";
+  const effectiveInvitePlan: PlanId | null =
+    invitePlan && invitePlan !== "semilla" ? invitePlan : null;
+  const plan: PlanId = effectiveInvitePlan ?? "semilla";
   const isTrial =
-    invitePlan !== null && (inviteDurationMonths === 0 || inviteDurationUnit === "days");
+    effectiveInvitePlan !== null &&
+    (inviteDurationMonths === 0 || inviteDurationUnit === "days");
 
   const inviteDurationText = useMemo(() => {
-    if (!invitePlan) return "";
-    if (inviteDurationUnit === "days" && inviteDurationValue) {
-      return `${inviteDurationValue} ${inviteDurationValue === 1 ? "día" : "días"}`;
-    }
-    if (inviteDurationUnit === "months" && inviteDurationValue) {
-      return `${inviteDurationValue} ${inviteDurationValue === 1 ? "mes" : "meses"}`;
-    }
-    if (inviteDurationMonths && inviteDurationMonths > 0) {
-      return `${inviteDurationMonths} ${inviteDurationMonths === 1 ? "mes" : "meses"}`;
-    }
-    if (inviteDurationValue) {
-      return `${inviteDurationValue} días`;
-    }
-    return "15 días";
-  }, [invitePlan, inviteDurationUnit, inviteDurationValue, inviteDurationMonths]);
+    if (!effectiveInvitePlan) return "";
+    return formatInviteDuration(inviteDurationUnit, inviteDurationValue, inviteDurationMonths);
+  }, [effectiveInvitePlan, inviteDurationUnit, inviteDurationValue, inviteDurationMonths]);
 
   const inviteBannerText = useMemo(() => {
-    if (!invitePlan) return null;
+    if (!effectiveInvitePlan) return null;
     const priceText =
       inviteCustomPrice !== null ? ` (Precio especial: S/ ${inviteCustomPrice.toFixed(2)})` : "";
     if (inviteDurationUnit === "days" && inviteDurationValue) {
@@ -337,7 +385,17 @@ function RegisterPage() {
       return `Invitación activa: ${inviteDurationText} de Prueba en Plan ${plan.toUpperCase()}${priceText}`;
     }
     return `Invitación activa: Plan ${plan.toUpperCase()} por ${inviteDurationMonths} ${inviteDurationMonths === 1 ? "mes" : "meses"}${priceText}`;
-  }, [invitePlan, inviteCustomPrice, inviteDurationUnit, inviteDurationValue, isTrial, inviteDurationMonths, plan, inviteDurationText]);
+  }, [effectiveInvitePlan, inviteCustomPrice, inviteDurationUnit, inviteDurationValue, isTrial, inviteDurationMonths, plan, inviteDurationText]);
+
+  const offerCopy = useMemo(
+    () =>
+      getRegisterOfferCopy({
+        requestedPlan,
+        inviteState,
+        plans: PLANS,
+      }),
+    [requestedPlan, inviteState],
+  );
 
   const scheduleAutoAdvance = (targetStep: RegisterStep, funnelStep?: FunnelStep) => {
     if (autoAdvanceTimerRef.current) {
@@ -352,7 +410,12 @@ function RegisterPage() {
 
   const goFromStep1 = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!storeName.trim()) return;
+    if (!storeName.trim()) {
+      setStep1Error("Escribe el nombre de tu negocio");
+      storeNameInputRef.current?.focus();
+      return;
+    }
+    setStep1Error(null);
     trackFunnelStep("completo_nombre");
     setStep(2);
   };
@@ -442,6 +505,7 @@ function RegisterPage() {
           id: "preview-store",
           slug: cleanSlug,
           plan: requestedPlan && requestedPlan !== "semilla" ? requestedPlan : plan,
+          inviteApplied: Boolean(effectiveInvitePlan),
         });
         setStep(6);
         return;
@@ -464,9 +528,7 @@ function RegisterPage() {
             password,
           });
           if (signInError) {
-            throw new Error(
-              "Este correo ya esta registrado. Por favor, inicia sesion con tu contrasena.",
-            );
+            throw new Error("EMAIL_ALREADY_REGISTERED");
           }
           userId = signInData.user?.id;
         } else {
@@ -474,7 +536,7 @@ function RegisterPage() {
         }
       }
 
-      if (!userId) throw new Error("No se pudo obtener el ID del usuario.");
+      if (!userId) throw new Error("MISSING_USER_ID");
 
       const {
         data: { session: currentSession },
@@ -485,7 +547,7 @@ function RegisterPage() {
           password,
         });
         if (signInError) {
-          throw new Error("Cuenta creada pero no se pudo iniciar sesion automaticamente.");
+          throw new Error("AUTO_SIGNIN_FAILED");
         }
       }
 
@@ -523,7 +585,7 @@ function RegisterPage() {
         phone: storePhone,
         countryCode: phoneCountryDial,
         countryIso: phoneCountryIso,
-        plan: invitePlan ?? "semilla",
+        plan: (effectiveInvitePlan ?? "semilla") as PlanId,
         requestedPlan: requestedPlan && requestedPlan !== "semilla" ? requestedPlan : undefined,
         termsAcceptedAt: nowIso,
         onboardingCompleted: true,
@@ -592,8 +654,22 @@ function RegisterPage() {
         }
       }
 
-      if (inviteToken && invitePlan) {
-        await markInviteUsed(inviteToken, newStoreId);
+      let inviteApplied = false;
+      if (inviteToken && effectiveInvitePlan) {
+        try {
+          await markInviteUsed(inviteToken, newStoreId);
+          inviteApplied = true;
+        } catch (inviteErr: any) {
+          console.error("Invite activation error after store creation:", {
+            code: inviteErr?.code,
+            status: inviteErr?.status ?? inviteErr?.statusCode,
+            message: inviteErr?.message,
+          });
+          toast.warning(
+            "Tu tienda ya está creada, pero no pudimos aplicar tu invitación. Escríbenos por WhatsApp y lo arreglamos.",
+            { duration: 8000 },
+          );
+        }
       }
 
       trackFunnelStep("creo_cuenta");
@@ -614,28 +690,16 @@ function RegisterPage() {
         id: newStoreId,
         slug: cleanSlug,
         plan: requestedPlan ?? plan,
+        inviteApplied,
       });
       setStep(6);
     } catch (err: any) {
-      console.error("Registration error:", err);
-      let errorMessage = "Error al registrarte.";
-      if (err.message?.includes("stores_slug_key")) {
-        errorMessage = "El link de la tienda ya esta en uso. Por favor, elige otro.";
-      } else if (err.message?.includes("categories_pkey")) {
-        errorMessage = "Error de sistema al crear la categoria. Por favor, intenta de nuevo.";
-      } else if (
-        err.status === 429 ||
-        err.message?.includes("rate limit") ||
-        err.message?.includes("over_email_send_rate_limit")
-      ) {
-        errorMessage =
-          "Límite de correos alcanzado temporalmente por el servidor. Por favor, espera unos minutos o desactiva 'Confirm email' en tu panel de Supabase.";
-      } else if (err.message?.includes("User already registered")) {
-        errorMessage = "Este correo ya tiene una cuenta. Intenta iniciar sesion.";
-      } else {
-        errorMessage = err.message || errorMessage;
-      }
-      toast.error(errorMessage);
+      console.error("Registration error:", {
+        code: err?.code,
+        status: err?.status ?? err?.statusCode,
+        message: err?.message,
+      });
+      toast.error(classifyRegisterError(err));
     } finally {
       setLoading(false);
     }
@@ -648,7 +712,7 @@ function RegisterPage() {
     1: {
       titleLead: "¿Cómo se llama",
       titleMuted: "tu negocio?",
-      hint: "Así aparecerá en el encabezado y en el link de tu catálogo.",
+      hint: "",
     },
     2: {
       titleLead: "¿Qué",
@@ -668,7 +732,7 @@ function RegisterPage() {
     5: {
       titleLead: "Crea",
       titleMuted: "tu cuenta",
-      hint: "Tu catálogo queda listo al instante con 7 días de prueba gratis.",
+      hint: offerCopy.step5Hint,
     },
     6: {
       titleLead: "",
@@ -696,16 +760,21 @@ function RegisterPage() {
       hintText={currentMeta.hint}
       onBack={step > 1 && step < 6 ? handleBack : undefined}
       isPreviewTestMode={previewTestMode}
-      showTrialBanner={isTrial && showTrialBanner}
+      showTrialBanner={
+        isTrial && showTrialBanner && !(step === 6 && !createdStoreData?.inviteApplied)
+      }
       onDismissTrialBanner={() => setShowTrialBanner(false)}
       trialBannerText={
-        invitePlan
+        effectiveInvitePlan
           ? `${inviteDurationText} de Plan ${PLANS[plan]?.name || plan.toUpperCase()} Gratis`
           : undefined
       }
       inviteLoading={inviteLoading}
-      inviteBannerText={inviteBannerText}
-      invalidInviteBanner={!inviteLoading && Boolean(inviteToken) && !invitePlan}
+      inviteBannerText={
+        step === 6 && !createdStoreData?.inviteApplied ? null : inviteBannerText
+      }
+      invalidInviteMessage={offerCopy.invalidInviteMessage}
+      networkErrorInviteMessage={offerCopy.networkErrorInviteMessage}
       rightAction={
         step === 4 ? (
           <button
@@ -721,10 +790,18 @@ function RegisterPage() {
       renderPreview={(compact) =>
         step === 6 ? (
           compact ? null : <PreviewHeaderStub storeName={storeName} />
-        ) : !hasLoadedPreview && step === 1 ? (
-          <PreviewHeaderStub storeName={storeName} />
+        ) : step === 1 ? (
+          <PreviewHeaderStub storeName={storeName} showCatalogLabel={compact} />
+        ) : step === 2 && !hasChosenNiche ? (
+          <PreviewHeaderStub
+            storeName={storeName}
+            showNeutralCards={true}
+            testId={compact ? "live-preview-compact" : "live-preview-desktop"}
+          />
+        ) : !hasLoadedPreview ? (
+          <PreviewHeaderStub storeName={storeName} showNeutralCards={true} />
         ) : (
-          <Suspense fallback={<PreviewHeaderStub storeName={storeName} />}>
+          <Suspense fallback={<PreviewHeaderStub storeName={storeName} showNeutralCards={true} />}>
             <LazyLivePreview
               storeName={storeName}
               niche={selectedNiche}
@@ -741,33 +818,70 @@ function RegisterPage() {
     >
       {/* PANTALLA 1: Nombre del negocio */}
       {step === 1 && (
-        <form onSubmit={goFromStep1} className="space-y-4">
-          <div className="space-y-2">
-            <label
-              htmlFor="register-store-name"
-              className="block text-[16px] font-medium text-[#1E1B4B]"
-            >
+        <form onSubmit={goFromStep1} noValidate className="space-y-4">
+          <div className="space-y-1.5">
+            <label htmlFor="register-store-name" className="sr-only">
               Nombre de tu negocio
             </label>
             <input
+              ref={storeNameInputRef}
               id="register-store-name"
               type="text"
               autoComplete="organization"
               value={storeName}
-              onChange={(e) => setStoreName(e.target.value)}
+              onChange={(e) => {
+                const next = e.target.value;
+                setStoreName(next);
+                if (step1Error && next.trim()) {
+                  setStep1Error(null);
+                }
+              }}
+              aria-invalid={Boolean(step1Error)}
+              aria-describedby={step1Error ? "register-store-name-error" : undefined}
               placeholder="Ej. Florería María"
               className="w-full min-h-[52px] rounded-2xl border border-[#312E81]/25 bg-white px-4 text-[16px] text-[#1E1B4B] placeholder:text-[#312E81]/45 focus:border-[#312E81] focus:ring-2 focus:ring-[#312E81]/20 focus:outline-none"
-              required
             />
+            {step1Error && (
+              <p
+                id="register-store-name-error"
+                data-testid="step1-name-error"
+                role="alert"
+                aria-live="polite"
+                className="text-[14px] font-medium text-[#B91C1C]"
+              >
+                {step1Error}
+              </p>
+            )}
           </div>
 
           <button
             type="submit"
-            disabled={!storeName.trim()}
-            className="w-full min-h-[52px] rounded-2xl bg-[#FF5C39] hover:bg-[#ff4b24] active:scale-[0.99] disabled:opacity-50 disabled:cursor-not-allowed text-[#1E1B4B] text-[16px] font-bold transition-all motion-reduce:transition-none cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#312E81]"
+            className="w-full min-h-[52px] rounded-2xl bg-[#FF5C39] hover:bg-[#ff4b24] active:scale-[0.99] text-[#1E1B4B] text-[16px] font-bold transition-all motion-reduce:transition-none cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#312E81]"
           >
             Continuar
           </button>
+
+          {offerCopy.showStep1Offer && (
+            <div data-testid="step1-offer-block" className="space-y-1 pt-0.5 text-[#1E1B4B]">
+              <p className="text-[15px] font-bold leading-snug text-[#1E1B4B]">
+                {offerCopy.step1Title}
+              </p>
+              <p className="text-[14px] leading-snug text-[#312E81]">
+                {offerCopy.step1Body}
+              </p>
+            </div>
+          )}
+
+          <div className="text-center text-[14px] text-[#312E81] pt-1">
+            ¿Ya tienes cuenta?{" "}
+            <Link
+              to="/login"
+              data-testid="step1-login-link"
+              className="text-[#312E81] font-semibold underline underline-offset-2"
+            >
+              Inicia sesión
+            </Link>
+          </div>
         </form>
       )}
 
@@ -944,16 +1058,11 @@ function RegisterPage() {
       {/* PANTALLA 5: Crea tu cuenta */}
       {step === 5 && (
         <form onSubmit={handleRegister} className="space-y-4">
-          <div className="rounded-2xl border border-[#312E81]/15 bg-white px-4 py-3 text-[13px] font-medium text-[#312E81]">
-            {invitePlan ? (
-              isTrial
-                ? `Se activará tu Plan ${PLANS[plan]?.name || plan.toUpperCase()} (prueba de ${inviteDurationText}) gratis al crear tu cuenta.`
-                : `Tu catálogo se creará ${plan !== "semilla" ? `bajo el Plan ${PLANS[plan]?.name || plan.toUpperCase()}` : "bajo el Plan Semilla"}.`
-            ) : requestedPlan && requestedPlan !== "semilla" ? (
-              `Empiezas con 7 días de Pro gratis. Cuando quieras quedarte con el Plan ${requestedPlan === "pro" ? "Pro" : (PLANS[requestedPlan]?.name || requestedPlan)}, lo activas desde Mi Plan.`
-            ) : (
-              `Empiezas con 7 días de Pro gratis, sin tarjeta. Después eliges tu plan desde S/ ${PLANS.emprendedor.price.toFixed(2)} para mantener tu catálogo activo (no se borra nada).`
-            )}
+          <div
+            data-testid="step5-offer-box"
+            className="rounded-2xl border border-[#312E81]/15 bg-white px-4 py-3 text-[13px] font-medium text-[#312E81]"
+          >
+            {offerCopy.step5OfferText}
           </div>
 
           {/* Correo */}
@@ -1083,8 +1192,8 @@ function RegisterPage() {
           phone={isPhoneValid ? storePhone : ""}
           countryCode={phoneCountryDial}
           countryIso={phoneCountryIso}
-          invitePlan={invitePlan}
-          inviteDurationText={inviteDurationText}
+          invitePlan={createdStoreData.inviteApplied ? effectiveInvitePlan : null}
+          inviteDurationText={createdStoreData.inviteApplied ? inviteDurationText : ""}
           onGoToFirstProduct={() => {
             if (previewTestMode) {
               toast.info("Modo prueba: en producción este botón abre la galería para elegir tus fotos.");

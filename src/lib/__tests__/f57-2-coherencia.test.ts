@@ -232,9 +232,6 @@ describe("F57.2 · Coherencia (Escenarios 1, 2, 3, 4, 5, 6, 7, 8, 12, 13, 15, 16
         if (relPath === "src/routes/terminos.tsx" && line.includes("El plan gratuito Semilla deja de ofrecerse")) {
           return;
         }
-        if (relPath === "src/routes/register.tsx" && line.includes('"bajo el Plan Semilla"')) {
-          return;
-        }
         if (relPath.startsWith("src/routes/super.") && line.includes("Semilla (antiguo)")) {
           return;
         }
